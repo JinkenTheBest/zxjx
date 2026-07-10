@@ -1,0 +1,29 @@
+erDiagram
+  SYS_DEPT ||--o{ SYS_USER : contains
+  SYS_ROLE ||--o{ SYS_USER : assigns
+  SYS_ROLE ||--o{ SYS_ROLE_PERMISSION : has
+  SYS_PERMISSION ||--o{ SYS_ROLE_PERMISSION : granted
+  SYS_ROLE ||--o{ SYS_ROLE_DATA_SCOPE : scopes
+
+  SYS_DEPT ||--o{ BIZ_PROJECT : owns
+  SYS_USER ||--o{ BIZ_PROJECT : manages
+  BIZ_PROJECT ||--o{ BIZ_PROJECT_PROCESS : contains
+  SYS_DEPT ||--o{ BIZ_PROJECT_PROCESS : assigned_to
+  SYS_USER ||--o{ BIZ_PROJECT_PROCESS : responsible
+
+  BIZ_PROJECT_PROCESS ||--o{ BIZ_WORK_REPORT : reported_by
+  SYS_USER ||--o{ BIZ_WORK_REPORT : reports
+  SYS_DEPT ||--o{ BIZ_WORK_REPORT : report_dept
+
+  BIZ_PROJECT_PROCESS ||--o{ BIZ_APPLY : applies
+  BIZ_APPLY ||--o{ BIZ_APPLY_ITEM : items
+  BIZ_APPLY ||--|| APPROVAL_INSTANCE : approval
+  APPROVAL_FLOW ||--o{ APPROVAL_FLOW_STEP : steps
+  APPROVAL_FLOW ||--o{ APPROVAL_INSTANCE : instances
+  APPROVAL_INSTANCE ||--o{ APPROVAL_TASK : tasks
+  SYS_USER ||--o{ APPROVAL_TASK : approves
+
+  BIZ_PROJECT ||--o{ FILE_ATTACHMENT : files
+  BIZ_PROJECT_PROCESS ||--o{ FILE_ATTACHMENT : files
+  BIZ_WORK_REPORT ||--o{ FILE_ATTACHMENT : files
+  BIZ_APPLY ||--o{ FILE_ATTACHMENT : files

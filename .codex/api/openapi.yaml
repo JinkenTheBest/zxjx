@@ -1,0 +1,293 @@
+openapi: 3.0.3
+info:
+  title: 维修/加工项目管理系统 API
+  version: 1.0.0
+  description: 前后端分离 REST API。第一版不接钉钉，审批在系统内完成。
+servers:
+  - url: /api
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ApiResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          nullable: true
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    LoginResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        user:
+          $ref: '#/components/schemas/UserVO'
+    UserVO:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string }
+        realName: { type: string }
+        deptId: { type: integer, format: int64 }
+        roleId: { type: integer, format: int64 }
+    ProjectCreateDTO:
+      type: object
+      required: [projectName, projectType, ownerDeptId, registrarUserId]
+      properties:
+        projectName: { type: string }
+        projectType: { type: string, enum: [REPAIR, PROCESS] }
+        customerName: { type: string }
+        businessUserId: { type: integer, format: int64 }
+        ownerDeptId: { type: integer, format: int64 }
+        ownerUserId: { type: integer, format: int64 }
+        projectContent: { type: string }
+        plannedFinishDate: { type: string, format: date }
+    WorkReportCreateDTO:
+      type: object
+      required: [processId, reportDate, workHours, progressPercent, reportContent]
+      properties:
+        processId: { type: integer, format: int64 }
+        reportDate: { type: string, format: date }
+        workHours: { type: number }
+        progressPercent: { type: number }
+        reportContent: { type: string }
+        problemDesc: { type: string }
+        nextPlan: { type: string }
+    ApplyCreateDTO:
+      type: object
+      required: [applyType, projectId, processId, title, items]
+      properties:
+        applyType: { type: string, enum: [MATERIAL, EXPENSE] }
+        projectId: { type: integer, format: int64 }
+        processId: { type: integer, format: int64 }
+        title: { type: string }
+        applyReason: { type: string }
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplyItemDTO'
+    ApplyItemDTO:
+      type: object
+      properties:
+        itemType: { type: string, enum: [MATERIAL, EXPENSE] }
+        materialName: { type: string }
+        materialSpec: { type: string }
+        materialUnit: { type: string }
+        materialQty: { type: number }
+        materialUnitPrice: { type: number }
+        expenseType: { type: string }
+        expenseAmount: { type: number }
+        remark: { type: string }
+paths:
+  /auth/login:
+    post:
+      summary: 登录
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: OK
+  /auth/me:
+    get:
+      summary: 当前用户信息
+      responses:
+        '200': { description: OK }
+  /system/depts/tree:
+    get:
+      summary: 部门树
+      responses:
+        '200': { description: OK }
+  /system/users:
+    get:
+      summary: 用户分页
+      responses:
+        '200': { description: OK }
+    post:
+      summary: 新增用户
+      responses:
+        '200': { description: OK }
+  /system/roles:
+    get:
+      summary: 角色列表
+      responses:
+        '200': { description: OK }
+  /system/roles/{id}/permissions:
+    put:
+      summary: 设置角色权限
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /system/roles/{id}/data-scopes:
+    put:
+      summary: 设置角色数据权限
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /projects:
+    get:
+      summary: 项目分页，必须数据权限过滤
+      responses:
+        '200': { description: OK }
+    post:
+      summary: 新增项目
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectCreateDTO'
+      responses:
+        '200': { description: OK }
+  /projects/{id}:
+    get:
+      summary: 项目详情
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+    put:
+      summary: 修改项目
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /projects/{id}/assign:
+    post:
+      summary: 分配项目
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /projects/{id}/processes:
+    get:
+      summary: 项目工序列表
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /mobile/my-processes:
+    get:
+      summary: 手机端我的工序
+      responses:
+        '200': { description: OK }
+  /work-reports:
+    get:
+      summary: 报工列表
+      responses:
+        '200': { description: OK }
+    post:
+      summary: 新增报工
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkReportCreateDTO'
+      responses:
+        '200': { description: OK }
+  /applies:
+    get:
+      summary: 申请单列表
+      responses:
+        '200': { description: OK }
+    post:
+      summary: 创建申请单草稿
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyCreateDTO'
+      responses:
+        '200': { description: OK }
+  /applies/{id}/submit:
+    post:
+      summary: 提交审批
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /applies/{id}/change:
+    post:
+      summary: 变更申请单并生成新版本
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /approval/tasks/my:
+    get:
+      summary: 我的审批待办
+      responses:
+        '200': { description: OK }
+  /approval/tasks/{taskId}/approve:
+    post:
+      summary: 审批通过
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /approval/tasks/{taskId}/reject:
+    post:
+      summary: 审批驳回
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /dashboard/overview:
+    get:
+      summary: 首页概览
+      responses:
+        '200': { description: OK }
