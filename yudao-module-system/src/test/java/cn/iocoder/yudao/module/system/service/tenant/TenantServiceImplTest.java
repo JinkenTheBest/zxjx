@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.system.dal.dataobject.tenant.TenantPackageDO;
 import cn.iocoder.yudao.module.system.dal.mysql.tenant.TenantMapper;
 import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import cn.iocoder.yudao.module.system.enums.permission.RoleTypeEnum;
+import cn.iocoder.yudao.module.system.service.oauth2.OAuth2TokenService;
 import cn.iocoder.yudao.module.system.service.permission.MenuService;
 import cn.iocoder.yudao.module.system.service.permission.PermissionService;
 import cn.iocoder.yudao.module.system.service.permission.RoleService;
@@ -73,6 +74,8 @@ public class TenantServiceImplTest extends BaseDbUnitTest {
     private MenuService menuService;
     @MockBean
     private PermissionService permissionService;
+    @MockBean
+    private OAuth2TokenService oauth2TokenService;
 
     @BeforeEach
     public void setUp() {
@@ -176,6 +179,39 @@ public class TenantServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testCreateTenant_contactNameTooLong_rejectedBeforeInsert() {
+        TenantSaveReqVO reqVO = new TenantSaveReqVO().setName("tenant")
+                .setContactName(String.join("", Collections.nCopies(31, "a")))
+                .setStatus(CommonStatusEnum.ENABLE.getStatus()).setPackageId(100L)
+                .setExpireTime(LocalDateTime.now().plusDays(1)).setAccountCount(1)
+                .setUsername("user1").setPassword("pass1");
+
+        assertServiceException(() -> tenantService.createTenant(reqVO),
+                new cn.iocoder.yudao.framework.common.exception.ErrorCode(1_002_015_007, "联系人长度必须为1-30个字符"));
+
+        assertEquals(0, tenantMapper.selectList().size());
+        verifyNoInteractions(tenantPackageService);
+    }
+
+    @Test
+    public void testUpdateTenant_contactNameTooLong_rejectedBeforeUpdate() {
+        TenantDO dbTenant = randomPojo(TenantDO.class, o -> o.setPackageId(100L)
+                .setStatus(CommonStatusEnum.ENABLE.getStatus()).setContactName("old-contact")
+                .setExpireTime(LocalDateTime.now().plusDays(1)));
+        tenantMapper.insert(dbTenant);
+        TenantSaveReqVO reqVO = new TenantSaveReqVO().setId(dbTenant.getId()).setName(dbTenant.getName())
+                .setContactName(String.join("", Collections.nCopies(31, "a")))
+                .setStatus(dbTenant.getStatus()).setPackageId(dbTenant.getPackageId())
+                .setExpireTime(LocalDateTime.now().plusDays(1)).setAccountCount(dbTenant.getAccountCount());
+
+        assertServiceException(() -> tenantService.updateTenant(reqVO),
+                new cn.iocoder.yudao.framework.common.exception.ErrorCode(1_002_015_007, "联系人长度必须为1-30个字符"));
+
+        assertEquals("old-contact", tenantMapper.selectById(dbTenant.getId()).getContactName());
+        verifyNoInteractions(tenantPackageService);
+    }
+
+    @Test
     public void testUpdateTenant_success() {
         // mock 数据
         TenantDO dbTenant = randomPojo(TenantDO.class, o -> o.setStatus(randomCommonStatus()));
@@ -234,7 +270,7 @@ public class TenantServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    public void testDeleteTenant_success() {
+    public void testDeleteTenant_rejected() {
         // mock 数据
         TenantDO dbTenant = randomPojo(TenantDO.class,
                 o -> o.setStatus(randomCommonStatus()));
@@ -242,10 +278,77 @@ public class TenantServiceImplTest extends BaseDbUnitTest {
         // 准备参数
         Long id = dbTenant.getId();
 
-        // 调用
-        tenantService.deleteTenant(id);
-        // 校验数据不存在了
-        assertNull(tenantMapper.selectById(id));
+        // 调用，并断言业务异常
+        assertServiceException(() -> tenantService.deleteTenant(id),
+                new cn.iocoder.yudao.framework.common.exception.ErrorCode(1_002_015_006, "租户不允许删除"));
+        // 校验租户没有变化
+        assertNotNull(tenantMapper.selectById(id));
+    }
+
+    @Test
+    public void testUpdateTenant_disable_revokesTenantTokens() {
+        TenantDO dbTenant = randomPojo(TenantDO.class, o -> o
+                .setStatus(CommonStatusEnum.ENABLE.getStatus()).setPackageId(100L));
+        tenantMapper.insert(dbTenant);
+        TenantSaveReqVO reqVO = randomPojo(TenantSaveReqVO.class, o -> o
+                .setId(dbTenant.getId()).setPackageId(dbTenant.getPackageId())
+                .setStatus(CommonStatusEnum.DISABLE.getStatus()));
+        when(tenantPackageService.validTenantPackage(eq(reqVO.getPackageId())))
+                .thenReturn(randomPojo(TenantPackageDO.class));
+
+        tenantService.updateTenant(reqVO);
+
+        verify(oauth2TokenService).removeAccessTokenByTenantId(dbTenant.getId());
+        assertEquals(CommonStatusEnum.DISABLE.getStatus(), tenantMapper.selectById(dbTenant.getId()).getStatus());
+    }
+
+    @Test
+    public void testUpdateTenant_disable_tokenRevocationFailure_rollsBack() {
+        TenantDO dbTenant = randomPojo(TenantDO.class, o -> o
+                .setStatus(CommonStatusEnum.ENABLE.getStatus()).setPackageId(100L));
+        tenantMapper.insert(dbTenant);
+        TenantSaveReqVO reqVO = randomPojo(TenantSaveReqVO.class, o -> o
+                .setId(dbTenant.getId()).setPackageId(dbTenant.getPackageId())
+                .setStatus(CommonStatusEnum.DISABLE.getStatus()));
+        when(tenantPackageService.validTenantPackage(eq(reqVO.getPackageId())))
+                .thenReturn(randomPojo(TenantPackageDO.class));
+        doThrow(new IllegalStateException("token revocation failed"))
+                .when(oauth2TokenService).removeAccessTokenByTenantId(dbTenant.getId());
+
+        assertThrows(IllegalStateException.class, () -> tenantService.updateTenant(reqVO));
+
+        assertEquals(CommonStatusEnum.ENABLE.getStatus(), tenantMapper.selectById(dbTenant.getId()).getStatus());
+    }
+
+    @Test
+    public void testUpdateTenant_disable_alreadyDisabled_isIdempotent() {
+        TenantDO dbTenant = randomPojo(TenantDO.class, o -> o
+                .setStatus(CommonStatusEnum.DISABLE.getStatus()).setPackageId(100L));
+        tenantMapper.insert(dbTenant);
+        TenantSaveReqVO reqVO = randomPojo(TenantSaveReqVO.class, o -> o
+                .setId(dbTenant.getId()).setPackageId(dbTenant.getPackageId())
+                .setStatus(CommonStatusEnum.DISABLE.getStatus()));
+        when(tenantPackageService.validTenantPackage(eq(reqVO.getPackageId())))
+                .thenReturn(randomPojo(TenantPackageDO.class));
+
+        tenantService.updateTenant(reqVO);
+
+        verify(oauth2TokenService).removeAccessTokenByTenantId(dbTenant.getId());
+        assertEquals(CommonStatusEnum.DISABLE.getStatus(), tenantMapper.selectById(dbTenant.getId()).getStatus());
+    }
+
+    @Test
+    public void testDeleteTenantList_rejected() {
+        TenantDO tenant1 = randomPojo(TenantDO.class);
+        TenantDO tenant2 = randomPojo(TenantDO.class);
+        tenantMapper.insert(tenant1);
+        tenantMapper.insert(tenant2);
+
+        assertServiceException(() -> tenantService.deleteTenantList(asList(tenant1.getId(), tenant2.getId())),
+                new cn.iocoder.yudao.framework.common.exception.ErrorCode(1_002_015_006, "租户不允许删除"));
+
+        assertNotNull(tenantMapper.selectById(tenant1.getId()));
+        assertNotNull(tenantMapper.selectById(tenant2.getId()));
     }
 
     @Test
@@ -254,7 +357,8 @@ public class TenantServiceImplTest extends BaseDbUnitTest {
         Long id = randomLongId();
 
         // 调用, 并断言异常
-        assertServiceException(() -> tenantService.deleteTenant(id), TENANT_NOT_EXISTS);
+        assertServiceException(() -> tenantService.deleteTenant(id),
+                new cn.iocoder.yudao.framework.common.exception.ErrorCode(1_002_015_006, "租户不允许删除"));
     }
 
     @Test
@@ -266,7 +370,8 @@ public class TenantServiceImplTest extends BaseDbUnitTest {
         Long id = dbTenant.getId();
 
         // 调用, 并断言异常
-        assertServiceException(() -> tenantService.deleteTenant(id), TENANT_CAN_NOT_UPDATE_SYSTEM);
+        assertServiceException(() -> tenantService.deleteTenant(id),
+                new cn.iocoder.yudao.framework.common.exception.ErrorCode(1_002_015_006, "租户不允许删除"));
     }
 
     @Test

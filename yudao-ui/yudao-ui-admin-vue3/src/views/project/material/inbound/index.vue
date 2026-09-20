@@ -1,0 +1,481 @@
+<template>
+  <div class="inbound-page" aria-labelledby="inbound-page-title">
+    <header class="inbound-hero">
+      <div class="inbound-hero__copy">
+        <p>MATERIAL INBOUND · 物料入库</p>
+        <div class="inbound-hero__title">
+          <span aria-hidden="true"><Icon icon="ep:box" :size="25" /></span>
+          <div><h1 id="inbound-page-title">物料入库</h1><small>统一查看验收与采购入库；确认与冲销均生成可追溯库存流水。</small></div>
+        </div>
+      </div>
+      <div class="inbound-hero__actions">
+        <div class="inbound-hero__context"><span>库存规则</span><strong>确认增加 / 冲销回退</strong></div>
+        <el-button v-if="canCreate" v-hasPermi="['project:product-inbound:create']" type="primary" @click="openCreate"><Icon class="mr-5px" icon="ep:plus" />新增验收入库</el-button>
+        <el-button v-if="canCreate" v-hasPermi="['project:product-inbound:create']" type="primary" plain @click="purchaseFormRef?.open()"><Icon class="mr-5px" icon="ep:plus" />新增采购入库</el-button>
+      </div>
+      <div class="inbound-hero__trail" aria-hidden="true"><i></i><i></i><i></i></div>
+    </header>
+
+    <ContentWrap class="inbound-filter-card" :body-style="{ padding: '20px 22px 5px' }">
+      <div class="inbound-section-heading"><div><span>FILTERS</span><h2>筛选入库单</h2></div><p>选择项目后同步读取该项目可入库验收批次</p></div>
+      <el-form ref="queryFormRef" class="inbound-filter-form -mb-15px" :inline="true" :model="queryParams" label-width="96px" @submit.prevent>
+        <el-form-item :error="queryProjectIdError" label="项目/订单" prop="projectId"><ProjectSelect v-model="queryParams.projectId" class="!w-240px" placeholder="请选择或检索项目/订单" /></el-form-item>
+        <el-form-item label="入库单号" prop="inboundNo"><el-input v-model="queryParams.inboundNo" class="!w-220px" clearable placeholder="请输入入库单号" @keyup.enter="handleQuery" /></el-form-item>
+        <el-form-item label="送货单位" prop="deliveryUnit"><el-input v-model="queryParams.deliveryUnit" class="!w-190px" clearable placeholder="请输入送货单位" @keyup.enter="handleQuery" /></el-form-item>
+        <el-form-item label="状态" prop="status"><el-select v-model="queryParams.status" class="!w-150px" clearable placeholder="全部状态"><el-option v-for="option in statusOptions" :key="option.value" :label="option.label" :value="option.value" /></el-select></el-form-item>
+        <el-form-item class="inbound-filter-form__actions"><el-button type="primary" @click="handleQuery"><Icon class="mr-5px" icon="ep:search" />搜索</el-button><el-button @click="resetQuery"><Icon class="mr-5px" icon="ep:refresh" />重置</el-button></el-form-item>
+      </el-form>
+    </ContentWrap>
+
+    <ContentWrap v-if="queryParams.projectId" class="inbound-capacity-card" :body-style="{ padding: '0' }">
+      <div class="inbound-capacity-card__header"><div><span>ACCEPTANCE CAPACITY</span><h2>可入库验收批次</h2><p>各批次累计入库量不得超过剩余合格数量。</p></div><el-tag effect="plain" type="info">{{ capacities.length }} 个批次</el-tag></div>
+      <section v-if="capacityErrorMessage" class="inbound-state" role="alert"><span><Icon icon="ep:warning" :size="24" /></span><div><strong>验收批次暂时无法加载</strong><p>{{ capacityErrorMessage }}</p></div><el-button plain size="small" type="primary" @click="retryCapacities">重新加载</el-button></section>
+      <el-table v-if="!capacityErrorMessage || capacities.length" v-loading="capacityLoading" :data="capacities" empty-text="暂无可入库验收批次" size="small">
+        <el-table-column label="验收单号" min-width="170" prop="acceptanceNo" show-overflow-tooltip /><el-table-column align="center" label="验收类型" width="110"><template #default="{ row }">{{ getAcceptanceTypeLabel(row.acceptanceType) }}</template></el-table-column>
+        <el-table-column align="right" label="合格数量" prop="qualifiedQty" width="130" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" /><el-table-column align="right" label="已入库" prop="inboundQty" width="130" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" /><el-table-column align="right" label="剩余可入库" prop="availableQty" width="140" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
+      </el-table>
+    </ContentWrap>
+
+    <ContentWrap class="inbound-data-card" :body-style="{ padding: '0' }">
+      <div class="inbound-data-card__header"><div><span>INBOUND REGISTER</span><h2>物料入库列表</h2><p>草稿可编辑或删除；确认后可按原因冲销，原流水永久保留。</p></div><div class="inbound-result-count" aria-live="polite"><span>筛选结果</span><strong>{{ total }}</strong><small>条</small></div></div>
+      <div class="inbound-rule"><Icon icon="ep:info-filled" /><span>验收入库按验收批次校验；采购入库按已通过采购审批的剩余数量校验。</span></div>
+      <section v-if="errorMessage" class="inbound-state" role="alert"><span><Icon icon="ep:warning" :size="26" /></span><div><strong>入库列表暂时无法加载</strong><p>{{ errorMessage }}</p></div><el-button plain type="primary" @click="getList">重新加载</el-button></section>
+      <section v-if="actionErrorMessage" class="inbound-state inbound-state--warning" role="alert"><span><Icon icon="ep:circle-close" :size="26" /></span><div><strong>入库操作未完成</strong><p>{{ actionErrorMessage }}</p></div><el-button v-if="lastAction" plain type="primary" @click="retryAction">重试操作</el-button></section>
+      <div v-if="!errorMessage || list.length" class="inbound-table-shell">
+        <el-table v-loading="loading" class="inbound-table" :data="list" :row-key="rowKey">
+          <el-table-column label="入库单号" min-width="170" prop="inboundNo" show-overflow-tooltip />
+          <el-table-column label="入库类型" width="110"><template #default="{ row }"><el-tag :type="row.inboundType === 'purchase' ? 'warning' : 'success'">{{ row.inboundType === 'purchase' ? '采购入库' : '验收入库' }}</el-tag></template></el-table-column>
+          <el-table-column label="采购计划" min-width="160" prop="planNo" show-overflow-tooltip><template #default="{ row }">{{ row.planNo || '—' }}</template></el-table-column>
+          <el-table-column align="center" label="项目名称" prop="projectName" min-width="155"><template #default="{ row }">{{ row.projectName || (row.projectId ? '名称不可用' : '—') }}</template></el-table-column>
+          <el-table-column label="送货单位" min-width="145" prop="deliveryUnit" show-overflow-tooltip />
+          <el-table-column align="center" label="入库日期" prop="inboundDate" width="120" :formatter="(row) => displayDate(row.inboundDate)" />
+          <el-table-column label="备注" min-width="180" prop="remark" show-overflow-tooltip />
+          <el-table-column align="center" label="状态" prop="status" width="100"><template #default="{ row }"><el-tag :type="getStatusMeta(row.status).type" effect="light">{{ getStatusMeta(row.status).label }}</el-tag></template></el-table-column>
+          <el-table-column align="center" label="创建时间" prop="createTime" min-width="168" :formatter="(row) => displayDateTime(row.createTime)" />
+          <el-table-column align="center" fixed="right" label="操作" width="270">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="openRowDetail(row)">详情</el-button>
+              <template v-if="row.status === 'draft'">
+                <el-button v-if="canUpdate" v-hasPermi="['project:product-inbound:update']" :disabled="actionLoading" link type="primary" @click="openRowEdit(row)">编辑</el-button>
+                <el-button v-if="canUpdate" v-hasPermi="['project:product-inbound:update']" :disabled="actionLoading" :loading="actionLoadingId === rowKey(row)" link type="success" @click="executeRowAction(row, 'confirm')">确认入库</el-button>
+                <el-button v-if="canDelete" v-hasPermi="['project:product-inbound:delete']" :disabled="actionLoading" :loading="actionLoadingId === rowKey(row)" link type="danger" @click="executeRowAction(row, 'delete')">删除</el-button>
+              </template>
+              <el-button v-if="row.status === 'confirmed' && canUpdate" v-hasPermi="['project:product-inbound:update']" :disabled="actionLoading" link type="warning" @click="openReverse(row)">冲销</el-button>
+            </template>
+          </el-table-column>
+          <template #empty><div class="inbound-empty"><span><Icon icon="ep:box" :size="30" /></span><strong>当前没有匹配的入库单</strong><p>调整筛选条件，或新增入库草稿。</p></div></template>
+        </el-table>
+      </div>
+      <div class="inbound-pagination"><span>共 {{ total }} 条入库单</span><Pagination v-model:limit="queryParams.pageSize" v-model:page="queryParams.pageNo" :total="total" @pagination="getList" /></div>
+    </ContentWrap>
+
+    <PurchaseInboundForm ref="purchaseFormRef" @success="getList" />
+    <PurchaseInboundDetail ref="purchaseDetailRef" @edit="id => purchaseFormRef?.open(id)" />
+
+    <el-drawer v-model="detailDrawerVisible" class="inbound-drawer" destroy-on-close size="min(820px, 100%)" @closed="clearDetail">
+      <template #header><div class="inbound-drawer__header"><span>验收入库详情</span><strong>{{ detail?.inboundNo || '正在加载' }}</strong></div></template>
+      <div v-loading="detailLoading" class="inbound-detail">
+        <section v-if="detailErrorMessage" class="inbound-state" role="alert"><span><Icon icon="ep:warning" :size="26" /></span><div><strong>入库详情暂时无法加载</strong><p>{{ detailErrorMessage }}</p></div><el-button plain type="primary" @click="retryDetail">重试加载</el-button></section>
+        <template v-if="detail">
+          <div class="inbound-detail__summary"><article><span>入库状态</span><strong>{{ getStatusMeta(detail.status).label }}</strong></article><article><span>入库日期</span><strong>{{ displayDate(detail.inboundDate) }}</strong><small>{{ detail.deliveryUnit || '未填写送货单位' }}</small></article><article><span>明细数量</span><strong>{{ detail.items?.length || 0 }}</strong><small>条</small></article></div>
+          <section class="inbound-detail__section"><header><Icon icon="ep:document" /><h3>入库基础信息</h3></header><dl class="inbound-detail-grid"><div><dt>入库单号</dt><dd>{{ detail.inboundNo }}</dd></div><div><dt>项目名称</dt><dd>{{ detail.projectName || (detail.projectId ? '名称不可用' : '—') }}</dd></div><div><dt>送货单位</dt><dd>{{ detail.deliveryUnit || '-' }}</dd></div><div><dt>入库日期</dt><dd>{{ displayDate(detail.inboundDate) }}</dd></div><div><dt>入库仓库</dt><dd>默认仓库</dd></div><div><dt>创建时间</dt><dd>{{ displayDateTime(detail.createTime) }}</dd></div><div><dt>备注</dt><dd>{{ detail.remark || '-' }}</dd></div></dl></section>
+          <ProjectReviewRecordPanel title="入库确认记录" :records="[{ key: 'confirm', title: '入库确认', status: detail.confirmTime || detail.confirmUserId ? '已确认' : detail.status === 'draft' ? '待确认' : '确认记录不完整', actorName: detail.confirmUserName?.trim() || (detail.confirmUserId ? '名称不可用' : undefined), occurredAt: detail.confirmTime, pending: detail.status === 'draft' }]" />
+          <section class="inbound-detail__section"><header><Icon icon="ep:list" /><h3>入库明细</h3></header><el-table :data="detail.items || []" border empty-text="暂无入库明细" size="small"><el-table-column label="序号" type="index" width="70" /><el-table-column label="来源验收单号" min-width="140" prop="acceptanceNo" show-overflow-tooltip><template #default="{ row }">{{ row.acceptanceNo || (row.acceptanceRecordId ? '单号不可用' : '—') }}</template></el-table-column><el-table-column label="物料名称" min-width="130" prop="materialName"><template #default="{ row }">{{ row.materialName || (row.materialId ? '名称不可用' : '—') }}</template></el-table-column><el-table-column label="成品名称" min-width="150" prop="productName" /><el-table-column label="规格型号" min-width="130" prop="specModel" /><el-table-column align="right" label="数量" width="110" prop="qty" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" /><el-table-column align="right" label="单价" width="110"><template #default="{ row }">{{ formatDecimalDisplay(row.unitPrice, '-') }}</template></el-table-column><el-table-column align="right" label="金额" width="120"><template #default="{ row }">{{ formatDecimalDisplay(row.amount, '-') }}</template></el-table-column><el-table-column label="备注" min-width="140" prop="remark" /></el-table></section>
+          <section class="inbound-detail__section"><header><Icon icon="ep:collection-tag" /><h3>自定义字段</h3></header><CustomFieldsEditor :model-value="detail.customData || {}" readonly /></section>
+        </template>
+      </div>
+      <template v-if="detail?.status === 'draft' && canUpdate" #footer><el-button type="primary" @click="openEdit(detail.id); detailDrawerVisible = false">编辑草稿</el-button></template>
+    </el-drawer>
+
+    <Dialog v-model="formDialogVisible" class="inbound-form-dialog" :title="formMode === 'create' ? '新增验收入库单' : '编辑验收入库草稿'" width="min(1180px, calc(100vw - 32px))" @closed="resetFormState">
+      <div v-loading="formLoading" class="inbound-form-shell">
+        <section v-if="formLoadErrorMessage || formSubmitErrorMessage" class="inbound-state" role="alert"><span><Icon icon="ep:warning" :size="26" /></span><div><strong>{{ formLoadErrorMessage ? '入库草稿未加载' : '入库单未完成保存' }}</strong><p>{{ formLoadErrorMessage || formSubmitErrorMessage }}</p></div><el-button v-if="formLoadErrorMessage" plain type="primary" @click="retryFormLoad">重新加载</el-button></section>
+        <el-form ref="formRef" class="inbound-form" :model="formData" label-position="top" @submit.prevent>
+          <section class="inbound-form__section"><header><span>01</span><div><h3>入库主体</h3><p>填写项目、日期和送货单位。</p></div></header><div class="inbound-form-grid"><el-form-item :error="formErrors.inboundNo" label="入库单号" required><el-input v-model="formData.inboundNo" maxlength="64" placeholder="请输入入库单号" /></el-form-item><el-form-item :error="formErrors.projectId" label="项目/订单" required><ProjectSelect v-model="formData.projectId" class="!w-100%" placeholder="请选择或检索项目/订单" @change="handleFormProjectChange" /></el-form-item><el-form-item :error="formErrors.inboundDate" label="入库日期" required><el-date-picker v-model="formData.inboundDate" class="!w-100%" type="date" value-format="YYYY-MM-DD" placeholder="请选择入库日期" /></el-form-item><el-form-item label="送货单位"><el-input v-model="formData.deliveryUnit" maxlength="100" /></el-form-item></div></section>
+          <section class="inbound-form__section"><header class="inbound-form__section-header"><span>02</span><div><h3>入库明细</h3><p>数量最多 4 位小数，单价最多 2 位小数。</p></div><el-button plain type="primary" @click="addInboundItem"><Icon class="mr-5px" icon="ep:plus" />添加明细</el-button></header><el-alert v-if="formCapacityErrorMessage" class="mb-12px" :closable="false" :title="formCapacityErrorMessage" show-icon type="error" /><div class="inbound-form-table"><el-table :data="formData.items" border empty-text="请添加入库明细"><el-table-column align="center" label="#" type="index" width="50" /><el-table-column label="验收来源" min-width="235"><template #default="{ row }"><el-select v-model="row.acceptanceRecordId" class="!w-100%" placeholder="选择验收批次"><el-option v-for="capacityItem in capacities" :key="String(capacityItem.acceptanceRecordId)" :disabled="!quantityGreaterThanZero(capacityItem.availableQty)" :label="`${capacityItem.acceptanceNo}（可入库 ${formatDecimalDisplay(capacityItem.availableQty)}）`" :value="String(capacityItem.acceptanceRecordId)" /></el-select></template></el-table-column><el-table-column align="right" label="剩余容量" width="105"><template #default="{ row }">{{ formatDecimalDisplay(getCapacity(row.acceptanceRecordId)?.availableQty) }}</template></el-table-column><el-table-column label="物料" min-width="180"><template #default="{ row }"><MaterialSelect v-model="row.materialId" placeholder="请选择或检索物料" @change="handleInboundMaterialChange(row, $event)" /></template></el-table-column><el-table-column label="成品名称" min-width="155"><template #default="{ row }"><el-input v-model="row.productName" :disabled="isMaterialFieldLocked(row, 'materialName')" maxlength="100" /></template></el-table-column><el-table-column label="规格型号" min-width="135"><template #default="{ row }"><el-input v-model="row.specModel" :disabled="isMaterialFieldLocked(row, 'specModel')" maxlength="100" /></template></el-table-column><el-table-column label="单位" width="90"><template #default="{ row }"><el-input v-model="row.unit" :disabled="isMaterialFieldLocked(row, 'unit')" maxlength="32" /></template></el-table-column><el-table-column label="入库数量" min-width="145"><template #default="{ row }"><el-input v-model="row.qty" inputmode="decimal" placeholder="最多 4 位小数" /></template></el-table-column><el-table-column label="单价" min-width="130"><template #default="{ row }"><el-input v-model="row.unitPrice" :disabled="isMaterialFieldLocked(row, 'referencePrice')" inputmode="decimal" placeholder="可选" /></template></el-table-column><el-table-column label="备注" min-width="150"><template #default="{ row }"><el-input v-model="row.remark" maxlength="500" /></template></el-table-column><el-table-column align="center" fixed="right" label="操作" width="72"><template #default="{ $index }"><el-button :disabled="formData.items.length === 1" link type="danger" @click="removeInboundItem($index)">删除</el-button></template></el-table-column></el-table></div></section>
+          <section class="inbound-form__section"><header><span>03</span><div><h3>补充信息</h3><p>按字段名称和内容补充扩展信息即可。</p></div></header><el-form-item :error="formErrors.customData" label="自定义字段"><CustomFieldsEditor v-model="formData.customData" v-model:valid="customFieldsValid" /></el-form-item><el-form-item label="备注"><el-input v-model="formData.remark" :rows="3" maxlength="500" show-word-limit type="textarea" /></el-form-item></section>
+        </el-form>
+      </div>
+      <template #footer><div class="inbound-form-footer"><span>保存草稿不会改变库存；确认入库前会再次要求核对。</span><div><el-button :disabled="formSubmitting" @click="formDialogVisible = false">取消</el-button><el-button :disabled="formLoading || !!formLoadErrorMessage" :loading="formSubmitting && submitIntent === 'save'" @click="submitInbound('save')">保存草稿</el-button><el-button v-if="canCreateAndConfirm" :disabled="formLoading || !!formLoadErrorMessage" :loading="formSubmitting && submitIntent === 'confirm'" type="primary" @click="submitInbound('confirm')">保存并确认入库</el-button></div></div></template>
+    </Dialog>
+
+    <Dialog v-model="reverseDialogVisible" title="冲销验收入库" width="560px">
+      <el-alert class="mb-16px" :closable="false" show-icon title="冲销会生成反向库存流水，不删除原入库单或原库存流水。" type="warning" />
+      <el-alert v-if="actionErrorMessage" class="mb-16px" :closable="false" show-icon :title="actionErrorMessage" type="error" />
+      <el-form label-position="top"><el-form-item label="入库单号"><el-input :model-value="reverseTarget?.inboundNo" disabled /></el-form-item><el-form-item :error="reverseReasonError" label="冲销原因" required><el-input v-model="reverseReason" :rows="4" maxlength="500" show-word-limit type="textarea" /></el-form-item></el-form>
+      <template #footer><el-button :disabled="actionLoading" @click="reverseDialogVisible = false">取消</el-button><el-button :loading="actionLoading" type="danger" @click="submitReverse">确认冲销</el-button></template>
+    </Dialog>
+  </div>
+</template>
+
+<style lang="scss" scoped>
+.inbound-page, .inbound-state, .inbound-detail, .inbound-form-shell { --ui-blue-700: var(--ui-blue-600); --ui-gold-500: var(--ui-gold-600); --ui-gold-800: var(--ui-gold-700); --ui-gold-50: var(--ui-gold-050); --ui-danger-border: rgb(227 73 73 / 28%); --ui-danger-bg: rgb(227 73 73 / 7%); --ui-warning-border: rgb(229 150 34 / 35%); --ui-warning-bg: rgb(229 150 34 / 9%); }
+.inbound-page { min-width: 0; min-height: 100%; padding: 4px 4px 28px; color: var(--ui-text); background: var(--ui-canvas); }
+.inbound-hero { position: relative; display: flex; min-height: 132px; align-items: center; justify-content: space-between; gap: 32px; margin-bottom: 16px; padding: 22px 24px 26px; overflow: hidden; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-lg); background: var(--ui-surface); box-shadow: var(--ui-shadow-card); }
+.inbound-hero::before { position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--ui-navy-900); content: ''; }
+.inbound-hero__copy > p, .inbound-section-heading span, .inbound-data-card__header > div:first-child > span, .inbound-capacity-card__header > div > span { margin: 0; color: var(--ui-gold-700); font-size: 11px; font-weight: 700; letter-spacing: .14em; }
+.inbound-hero__title { display: flex; align-items: center; gap: 14px; margin-top: 8px; } .inbound-hero__title > span { display: inline-flex; width: 48px; height: 48px; flex: 0 0 48px; align-items: center; justify-content: center; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); color: var(--ui-blue-600); background: var(--ui-canvas); }
+.inbound-hero h1 { margin: 0; color: var(--ui-navy-950); font-size: 30px; line-height: 1.2; letter-spacing: -.025em; } .inbound-hero__title small { display: block; max-width: 680px; margin-top: 7px; color: var(--ui-text-secondary); font-size: 13px; line-height: 1.7; }
+.inbound-hero__actions { display: flex; flex: 0 0 auto; align-items: center; gap: 16px; } .inbound-hero__context { display: grid; gap: 2px; padding-right: 16px; border-right: 1px solid var(--ui-border); text-align: right; } .inbound-hero__context span { color: var(--ui-text-secondary); font-size: 11px; } .inbound-hero__context strong { color: var(--ui-navy-800); font-size: 14px; }
+.inbound-hero__trail { position: absolute; bottom: 8px; left: 24px; width: min(420px, 46%); height: 1px; background: var(--ui-gold-400); } .inbound-hero__trail i { position: absolute; bottom: -4px; width: 9px; height: 9px; border: 2px solid var(--ui-gold-400); border-radius: 50%; background: var(--ui-surface); } .inbound-hero__trail i:nth-child(1) { left: 0; } .inbound-hero__trail i:nth-child(2) { left: 48%; } .inbound-hero__trail i:nth-child(3) { right: 0; }
+.inbound-filter-card, .inbound-capacity-card, .inbound-data-card { border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); box-shadow: var(--ui-shadow-card); } .inbound-capacity-card, .inbound-data-card { overflow: hidden; }
+.inbound-section-heading, .inbound-data-card__header, .inbound-capacity-card__header { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; } .inbound-section-heading { margin-bottom: 18px; } .inbound-section-heading h2, .inbound-data-card__header h2, .inbound-capacity-card__header h2 { margin: 4px 0 0; color: var(--ui-navy-900); font-size: 17px; } .inbound-section-heading p, .inbound-data-card__header p, .inbound-capacity-card__header p { margin: 0; color: var(--ui-text-secondary); font-size: 12px; }
+.inbound-filter-form :deep(.el-form-item) { margin-right: 18px; margin-bottom: 15px; } .inbound-filter-form__actions { margin-left: auto; }
+.inbound-capacity-card { margin-bottom: 16px; } .inbound-capacity-card__header, .inbound-data-card__header { min-height: 82px; padding: 18px 22px; border-bottom: 1px solid var(--ui-border); }
+.inbound-result-count { display: flex; align-items: baseline; gap: 5px; padding-left: 18px; border-left: 1px solid var(--ui-border); } .inbound-result-count span, .inbound-result-count small { color: var(--ui-text-secondary); font-size: 12px; } .inbound-result-count strong { color: var(--ui-navy-950); font-family: 'DIN Alternate', sans-serif; font-size: 26px; }
+.inbound-rule { display: flex; align-items: center; gap: 8px; margin: 14px 22px 0; padding: 11px 13px; border-radius: var(--ui-radius-sm); color: var(--ui-navy-800); background: var(--ui-gold-050); font-size: 12px; }
+.inbound-state { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; margin: 18px 22px; padding: 18px; border: 1px solid var(--ui-border); border-left: 4px solid var(--ui-danger); border-radius: var(--ui-radius-md); background: var(--ui-canvas); } .inbound-state--warning { border-left-color: var(--ui-warning); } .inbound-state > span { display: inline-flex; width: 44px; height: 44px; align-items: center; justify-content: center; border-radius: 50%; color: var(--ui-danger); background: var(--ui-surface); } .inbound-state strong { font-size: 14px; } .inbound-state p { margin: 4px 0 0; color: var(--ui-text-secondary); font-size: 12px; }
+.inbound-table-shell { min-width: 0; overflow: hidden; } .inbound-page :deep(.inbound-table .el-table__header th.el-table__cell) { height: 44px; color: var(--ui-navy-800); font-size: 12px; font-weight: 700; } .inbound-page :deep(.inbound-table .el-table__row td.el-table__cell) { height: 48px; font-size: 13px; }
+.inbound-empty { display: flex; min-height: 210px; align-items: center; justify-content: center; flex-direction: column; gap: 7px; padding: 28px; text-align: center; } .inbound-empty > span { display: inline-flex; width: 52px; height: 52px; align-items: center; justify-content: center; border-radius: 50%; color: var(--ui-blue-600); background: var(--ui-canvas); } .inbound-empty p { margin: 0; color: var(--ui-text-secondary); font-size: 12px; }
+.inbound-pagination { display: flex; min-height: 68px; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 20px; border-top: 1px solid var(--ui-border); color: var(--ui-text-secondary); font-size: 12px; } .inbound-pagination :deep(.pagination-container) { margin: 0; }
+.inbound-drawer__header { display: grid; gap: 4px; } .inbound-drawer__header span { color: var(--ui-text-secondary); font-size: 12px; } .inbound-drawer__header strong { color: var(--ui-navy-950); font-size: 18px; }
+.inbound-detail { display: grid; gap: 16px; } .inbound-detail__summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } .inbound-detail__summary article { display: flex; min-height: 88px; align-items: baseline; align-content: center; flex-wrap: wrap; gap: 6px; padding: 16px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); } .inbound-detail__summary article:first-child { border-top: 3px solid var(--ui-gold-600); } .inbound-detail__summary span { width: 100%; color: var(--ui-text-secondary); font-size: 12px; } .inbound-detail__summary strong { color: var(--ui-navy-900); font-family: 'DIN Alternate', sans-serif; font-size: 20px; } .inbound-detail__summary small { color: var(--ui-text-secondary); font-size: 11px; }
+.inbound-detail__section, .inbound-form__section { min-width: 0; padding: 18px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); } .inbound-detail__section > header { display: flex; align-items: center; gap: 8px; margin-bottom: 15px; color: var(--ui-blue-600); } .inbound-detail__section h3, .inbound-form__section h3 { margin: 0; color: var(--ui-navy-900); font-size: 15px; }
+.inbound-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin: 0; } .inbound-detail-grid > div { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 12px; padding: 11px 0; border-bottom: 1px dashed var(--ui-border); } .inbound-detail-grid dt, .inbound-detail-grid dd { margin: 0; overflow-wrap: anywhere; } .inbound-detail-grid dt { color: var(--ui-text-secondary); font-size: 12px; } .inbound-detail-grid dd { color: var(--ui-text); font-family: 'DIN Alternate', 'Microsoft YaHei', sans-serif; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.inbound-form-shell, .inbound-form { display: grid; min-width: 0; max-width: 100%; gap: 16px; } .inbound-form__section > header { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; } .inbound-form__section > header > span { display: inline-flex; width: 30px; height: 30px; flex: 0 0 30px; align-items: center; justify-content: center; border-radius: 50%; color: var(--ui-gold-700); background: var(--ui-gold-050); font-family: 'DIN Alternate', sans-serif; font-size: 12px; font-weight: 700; } .inbound-form__section header p { margin: 4px 0 0; color: var(--ui-text-secondary); font-size: 12px; } .inbound-form__section-header > .el-button { margin-left: auto; }
+.inbound-form-grid { display: grid; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; } .inbound-form-table { width: 100%; min-width: 0; max-width: 100%; overflow-x: auto; } .inbound-form-table :deep(.el-table) { min-width: 1240px; } .inbound-form :deep(.el-input), .inbound-form :deep(.el-select), .inbound-form :deep(.el-date-editor) { width: 100%; }
+:deep(.inbound-form-dialog) { max-width: calc(100vw - 32px); }
+:deep(.inbound-form-dialog .el-dialog__body) { min-width: 0; max-width: 100%; overflow-x: hidden; }
+.inbound-form-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; } .inbound-form-footer > span { color: var(--ui-text-secondary); font-size: 12px; } .inbound-form-footer > div { display: flex; gap: 10px; }
+.inbound-page :deep(.el-button:focus-visible), .inbound-page :deep(.el-input__wrapper:focus-within), .inbound-page :deep(.el-select:focus-within) { outline: 2px solid var(--ui-gold-400); outline-offset: 2px; }
+@media (max-width: 1279px) { .inbound-page { padding: 0 0 24px; } }
+@media (max-width: 960px) { .inbound-hero, .inbound-section-heading, .inbound-data-card__header, .inbound-capacity-card__header, .inbound-pagination, .inbound-form-footer { align-items: flex-start; flex-direction: column; } .inbound-hero__actions { width: 100%; justify-content: space-between; } .inbound-hero__context { padding-right: 0; border-right: 0; text-align: left; } .inbound-result-count { padding-left: 0; border-left: 0; } }
+@media (max-width: 767px) { .inbound-hero__actions, .inbound-state, .inbound-form-footer { align-items: stretch; flex-direction: column; } .inbound-state { display: flex; } .inbound-detail__summary, .inbound-detail-grid, .inbound-form-grid { grid-template-columns: 1fr; } .inbound-detail-grid > div { grid-template-columns: 1fr; gap: 5px; } .inbound-form-footer > div { flex-wrap: wrap; justify-content: flex-end; } }
+@media (prefers-reduced-motion: reduce) { .inbound-page *, .inbound-page *::before, .inbound-page *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+</style>
+
+<script lang="ts" setup>
+import PurchaseInboundForm from './PurchaseInboundForm.vue'
+import PurchaseInboundDetail from './PurchaseInboundDetail.vue'
+import { PurchaseInboundApi } from '@/api/project/purchaseInbound'
+import { getUnifiedInboundPage, type ProjectUnifiedInboundVO } from '@/api/project/material/inbound'
+import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
+import ProjectReviewRecordPanel from '@/views/project/shared/ProjectReviewRecordPanel.vue'
+import dayjs from 'dayjs'
+import type { FormInstance } from 'element-plus'
+import type { ProjectMaterialVO } from '@/api/project/material'
+import { ProjectAcceptanceApi, type ProjectAcceptanceInboundCapacityVO } from '@/api/project/quality/acceptance'
+import { ProjectProductInboundApi, type ProjectProductInboundPageReqVO, type ProjectProductInboundSaveReqVO, type ProjectProductInboundVO } from '@/api/project/material/inbound'
+import { checkPermi } from '@/utils/permission'
+import { createLatestRequest } from '@/views/project/foundation/latestRequest.mjs'
+import { confirmProjectAction } from '@/views/project/shared/confirmProjectAction.mjs'
+import { quantityExceeds, sumScaledQuantities, toScaledQuantity } from '@/views/project/shared/quantity.mjs'
+
+defineOptions({ name: 'ProjectProductInbound' })
+
+type FormMode = 'create' | 'update'
+type RowActionKind = 'confirm' | 'delete' | 'reverse'
+type QueryParams = Omit<ProjectProductInboundPageReqVO, 'projectId'> & { projectId?: string }
+type InboundApiItem = ProjectProductInboundVO['items'][number]
+type InboundItemRow = Omit<InboundApiItem, 'id' | 'inboundId' | 'acceptanceRecordId' | 'materialId' | 'qty' | 'unitPrice' | 'amount'> & { id?: string; inboundId?: string; acceptanceRecordId: string; materialId: string; qty: string; unitPrice?: string; amount?: string }
+type InboundRow = Omit<ProjectProductInboundVO, 'id' | 'projectId' | 'items'> & { id: string; projectId: string; items: InboundItemRow[]; inboundType?: 'acceptance' | 'purchase'; planNo?: string }
+interface InboundItemFormData { id?: string; acceptanceRecordId: string; materialId: string; productName: string; specModel: string; unit: string; qty: string; unitPrice: string; remark: string; selectedMaterial?: ProjectMaterialVO }
+interface InboundFormData { inboundNo: string; projectId: string; inboundDate: string; deliveryUnit: string; warehouseCode: string; warehouseName: string; customData: Record<string, unknown>; remark: string; items: InboundItemFormData[] }
+
+const LONG_MAX = '9223372036854775807'
+const normalizePositiveLong = (value: unknown) => {
+  const text = typeof value === 'string' ? value.trim() : typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : ''
+  const normalized = text.replace(/^0+/, '')
+  if (!/^[1-9]\d{0,18}$/.test(normalized)) return undefined
+  if (normalized.length === LONG_MAX.length && normalized > LONG_MAX) return undefined
+  return normalized
+}
+const asLongString = (value: unknown) => value == null ? '' : String(value)
+const asResponseDecimal = (value: unknown) => {
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : undefined
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+const toInboundRow = (data: ProjectProductInboundVO): InboundRow => {
+  const id = normalizePositiveLong(data.id)
+  const projectId = normalizePositiveLong(data.projectId)
+  if (!id || !projectId) throw new Error('验收入库数据包含无效的正整数 ID')
+  const items = (data.items || []).map((item, index): InboundItemRow => {
+    const itemId = item.id == null ? undefined : normalizePositiveLong(item.id)
+    const inboundId = item.inboundId == null ? undefined : normalizePositiveLong(item.inboundId)
+    const acceptanceRecordId = normalizePositiveLong(item.acceptanceRecordId)
+    const materialId = normalizePositiveLong(item.materialId)
+    const qty = asResponseDecimal(item.qty)
+    const unitPrice = item.unitPrice == null ? undefined : asResponseDecimal(item.unitPrice)
+    const amount = item.amount == null ? undefined : asResponseDecimal(item.amount)
+    if ((item.id != null && !itemId) || (item.inboundId != null && !inboundId) || !acceptanceRecordId || !materialId || !qty || (item.unitPrice != null && !unitPrice) || (item.amount != null && !amount)) throw new Error(`第 ${index + 1} 条入库明细返回了无效的 ID、数量或金额信息`)
+    return { ...item, id: itemId, inboundId, acceptanceRecordId, materialId, qty, unitPrice, amount }
+  })
+  return { ...data, id, projectId, items }
+}
+const toUnifiedInboundRow = (data: ProjectUnifiedInboundVO): InboundRow => {
+  if (data.inboundType === 'acceptance') return toInboundRow(data)
+  if (data.inboundType !== 'purchase') throw new Error('入库类型无效')
+  const id = normalizePositiveLong(data.id)
+  if (!id) throw new Error('采购入库单 ID 无效')
+  return { ...data, id, projectId: asLongString(data.projectId), items: [] }
+}
+const rowKey = (row: InboundRow) => `${row.inboundType || 'acceptance'}:${row.id}`
+const purchaseFormRef = ref<InstanceType<typeof PurchaseInboundForm>>()
+const purchaseDetailRef = ref<InstanceType<typeof PurchaseInboundDetail>>()
+const openRowDetail = (row: InboundRow) => row.inboundType === 'purchase' ? purchaseDetailRef.value?.open(row.id) : openDetail(row.id)
+const openRowEdit = (row: InboundRow) => row.inboundType === 'purchase' ? purchaseFormRef.value?.open(row.id) : openEdit(row.id)
+const isValidPrice = (value: string) => /^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/.test(value)
+const quantityGreaterThanZero = (value: unknown) => { try { return toScaledQuantity(value) > 0n } catch { return false } }
+const getQuantityValidationError = (value: string) => {
+  try { return toScaledQuantity(value) > 0n ? '' : '必须大于 0' } catch { return '格式不正确，最多 14 位整数和 4 位小数' }
+}
+
+const message = useMessage()
+const canCreate = computed(() => checkPermi(['project:product-inbound:create']))
+const canUpdate = computed(() => checkPermi(['project:product-inbound:update']))
+const canDelete = computed(() => checkPermi(['project:product-inbound:delete']))
+const canCreateAndConfirm = computed(() => canCreate.value && canUpdate.value)
+const statusOptions = [{ label: '草稿', value: 'draft' }, { label: '已确认', value: 'confirmed' }, { label: '已冲销', value: 'reversed' }] as const
+const statusMeta = { draft: { label: '草稿', type: 'warning' }, confirmed: { label: '已确认', type: 'success' }, reversed: { label: '已冲销', type: 'info' } } as const
+const getStatusMeta = (status: string) => statusMeta[status as keyof typeof statusMeta] ?? { label: status ? '未知状态' : '—', type: 'info' as const }
+const getAcceptanceTypeLabel = (value?: string) => ({ initial: '初验', reinspection: '复验' })[value || ''] ?? (value ? '未知类型' : '—')
+const displayDate = (value: unknown) => value == null || value === '' ? '—' : formatDisplayDate(value, '日期异常')
+const displayDateTime = (value: unknown) => value == null || value === '' ? '—' : formatDisplayDateTime(value, '日期异常')
+
+const loading = ref(false)
+const total = ref(0)
+const list = ref<InboundRow[]>([])
+const errorMessage = ref('')
+const queryProjectIdError = ref('')
+const queryFormRef = ref<FormInstance>()
+const queryParams = reactive<QueryParams>({ pageNo: 1, pageSize: 10, inboundNo: undefined, projectId: undefined, deliveryUnit: undefined, status: undefined })
+const runLatestListRequest = createLatestRequest()
+const capacities = ref<ProjectAcceptanceInboundCapacityVO[]>([])
+const capacityLoading = ref(false)
+const capacityErrorMessage = ref('')
+const capacityProjectId = ref<string>()
+let capacityRequestId = 0
+const loadCapacities = async (projectId?: string) => {
+  const requestId = ++capacityRequestId
+  const previousProjectId = capacityProjectId.value
+  capacities.value = previousProjectId === projectId ? capacities.value : []
+  capacityErrorMessage.value = ''
+  capacityProjectId.value = projectId
+  if (!projectId) { capacities.value = []; capacityLoading.value = false; return }
+  capacityLoading.value = true
+  try {
+    const next = await ProjectAcceptanceApi.getInboundCapacity(projectId) as ProjectAcceptanceInboundCapacityVO[]
+    if (requestId === capacityRequestId) capacities.value = next
+  } catch {
+    if (requestId === capacityRequestId) capacityErrorMessage.value = '可入库验收批次未更新，请确认项目后重试。'
+  } finally {
+    if (requestId === capacityRequestId) capacityLoading.value = false
+  }
+}
+const retryCapacities = () => { if (capacityProjectId.value) void loadCapacities(capacityProjectId.value) }
+const getList = async () => {
+  const normalizedProjectId = queryParams.projectId ? normalizePositiveLong(queryParams.projectId) : undefined
+  if (queryParams.projectId && !normalizedProjectId) { queryProjectIdError.value = '请输入有效的正整数 ID'; return }
+  queryProjectIdError.value = ''
+  if (normalizedProjectId) queryParams.projectId = normalizedProjectId
+  const params: ProjectProductInboundPageReqVO = { ...queryParams, projectId: normalizedProjectId }
+  await Promise.all([
+    runLatestListRequest({
+      request: async (requestParams: ProjectProductInboundPageReqVO) => { const data = await getUnifiedInboundPage(requestParams); return { ...data, list: data.list.map(toUnifiedInboundRow) } }, args: [params],
+      onStart: () => { loading.value = true; errorMessage.value = '' },
+      onSuccess: (data: PageResult<InboundRow[]>) => { list.value = data.list; total.value = data.total },
+      onError: () => { errorMessage.value = '物料入库列表未更新，已保留当前页面数据。请重新加载。' },
+      onFinish: () => { loading.value = false }
+    }),
+    loadCapacities(normalizedProjectId)
+  ])
+}
+const handleQuery = () => { queryParams.pageNo = 1; void getList() }
+const resetQuery = () => { queryFormRef.value?.resetFields(); queryProjectIdError.value = ''; handleQuery() }
+
+const detailDrawerVisible = ref(false)
+const detailLoading = ref(false)
+const detailErrorMessage = ref('')
+const detailId = ref<string>()
+const detail = ref<InboundRow>()
+const runLatestDetailRequest = createLatestRequest()
+const loadDetail = async (id: string) => {
+  await runLatestDetailRequest({
+    request: async (inboundId: string) => toInboundRow(await ProjectProductInboundApi.getInbound(inboundId)), args: [id],
+    onStart: () => { detailLoading.value = true; detailErrorMessage.value = '' },
+    onSuccess: (data: InboundRow) => { detail.value = data },
+    onError: () => { detailErrorMessage.value = '验收入库详情未加载，业务数据没有变化。' },
+    onFinish: () => { detailLoading.value = false }
+  })
+}
+const openDetail = async (id: string) => { if (detailId.value !== id) detail.value = undefined; detailId.value = id; detailDrawerVisible.value = true; await loadDetail(id) }
+const retryDetail = () => { if (detailId.value) void loadDetail(detailId.value) }
+const clearDetail = () => { detailId.value = undefined; detail.value = undefined; detailErrorMessage.value = ''; detailLoading.value = false }
+
+const createInboundItem = (): InboundItemFormData => ({ acceptanceRecordId: '', materialId: '', productName: '', specModel: '', unit: '', qty: '', unitPrice: '', remark: '' })
+const createEmptyForm = (): InboundFormData => ({ inboundNo: '', projectId: queryParams.projectId || '', inboundDate: dayjs().format('YYYY-MM-DD'), deliveryUnit: '', warehouseCode: '', warehouseName: '', customData: {}, remark: '', items: [createInboundItem()] })
+const formDialogVisible = ref(false)
+const formMode = ref<FormMode>('create')
+const formSourceId = ref<string>()
+const formLoading = ref(false)
+const formSubmitting = ref(false)
+const submitIntent = ref<'save' | 'confirm'>('save')
+const formLoadErrorMessage = ref('')
+const formSubmitErrorMessage = ref('')
+let formDetailRequestId = 0
+const formCapacityErrorMessage = computed(() => formData.projectId && capacityProjectId.value === normalizePositiveLong(formData.projectId) ? capacityErrorMessage.value : '')
+const formRef = ref<FormInstance>()
+const formData = reactive<InboundFormData>(createEmptyForm())
+const customFieldsValid = ref(true)
+const formErrors = reactive({ inboundNo: '', projectId: '', inboundDate: '', customData: '' })
+const clearFormErrors = () => Object.assign(formErrors, { inboundNo: '', projectId: '', inboundDate: '', customData: '' })
+const resetFormState = () => { formDetailRequestId += 1; Object.assign(formData, createEmptyForm()); formSourceId.value = undefined; formLoading.value = false; formSubmitting.value = false; formLoadErrorMessage.value = ''; formSubmitErrorMessage.value = ''; customFieldsValid.value = true; clearFormErrors(); formRef.value?.resetFields() }
+const assignInboundDetail = (data: InboundRow) => Object.assign(formData, {
+  inboundNo: data.inboundNo || '', projectId: asLongString(data.projectId), inboundDate: data.inboundDate || '', deliveryUnit: data.deliveryUnit || '', warehouseCode: data.warehouseCode || '', warehouseName: data.warehouseName || '',
+  customData: data.customData ? { ...data.customData } : {}, remark: data.remark || '', items: (data.items || []).map((item) => ({ id: asLongString(item.id), acceptanceRecordId: asLongString(item.acceptanceRecordId), materialId: asLongString(item.materialId), productName: item.productName || '', specModel: item.specModel || '', unit: item.unit || '', qty: String(item.qty ?? ''), unitPrice: item.unitPrice == null ? '' : String(item.unitPrice), remark: item.remark || '' }))
+})
+const loadFormDetail = async (sourceId: string) => {
+  const requestId = ++formDetailRequestId
+  formLoading.value = true; formLoadErrorMessage.value = ''
+  const isCurrentRequest = () => requestId === formDetailRequestId && formSourceId.value === sourceId
+  try {
+    const data = toInboundRow(await ProjectProductInboundApi.getInbound(sourceId))
+    if (!isCurrentRequest()) return
+    if (data.status !== 'draft') throw new Error('入库状态已变化，仅草稿可以编辑')
+    assignInboundDetail(data); await loadCapacities(normalizePositiveLong(formData.projectId))
+  } catch (error) { if (isCurrentRequest()) formLoadErrorMessage.value = error instanceof Error ? error.message : '验收入库草稿未加载，请重新加载。' }
+  finally { if (isCurrentRequest()) formLoading.value = false }
+}
+const openCreate = async () => { resetFormState(); formMode.value = 'create'; formDialogVisible.value = true; await nextTick(); formRef.value?.clearValidate(); await loadCapacities(normalizePositiveLong(formData.projectId)) }
+const openEdit = async (id: string) => { resetFormState(); formMode.value = 'update'; formSourceId.value = id; formDialogVisible.value = true; await nextTick(); formRef.value?.clearValidate(); await loadFormDetail(id) }
+const retryFormLoad = () => { if (formSourceId.value) void loadFormDetail(formSourceId.value) }
+const handleFormProjectChange = () => { formData.items = [createInboundItem()]; void loadCapacities(normalizePositiveLong(formData.projectId)) }
+const getCapacity = (acceptanceRecordId?: string) => capacities.value.find((item) => asLongString(item.acceptanceRecordId) === acceptanceRecordId)
+const addInboundItem = () => formData.items.push(createInboundItem())
+const removeInboundItem = (index: number) => { if (formData.items.length > 1) formData.items.splice(index, 1) }
+type MaterialAutofillField = 'materialName' | 'specModel' | 'unit' | 'referencePrice'
+const materialFieldValue = (material: ProjectMaterialVO | undefined, field: MaterialAutofillField) => {
+  const value = material?.[field]
+  return value == null ? '' : String(value).trim()
+}
+const isMaterialFieldLocked = (row: InboundItemFormData, field: MaterialAutofillField) => Boolean(materialFieldValue(row.selectedMaterial, field))
+const handleInboundMaterialChange = (row: InboundItemFormData, material?: ProjectMaterialVO) => {
+  row.selectedMaterial = material
+  if (!material) return
+  const fields = [
+    ['materialName', 'productName'],
+    ['specModel', 'specModel'],
+    ['unit', 'unit'],
+    ['referencePrice', 'unitPrice']
+  ] as const
+  for (const [source, target] of fields) {
+    const value = materialFieldValue(material, source)
+    if (value) row[target] = value
+  }
+}
+const validateInboundItems = () => {
+  if (!formData.items.length) return '至少需要一条入库明细'
+  const requestedByAcceptanceId = new Map<string, string[]>()
+  for (const [index, item] of formData.items.entries()) {
+    const row = index + 1
+    const capacity = getCapacity(item.acceptanceRecordId)
+    if (!normalizePositiveLong(item.acceptanceRecordId) || !capacity) return `第 ${row} 条明细请选择有效的验收来源`
+    if (!normalizePositiveLong(item.materialId)) return `第 ${row} 条明细请选择物料`
+    item.productName = item.productName.trim(); item.qty = item.qty.trim(); item.unitPrice = item.unitPrice.trim()
+    if (!item.productName) return `第 ${row} 条明细请输入成品名称`
+    if (!item.qty) return `第 ${row} 条明细请输入入库数量`
+    const quantityError = getQuantityValidationError(item.qty)
+    if (quantityError) return `第 ${row} 条明细的入库数量${quantityError}`
+    if (quantityExceeds(item.qty, capacity.availableQty)) return `第 ${row} 条明细不能超过验收批次剩余可入库数量`
+    if (item.unitPrice && !isValidPrice(item.unitPrice)) return `第 ${row} 条明细的单价格式不正确，最多 2 位小数`
+    const requested = requestedByAcceptanceId.get(item.acceptanceRecordId) || []; requested.push(item.qty); requestedByAcceptanceId.set(item.acceptanceRecordId, requested)
+  }
+  for (const [acceptanceRecordId, quantities] of requestedByAcceptanceId) {
+    const capacity = getCapacity(acceptanceRecordId)!
+    if (sumScaledQuantities(quantities) > toScaledQuantity(capacity.availableQty)) return `验收批次 ${capacity.acceptanceNo} 的明细合计超过剩余可入库数量`
+  }
+  return ''
+}
+const validateForm = () => {
+  clearFormErrors(); formData.inboundNo = formData.inboundNo.trim(); formData.projectId = formData.projectId.trim()
+  if (!formData.inboundNo) formErrors.inboundNo = '请输入入库单号'
+  if (!normalizePositiveLong(formData.projectId)) formErrors.projectId = '请输入有效的正整数 ID'
+  if (!formData.inboundDate) formErrors.inboundDate = '请选择入库日期'
+  if (!customFieldsValid.value) formErrors.customData = '请修正空字段名称或重复字段名称'
+  if (Object.values(formErrors).some(Boolean)) return false
+  const itemError = validateInboundItems(); if (itemError) message.warning(itemError)
+  return !itemError
+}
+const buildPayload = (): ProjectProductInboundSaveReqVO => ({
+  ...(formSourceId.value ? { id: formSourceId.value } : {}), inboundNo: formData.inboundNo, projectId: normalizePositiveLong(formData.projectId)!, inboundDate: formData.inboundDate,
+  deliveryUnit: formData.deliveryUnit.trim() || undefined, warehouseCode: 'default', warehouseName: '默认仓库',
+  customData: Object.keys(formData.customData).length ? { ...formData.customData } : undefined, remark: formData.remark.trim() || undefined,
+  items: formData.items.map((item) => ({ ...(item.id ? { id: item.id } : {}), acceptanceRecordId: normalizePositiveLong(item.acceptanceRecordId)!, materialId: normalizePositiveLong(item.materialId)!, productName: item.productName, specModel: item.specModel.trim() || undefined, unit: item.unit.trim() || undefined, qty: item.qty, unitPrice: item.unitPrice || undefined, remark: item.remark.trim() || undefined }))
+})
+const saveInboundDraft = async () => {
+  const payload = buildPayload()
+  if (formMode.value === 'create') {
+    const id = await ProjectProductInboundApi.createInbound(payload)
+    const normalizedId = normalizePositiveLong(id)
+    if (!normalizedId) throw new Error('入库草稿创建未返回有效 ID')
+    formSourceId.value = normalizedId; formMode.value = 'update'; return normalizedId
+  }
+  const result = await ProjectProductInboundApi.updateInbound(payload)
+  if (result !== true) throw new Error('入库草稿更新未成功')
+  return formSourceId.value!
+}
+const submitInbound = async (intent: 'save' | 'confirm') => {
+  if (formSubmitting.value || !validateForm()) return
+  if (intent === 'confirm' && !canCreateAndConfirm.value) { message.warning('确认入库需要新增和确认权限'); return }
+  formSubmitting.value = true; submitIntent.value = intent; formSubmitErrorMessage.value = ''
+  try {
+    const id = await saveInboundDraft()
+    if (intent === 'confirm') {
+      const confirmed = await confirmProjectAction((content) => message.confirm(content), `确认入库单 ${formData.inboundNo} 吗？确认后将增加库存。`)
+      if (!confirmed) { message.success('入库草稿已保存'); await getList(); return }
+      try { const result = await ProjectProductInboundApi.confirmInbound(id); if (result !== true) throw new Error('入库确认未成功') }
+      catch (error) { formSubmitErrorMessage.value = `入库草稿已保存，但确认失败：${error instanceof Error ? error.message : '请重试确认'}`; await getList(); return }
+      message.success('验收批次已确认入库')
+    } else message.success('验收入库草稿已保存')
+    formDialogVisible.value = false; await getList()
+  } catch (error) { formSubmitErrorMessage.value = error instanceof Error ? error.message : '验收入库保存失败，已填写内容仍保留。' }
+  finally { formSubmitting.value = false }
+}
+
+const actionLoading = ref(false)
+const actionLoadingId = ref<string>()
+const actionErrorMessage = ref('')
+const lastAction = ref<{ row: InboundRow; kind: RowActionKind; reason?: string }>()
+const executeRowAction = async (row: InboundRow, kind: RowActionKind, reason?: string) => {
+  if (actionLoading.value) return
+  const id = asLongString(row.id); actionLoading.value = true; actionLoadingId.value = rowKey(row); actionErrorMessage.value = ''; lastAction.value = { row, kind, reason }
+  try {
+    const actionId = normalizePositiveLong(id)
+    if (!actionId) throw new Error('入库单 ID 无效')
+    const isPurchase = row.inboundType === 'purchase'
+    const current = isPurchase ? await PurchaseInboundApi.get(actionId) : toInboundRow(await ProjectProductInboundApi.getInbound(actionId))
+    const expectedStatus = kind === 'reverse' ? 'confirmed' : 'draft'
+    if (current.status !== expectedStatus) throw new Error(kind === 'reverse' ? '入库状态已变化，仅已确认记录可以冲销' : '入库状态已变化，仅草稿可以确认或删除')
+    if (kind === 'reverse' && !reason?.trim()) throw new Error('冲销原因不能为空')
+    const content = kind === 'confirm' ? `确认入库单 ${current.inboundNo} 吗？确认后将增加库存。` : kind === 'delete' ? `确认删除入库草稿 ${current.inboundNo} 吗？删除后不可恢复。` : `确认冲销入库单 ${current.inboundNo} 吗？冲销将生成反向库存流水。`
+    const confirmed = await confirmProjectAction((messageContent) => message.confirm(messageContent), content)
+    if (!confirmed) return
+    const result = isPurchase
+      ? kind === 'confirm' ? await PurchaseInboundApi.confirm(actionId) : kind === 'delete' ? await PurchaseInboundApi.delete(actionId) : await PurchaseInboundApi.reverse(actionId, reason!.trim())
+      : kind === 'confirm' ? await ProjectProductInboundApi.confirmInbound(actionId) : kind === 'delete' ? await ProjectProductInboundApi.deleteInbound(actionId) : await ProjectProductInboundApi.reverseInbound(actionId, reason!.trim())
+    if (result !== true) throw new Error(`${kind === 'confirm' ? '确认入库' : kind === 'delete' ? '删除草稿' : '冲销入库'}未成功`)
+    message.success(kind === 'confirm' ? '入库单已确认' : kind === 'delete' ? '入库草稿已删除' : '入库单已冲销')
+    lastAction.value = undefined; await getList()
+    if (!isPurchase && detailDrawerVisible.value && detailId.value === id) await loadDetail(id)
+    if (isPurchase) await purchaseDetailRef.value?.refreshIfOpen(id)
+  } catch (error) { actionErrorMessage.value = error instanceof Error ? error.message : '入库操作失败，页面数据已保留。' }
+  finally { actionLoading.value = false; actionLoadingId.value = undefined }
+}
+const retryAction = () => { if (lastAction.value) void executeRowAction(lastAction.value.row, lastAction.value.kind, lastAction.value.reason) }
+
+const reverseDialogVisible = ref(false)
+const reverseTarget = ref<InboundRow>()
+const reverseReason = ref('')
+const reverseReasonError = ref('')
+const openReverse = (row: InboundRow) => { reverseTarget.value = row; reverseReason.value = ''; reverseReasonError.value = ''; actionErrorMessage.value = ''; reverseDialogVisible.value = true }
+const submitReverse = async () => {
+  const reason = reverseReason.value.trim()
+  reverseReasonError.value = reason ? '' : '请输入冲销原因'
+  if (!reason || !reverseTarget.value) return
+  await executeRowAction(reverseTarget.value, 'reverse', reason)
+  if (!actionErrorMessage.value) reverseDialogVisible.value = false
+}
+
+onMounted(getList)
+</script>

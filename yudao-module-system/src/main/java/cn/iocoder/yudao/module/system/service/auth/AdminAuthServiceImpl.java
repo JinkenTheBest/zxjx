@@ -8,6 +8,9 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.common.util.servlet.ServletUtils;
 import cn.iocoder.yudao.framework.common.util.validation.ValidationUtils;
 import cn.iocoder.yudao.framework.datapermission.core.annotation.DataPermission;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.tenant.core.service.TenantFrameworkService;
+import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.system.api.logger.dto.LoginLogCreateReqDTO;
 import cn.iocoder.yudao.module.system.api.sms.SmsCodeApi;
 import cn.iocoder.yudao.module.system.api.sms.dto.code.SmsCodeUseReqDTO;
@@ -30,6 +33,7 @@ import com.anji.captcha.model.common.ResponseModel;
 import com.anji.captcha.model.vo.CaptchaVO;
 import com.anji.captcha.service.CaptchaService;
 import com.google.common.annotations.VisibleForTesting;
+import org.apache.ibatis.exceptions.TooManyResultsException;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -63,6 +67,8 @@ public class AdminAuthServiceImpl implements AdminAuthService {
     private SocialUserService socialUserService;
     @Resource
     private MemberService memberService;
+    @Resource
+    private TenantFrameworkService tenantFrameworkService;
     @Resource
     private Validator validator;
     @Resource
@@ -104,16 +110,60 @@ public class AdminAuthServiceImpl implements AdminAuthService {
         // 校验验证码
         validateCaptcha(reqVO);
 
-        // 使用账号密码，进行登录
-        AdminUserDO user = authenticate(reqVO.getUsername(), reqVO.getPassword());
-
-        // 如果 socialType 非空，说明需要绑定社交用户
-        if (reqVO.getSocialType() != null) {
-            socialUserService.bindSocialUser(new SocialUserBindReqDTO(user.getId(), getUserType().getValue(),
-                    reqVO.getSocialType(), reqVO.getSocialCode(), reqVO.getSocialState()));
+        // 使用账号密码进行登录，并根据账号唯一归属建立租户上下文
+        AdminUserDO user = authenticateTenantless(reqVO.getUsername(), reqVO.getPassword());
+        Long oldTenantId = TenantContextHolder.getTenantId();
+        Boolean oldIgnore = TenantContextHolder.isIgnore();
+        try {
+            TenantContextHolder.setTenantId(user.getTenantId());
+            TenantContextHolder.setIgnore(false);
+            // 如果 socialType 非空，说明需要绑定社交用户
+            if (reqVO.getSocialType() != null) {
+                socialUserService.bindSocialUser(new SocialUserBindReqDTO(user.getId(), getUserType().getValue(),
+                        reqVO.getSocialType(), reqVO.getSocialCode(), reqVO.getSocialState()));
+            }
+            // 创建 Token 令牌，记录登录日志
+            return createTokenAfterLoginSuccess(user.getId(), reqVO.getUsername(), LoginLogTypeEnum.LOGIN_USERNAME);
+        } finally {
+            TenantContextHolder.setTenantId(oldTenantId);
+            TenantContextHolder.setIgnore(oldIgnore);
         }
-        // 创建 Token 令牌，记录登录日志
-        return createTokenAfterLoginSuccess(user.getId(), reqVO.getUsername(), LoginLogTypeEnum.LOGIN_USERNAME);
+    }
+
+    private AdminUserDO authenticateTenantless(String username, String password) {
+        AdminUserDO user;
+        try {
+            final AdminUserDO[] userHolder = new AdminUserDO[1];
+            TenantUtils.executeIgnore(() -> userHolder[0] = userService.getUserByUsername(username));
+            user = userHolder[0];
+        } catch (RuntimeException ex) {
+            Throwable cause = ex instanceof TooManyResultsException ? ex : ex.getCause();
+            if (cause instanceof TooManyResultsException) {
+                createLoginLog(null, username, LoginLogTypeEnum.LOGIN_USERNAME, LoginResultEnum.BAD_CREDENTIALS);
+                throw exception(AUTH_LOGIN_USERNAME_NOT_UNIQUE);
+            }
+            throw ex;
+        }
+        if (user == null) {
+            createLoginLog(null, username, LoginLogTypeEnum.LOGIN_USERNAME, LoginResultEnum.BAD_CREDENTIALS);
+            throw exception(AUTH_LOGIN_BAD_CREDENTIALS);
+        }
+        Long requestedTenantId = TenantContextHolder.getTenantId();
+        if (requestedTenantId != null && !requestedTenantId.equals(user.getTenantId())) {
+            createLoginLog(null, username, LoginLogTypeEnum.LOGIN_USERNAME, LoginResultEnum.BAD_CREDENTIALS);
+            throw exception(AUTH_LOGIN_BAD_CREDENTIALS);
+        }
+        // 登录入口忽略了租户 Header 后，必须重新校验账号所属租户状态，禁止登录到停用/过期租户
+        tenantFrameworkService.validTenant(user.getTenantId());
+        if (!userService.isPasswordMatch(password, user.getPassword())) {
+            createLoginLog(user.getId(), username, LoginLogTypeEnum.LOGIN_USERNAME, LoginResultEnum.BAD_CREDENTIALS);
+            throw exception(AUTH_LOGIN_BAD_CREDENTIALS);
+        }
+        if (CommonStatusEnum.isDisable(user.getStatus())) {
+            createLoginLog(user.getId(), username, LoginLogTypeEnum.LOGIN_USERNAME, LoginResultEnum.USER_DISABLED);
+            throw exception(AUTH_LOGIN_USER_DISABLED);
+        }
+        return user;
     }
 
     @Override

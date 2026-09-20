@@ -1,0 +1,750 @@
+openapi: 3.0.3
+info:
+  title: 维修/加工项目管理系统 API
+  version: 1.0.0
+  description: 前后端分离 REST API。第一版不接钉钉，审批在系统内完成。
+servers:
+  - url: /admin-api
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ApiResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          nullable: true
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    LoginResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        user:
+          $ref: '#/components/schemas/UserVO'
+    UserVO:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string }
+        realName: { type: string }
+        deptId: { type: integer, format: int64 }
+        roleId: { type: integer, format: int64 }
+    ProjectCreateDTO:
+      type: object
+      required: [projectName, projectType, ownerDeptId, registrarUserId]
+      properties:
+        projectName: { type: string }
+        projectType: { type: string, enum: [REPAIR, PROCESS] }
+        customerName: { type: string }
+        businessUserId: { type: integer, format: int64 }
+        ownerDeptId: { type: integer, format: int64 }
+        ownerUserId: { type: integer, format: int64 }
+        projectContent: { type: string }
+        plannedFinishDate: { type: string, format: date }
+    WorkReportCreateDTO:
+      type: object
+      required: [processId, reportDate, workHours, progressPercent, reportContent]
+      properties:
+        processId: { type: integer, format: int64 }
+        reportDate: { type: string, format: date }
+        workHours: { type: number }
+        progressPercent: { type: number }
+        reportContent: { type: string }
+        problemDesc: { type: string }
+        nextPlan: { type: string }
+    ApplyCreateDTO:
+      type: object
+      required: [applyType, projectId, processId, title, items]
+      properties:
+        applyType: { type: string, enum: [MATERIAL, EXPENSE] }
+        projectId: { type: integer, format: int64 }
+        processId: { type: integer, format: int64 }
+        title: { type: string }
+        applyReason: { type: string }
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplyItemDTO'
+    ApplyItemDTO:
+      type: object
+      properties:
+        itemType: { type: string, enum: [MATERIAL, EXPENSE] }
+        materialName: { type: string }
+        materialSpec: { type: string }
+        materialUnit: { type: string }
+        materialQty: { type: number }
+        materialUnitPrice: { type: number }
+        expenseType: { type: string }
+        expenseAmount: { type: number }
+        remark: { type: string }
+    ProcessTaskFinishRequest:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer, format: int64, description: 工序任务 ID }
+        attachmentUrls:
+          type: array
+          description: 非末工序交接附件；末工序不接受交接附件
+          items: { type: string }
+        remark: { type: string, maxLength: 500 }
+    ProcessHandoverReviewRequest:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer, format: int64, description: 交接审核记录 ID }
+        remark: { type: string, maxLength: 500, description: 通过意见 }
+        reason: { type: string, maxLength: 500, description: 驳回原因 }
+    ProcessHandoverApproveRequest:
+      allOf:
+        - $ref: '#/components/schemas/ProcessHandoverReviewRequest'
+    ProcessHandoverRejectRequest:
+      allOf:
+        - $ref: '#/components/schemas/ProcessHandoverReviewRequest'
+        - type: object
+          required: [reason]
+    ProcessHandoverResponse:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        projectId: { type: integer, format: int64 }
+        previousTaskId: { type: integer, format: int64 }
+        nextTaskId: { type: integer, format: int64 }
+        reviewRound: { type: integer }
+        status: { type: string, enum: [pending, approved, rejected] }
+        submittedBy: { type: integer, format: int64 }
+        submittedAt: { type: string, format: date-time }
+        reviewerUserId: { type: integer, format: int64 }
+        reviewedAt: { type: string, format: date-time, nullable: true }
+        rejectReason: { type: string, nullable: true }
+        attachmentUrls:
+          type: array
+          items: { type: string }
+        remark: { type: string, nullable: true }
+        reviewRemark: { type: string, nullable: true }
+        createTime: { type: string, format: date-time }
+    AcceptanceRecordResponse:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        acceptanceNo: { type: string }
+        projectId: { type: integer, format: int64 }
+        processTaskId: { type: integer, format: int64 }
+        batchQty: { type: number, format: double }
+        acceptanceType: { type: string, enum: [initial, reinspection] }
+        sourceAcceptanceId: { type: integer, format: int64, nullable: true }
+        reworkId: { type: integer, format: int64, nullable: true }
+        status: { type: string }
+        result: { type: string, enum: [qualified, unqualified, mixed] }
+        acceptanceDate: { type: string, format: date }
+        inspectorUserId: { type: integer, format: int64 }
+        qualifiedQty: { type: number, format: double }
+        unqualifiedQty: { type: number, format: double }
+        attachmentUrls:
+          type: array
+          items: { type: string }
+        remark: { type: string, nullable: true }
+    AcceptanceCapacityResponse:
+      type: object
+      required: [projectId, productQty, acceptedQty, remainingQty, acceptanceStatus]
+      properties:
+        projectId: { type: integer, format: int64 }
+        productQty: { type: number, format: double }
+        acceptedQty: { type: number, format: double, description: 未作废 initial 批次累计数量 }
+        remainingQty: { type: number, format: double, description: 订单数量减已验收 initial 批次数量 }
+        acceptanceStatus: { type: string, enum: [pending, partial, completed] }
+    AcceptanceInboundCapacityResponse:
+      type: object
+      required: [acceptanceRecordId, acceptanceNo, qualifiedQty, inboundQty, availableQty]
+      properties:
+        acceptanceRecordId: { type: integer, format: int64 }
+        acceptanceNo: { type: string }
+        acceptanceType: { type: string, enum: [initial, reinspection] }
+        acceptanceDate: { type: string, format: date }
+        status: { type: string }
+        result: { type: string }
+        qualifiedQty: { type: number, format: double }
+        inboundQty: { type: number, format: double, description: 已确认且未冲销的入库数量 }
+        availableQty: { type: number, format: double, description: qualifiedQty - inboundQty }
+    ProductInboundItemRequest:
+      type: object
+      required: [acceptanceRecordId, materialId, productName, qty]
+      properties:
+        acceptanceRecordId: { type: integer, format: int64 }
+        materialId: { type: integer, format: int64 }
+        productName: { type: string }
+        specModel: { type: string }
+        unit: { type: string }
+        qty: { type: number, format: double, minimum: 0, exclusiveMinimum: true }
+        unitPrice: { type: number, format: double }
+        remark: { type: string }
+    ProductInboundRequest:
+      type: object
+      required: [inboundNo, projectId, inboundDate, items]
+      properties:
+        inboundNo: { type: string }
+        projectId: { type: integer, format: int64 }
+        deliveryUnit: { type: string }
+        inboundDate: { type: string, format: date }
+        warehouseCode: { type: string }
+        warehouseName: { type: string }
+        remark: { type: string }
+        items:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/ProductInboundItemRequest' }
+    ProductInboundResponse:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        inboundNo: { type: string }
+        projectId: { type: integer, format: int64 }
+        deliveryUnit: { type: string }
+        inboundDate: { type: string, format: date }
+        status: { type: string, enum: [draft, confirmed, reversed] }
+        remark: { type: string, nullable: true }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ProductInboundItemRequest' }
+        createTime: { type: string, format: date-time }
+    ContractSaveRequest:
+      type: object
+      required: [contractNo]
+      properties:
+        contractNo: { type: string, minLength: 1, maxLength: 64, description: 手动输入且租户内唯一 }
+        attachmentUrls:
+          type: array
+          items: { type: string }
+        remark: { type: string, maxLength: 500 }
+        customData: { type: object, additionalProperties: true }
+    ContractResponse:
+      type: object
+      required: [id, contractNo, status, projectIds]
+      properties:
+        id: { type: integer, format: int64 }
+        contractNo: { type: string }
+        attachmentUrls:
+          type: array
+          items: { type: string }
+        status: { type: string, enum: [active, voided] }
+        remark: { type: string, nullable: true }
+        customData: { type: object, additionalProperties: true }
+        projectIds:
+          type: array
+          description: 当前数据范围内的关联订单 ID
+          items: { type: integer, format: int64 }
+        createTime: { type: string, format: date-time }
+        updateTime: { type: string, format: date-time }
+    ContractBindRequest:
+      type: object
+      required: [contractId, projectId]
+      properties:
+        contractId: { type: integer, format: int64 }
+        projectId: { type: integer, format: int64 }
+    ContractTransferRequest:
+      type: object
+      required: [projectId, targetContractId, reason]
+      properties:
+        projectId: { type: integer, format: int64 }
+        targetContractId: { type: integer, format: int64 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ReasonRequest:
+      type: object
+      required: [projectId, reason]
+      properties:
+        projectId: { type: integer, format: int64 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: integer, format: int32 }
+        message: { type: string }
+        data: { nullable: true }
+paths:
+  /auth/login:
+    post:
+      summary: 登录
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: OK
+  /auth/me:
+    get:
+      summary: 当前用户信息
+      responses:
+        '200': { description: OK }
+  /system/depts/tree:
+    get:
+      summary: 部门树
+      responses:
+        '200': { description: OK }
+  /system/users:
+    get:
+      summary: 用户分页
+      responses:
+        '200': { description: OK }
+    post:
+      summary: 新增用户
+      responses:
+        '200': { description: OK }
+  /system/roles:
+    get:
+      summary: 角色列表
+      responses:
+        '200': { description: OK }
+  /system/roles/{id}/permissions:
+    put:
+      summary: 设置角色权限
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /system/roles/{id}/data-scopes:
+    put:
+      summary: 设置角色数据权限
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /projects:
+    get:
+      summary: 项目分页，必须数据权限过滤
+      responses:
+        '200': { description: OK }
+    post:
+      summary: 新增项目
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectCreateDTO'
+      responses:
+        '200': { description: OK }
+  /projects/{id}:
+    get:
+      summary: 项目详情
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+    put:
+      summary: 修改项目
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /projects/{id}/assign:
+    post:
+      summary: 分配项目
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /projects/{id}/processes:
+    get:
+      summary: 项目工序列表
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /mobile/my-processes:
+    get:
+      summary: 手机端我的工序
+      responses:
+        '200': { description: OK }
+  /work-reports:
+    get:
+      summary: 报工列表
+      responses:
+        '200': { description: OK }
+    post:
+      summary: 新增报工
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkReportCreateDTO'
+      responses:
+        '200': { description: OK }
+  /applies:
+    get:
+      summary: 申请单列表
+      responses:
+        '200': { description: OK }
+    post:
+      summary: 创建申请单草稿
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyCreateDTO'
+      responses:
+        '200': { description: OK }
+  /applies/{id}/submit:
+    post:
+      summary: 提交审批
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /applies/{id}/change:
+    post:
+      summary: 变更申请单并生成新版本
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /approval/tasks/my:
+    get:
+      summary: 我的审批待办
+      responses:
+        '200': { description: OK }
+  /approval/tasks/{taskId}/approve:
+    post:
+      summary: 审批通过
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /approval/tasks/{taskId}/reject:
+    post:
+      summary: 审批驳回
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200': { description: OK }
+  /dashboard/overview:
+    get:
+      summary: 首页概览
+      responses:
+        '200': { description: OK }
+  /project/mobile/process-task/finish:
+    post:
+      summary: 完成当前工序；非末工序同时提交相邻工序审核，末工序直接进入最终验收
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProcessTaskFinishRequest' }
+      responses:
+        '200': { description: 已完成或已提交审核 }
+        '400':
+          description: 工序状态、负责人或下一工序配置不满足要求
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /project/mobile/process-handover/page:
+    get:
+      summary: 当前用户的待审与可见历史交接审核分页
+      parameters:
+        - { name: pageNo, in: query, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: pageSize, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: projectId, in: query, schema: { type: integer, format: int64 } }
+        - { name: status, in: query, schema: { type: string, enum: [pending, approved, rejected] } }
+      responses:
+        '200':
+          description: 审核分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          total: { type: integer, format: int64 }
+                          list:
+                            type: array
+                            items: { $ref: '#/components/schemas/ProcessHandoverResponse' }
+  /project/mobile/process-handover/get:
+    get:
+      summary: 获取当前用户可见的交接审核详情
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200':
+          description: 审核详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ProcessHandoverResponse' }
+        '400':
+          description: 记录不存在或当前用户不是待审人
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /project/mobile/process-handover/approve:
+    post:
+      summary: 当前快照审核人通过相邻工序审核
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProcessHandoverApproveRequest' }
+      responses:
+        '200': { description: 已通过 }
+        '400':
+          description: 非当前审核人或审核状态失效
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /project/mobile/process-handover/reject:
+    post:
+      summary: 当前快照审核人驳回相邻工序审核，reason 必填
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProcessHandoverRejectRequest' }
+      responses:
+        '200': { description: 已驳回并将上道工序恢复为进行中 }
+        '400':
+          description: 驳回原因缺失、非当前审核人或审核状态失效
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /project/mobile/acceptance-record/capacity:
+    get:
+      summary: 获取订单分批验收容量
+      parameters:
+        - { name: projectId, in: query, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200':
+          description: 订单数量、已验收数量和剩余可验收数量
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AcceptanceCapacityResponse' }
+  /project/mobile/acceptance-record/inbound-capacity:
+    get:
+      summary: 获取订单各有效验收批次的已入库和可入库数量
+      parameters:
+        - { name: projectId, in: query, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200':
+          description: 仅返回可用于入库的合格或混合验收批次
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/AcceptanceInboundCapacityResponse' }
+  /project/mobile/acceptance-record/page:
+    get:
+      summary: 验收批次分页
+      parameters:
+        - { name: pageNo, in: query, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: pageSize, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: projectId, in: query, schema: { type: integer, format: int64 } }
+        - { name: status, in: query, schema: { type: string } }
+      responses:
+        '200': { description: 验收批次分页，data.list 使用 AcceptanceRecordResponse }
+  /project/mobile/acceptance-record/get:
+    get:
+      summary: 验收批次详情
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200':
+          description: 验收批次详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AcceptanceRecordResponse' }
+  /project/mobile/product-inbound/create:
+    post:
+      summary: 创建引用验收批次的成品入库草稿
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductInboundRequest' }
+      responses:
+        '200': { description: 返回入库草稿 ID }
+  /project/mobile/product-inbound/get:
+    get:
+      summary: 成品入库单详情
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200':
+          description: 入库单及引用的验收批次
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ProductInboundResponse' }
+  /project/mobile/product-inbound/confirm:
+    post:
+      summary: 确认入库并在同一事务校验验收批次剩余合格数量、增加库存和流水
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200': { description: 已确认入库 }
+        '400':
+          description: 入库状态、验收来源或剩余可入库数量校验失败
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /project/mobile/contract/page:
+    get:
+      summary: 合同分页，仅返回合同元数据和当前数据范围内的关联订单 ID
+      parameters:
+        - { name: pageNo, in: query, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: pageSize, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: contractNo, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [active, voided] } }
+      responses:
+        '200': { description: 合同分页，data.list 使用 ContractResponse }
+  /project/mobile/contract/get:
+    get:
+      summary: 合同详情
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200':
+          description: 合同元数据和关联订单 ID
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ContractResponse' }
+  /project/mobile/contract/create:
+    post:
+      summary: 创建合同，合同编号由用户手动输入且必填
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContractSaveRequest' }
+      responses:
+        '200': { description: 返回合同 ID }
+  /project/mobile/contract/update:
+    put:
+      summary: 修改合同元数据
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContractSaveRequest' }
+      responses:
+        '200': { description: 已修改 }
+  /project/mobile/contract/void:
+    put:
+      summary: 作废合同；不会修改已归集订单的任何财务事实
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200': { description: 已作废 }
+  /project/mobile/contract/bind:
+    put:
+      summary: 将未归集订单绑定到合同
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContractBindRequest' }
+      responses:
+        '200': { description: 已归集 }
+  /project/mobile/contract/unbind:
+    put:
+      summary: 将订单移出合同，reason 必填
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReasonRequest' }
+      responses:
+        '200': { description: 已移出 }
+  /project/mobile/contract/transfer:
+    put:
+      summary: 将订单转移到另一个合同，reason 必填
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContractTransferRequest' }
+      responses:
+        '200': { description: 已转移 }

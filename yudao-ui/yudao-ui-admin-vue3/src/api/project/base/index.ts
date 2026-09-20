@@ -1,0 +1,103 @@
+import request from '@/config/axios'
+
+export interface ProjectBasePageReqVO extends PageParam {
+  id?: string
+  keyword?: string
+  projectCode?: string
+  projectName?: string
+  customerName?: string
+  contractId?: string
+  ownerUserId?: string
+  ownerDeptId?: string
+  status?: string
+}
+
+export interface ProjectOptionVO {
+  id: string
+  projectCode: string
+  projectName: string
+}
+
+export interface ProjectBaseSaveReqVO {
+  id?: string
+  projectName: string
+  projectType: 'REPAIR' | 'PROCESS'
+  customerName?: string
+  productName?: string
+  specModel?: string
+  productQty: string
+  productUnit?: string
+  status: 'opened'
+  contractAmount?: string
+  startDate?: string
+  planFinishDate?: string
+  customData?: Record<string, unknown>
+  remark?: string
+}
+
+export type ProjectBaseCreateReqVO = Omit<ProjectBaseSaveReqVO, 'id'>
+export type ProjectBaseUpdateReqVO = ProjectBaseSaveReqVO & { id: string }
+
+export interface ProjectBaseVO {
+  ownerUserName?: string
+  ownerDeptName?: string
+  contractNo?: string
+  id: string
+  projectCode: string
+  projectName: string
+  projectType?: 'REPAIR' | 'PROCESS'
+  customerName?: string
+  productName?: string
+  specModel?: string
+  productQty: string
+  productUnit?: string
+  contractId?: string
+  ownerUserId?: string
+  ownerDeptId?: string
+  status: string
+  contractAmount?: string
+  receivedAmount?: string
+  totalCostAmount?: string
+  profitAmount?: string
+  profitRate?: string
+  progressPercent?: string
+  acceptedQualifiedQty?: string
+  acceptanceProgressPercent?: string
+  totalWorkHours?: string
+  startDate?: string
+  planFinishDate?: string
+  finishDate?: string
+  customData?: Record<string, unknown>
+  aiResult?: Record<string, unknown>
+  remark?: string
+  createTime: string
+}
+
+export const ProjectBaseApi = {
+  createProject: async (data: ProjectBaseCreateReqVO) => {
+    return await request.post<string>({
+      url: '/project/base/create',
+      data,
+      suppressBusinessError: true
+    })
+  },
+
+  updateProject: async (data: ProjectBaseUpdateReqVO) => {
+    return await request.put<boolean>({ url: '/project/base/update', data })
+  },
+
+  getProjectPage: async (params: ProjectBasePageReqVO) => {
+    return await request.get<PageResult<ProjectBaseVO[]>>({ url: '/project/base/page', params })
+  },
+
+  getTenantProjectOptionPage: async (params: ProjectBasePageReqVO) => {
+    return await request.get<PageResult<ProjectOptionVO[]>>({
+      url: '/project/mobile/project-option/page',
+      params
+    })
+  },
+
+  getProject: async (id: string) => {
+    return await request.get<ProjectBaseVO>({ url: '/project/base/get', params: { id } })
+  }
+}

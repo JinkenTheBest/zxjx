@@ -6,6 +6,7 @@ import lombok.Data;
 
 import javax.validation.Valid;
 import javax.validation.constraints.NotEmpty;
+import javax.validation.constraints.NotBlank;
 
 @Schema(description = "管理后台 - 流程模型的保存 Request VO")
 @Data
@@ -22,7 +23,8 @@ public class BpmModelSaveReqVO extends BpmModelMetaInfoVO {
     @NotEmpty(message = "流程名称不能为空")
     private String name;
 
-    @Schema(description = "流程分类", example = "1")
+    @Schema(description = "流程分类", requiredMode = Schema.RequiredMode.REQUIRED, example = "project_approval")
+    @NotBlank(message = "流程分类不能为空")
     private String category;
 
     @Schema(description = "BPMN XML")

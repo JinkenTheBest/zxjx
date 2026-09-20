@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.framework.tenant.core.service;
 
 import cn.iocoder.yudao.framework.common.biz.system.tenant.TenantCommonApi;
-import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.cache.CacheUtils;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
@@ -19,8 +18,6 @@ import java.util.List;
 @RequiredArgsConstructor
 public class TenantFrameworkServiceImpl implements TenantFrameworkService {
 
-    private static final ServiceException SERVICE_EXCEPTION_NULL = new ServiceException();
-
     private final TenantCommonApi tenantApi;
 
     /**
@@ -37,25 +34,6 @@ public class TenantFrameworkServiceImpl implements TenantFrameworkService {
 
             });
 
-    /**
-     * 针对 {@link #validTenant(Long)} 的缓存
-     */
-    private final LoadingCache<Long, ServiceException> validTenantCache = CacheUtils.buildAsyncReloadingCache(
-            Duration.ofMinutes(1L), // 过期时间 1 分钟
-            new CacheLoader<Long, ServiceException>() {
-
-                @Override
-                public ServiceException load(Long id) {
-                    try {
-                        tenantApi.validateTenant(id);
-                        return SERVICE_EXCEPTION_NULL;
-                    } catch (ServiceException ex) {
-                        return ex;
-                    }
-                }
-
-            });
-
     @Override
     @SneakyThrows
     public List<Long> getTenantIds() {
@@ -64,10 +42,7 @@ public class TenantFrameworkServiceImpl implements TenantFrameworkService {
 
     @Override
     public void validTenant(Long id) {
-        ServiceException serviceException = validTenantCache.getUnchecked(id);
-        if (serviceException != SERVICE_EXCEPTION_NULL) {
-            throw serviceException;
-        }
+        tenantApi.validateTenant(id);
     }
 
 }

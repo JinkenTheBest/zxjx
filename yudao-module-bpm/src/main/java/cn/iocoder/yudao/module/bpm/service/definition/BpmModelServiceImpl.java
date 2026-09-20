@@ -192,7 +192,7 @@ public class BpmModelServiceImpl implements BpmModelService {
     }
 
     private Model validateModelExists(String id) {
-        Model model = repositoryService.getModel(id);
+        Model model = getModel(id);
         if (model == null) {
             throw exception(MODEL_NOT_EXISTS);
         }
@@ -247,21 +247,25 @@ public class BpmModelServiceImpl implements BpmModelService {
     private void validateBpmnXml(byte[] bpmnBytes, Integer type) {
         BpmnModel bpmnModel = BpmnModelUtils.getBpmnModel(bpmnBytes);
         if (bpmnModel == null) {
-            throw exception(MODEL_NOT_EXISTS);
+            throw exception(MODEL_DEPLOY_FAIL_BPMN_NOT_EXISTS);
         }
         // 1. 没有 StartEvent
         StartEvent startEvent = BpmnModelUtils.getStartEvent(bpmnModel);
         if (startEvent == null) {
             throw exception(MODEL_DEPLOY_FAIL_BPMN_START_EVENT_NOT_EXISTS);
         }
-        // 2. 校验 UserTask 的 name 都配置了
+        // 2. 没有 EndEvent
+        if (BpmnModelUtils.getEndEvent(bpmnModel) == null) {
+            throw exception(MODEL_DEPLOY_FAIL_BPMN_END_EVENT_NOT_EXISTS);
+        }
+        // 3. 校验 UserTask 的 name 都配置了
         List<UserTask> userTasks = BpmnModelUtils.getBpmnModelElements(bpmnModel, UserTask.class);
         userTasks.forEach(userTask -> {
-            if (StrUtil.isEmpty(userTask.getName())) {
+            if (StrUtil.isBlank(userTask.getName())) {
                 throw exception(MODEL_DEPLOY_FAIL_BPMN_USER_TASK_NAME_NOT_EXISTS, userTask.getId());
             }
         });
-        // 3. 校验第一个用户任务节点的规则类型是否为“审批人自选”，BPMN 设计器，校验第一个用户任务节点，SIMPLE 设计器，第一个节点固定为发起人所以校验第二个用户任务节点
+        // 4. 校验第一个用户任务节点的规则类型是否为“审批人自选”，BPMN 设计器，校验第一个用户任务节点，SIMPLE 设计器，第一个节点固定为发起人所以校验第二个用户任务节点
         UserTask firUserTask = CollUtil.get(userTasks, BpmModelTypeEnum.BPMN.getType().equals(type) ? 0 : 1);
         if (firUserTask == null) {
             return;
@@ -374,8 +378,8 @@ public class BpmModelServiceImpl implements BpmModelService {
             }
             return form;
         } else {
-            if (StrUtil.isEmpty(metaInfo.getFormCustomCreatePath())
-                    || StrUtil.isEmpty(metaInfo.getFormCustomViewPath())) {
+            if (StrUtil.isBlank(metaInfo.getFormCustomCreatePath())
+                    || StrUtil.isBlank(metaInfo.getFormCustomViewPath())) {
                 throw exception(MODEL_DEPLOY_FAIL_FORM_NOT_CONFIG);
             }
             return null;
@@ -434,7 +438,10 @@ public class BpmModelServiceImpl implements BpmModelService {
 
     @Override
     public Model getModel(String id) {
-        return repositoryService.getModel(id);
+        return repositoryService.createModelQuery()
+                .modelId(id)
+                .modelTenantId(FlowableUtils.getTenantId())
+                .singleResult();
     }
 
     @Override

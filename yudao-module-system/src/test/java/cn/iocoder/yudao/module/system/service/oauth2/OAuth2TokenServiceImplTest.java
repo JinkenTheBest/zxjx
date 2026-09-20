@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.exception.ErrorCode;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.date.DateUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbAndRedisUnitTest;
 import cn.iocoder.yudao.module.system.controller.admin.oauth2.vo.token.OAuth2AccessTokenPageReqVO;
 import cn.iocoder.yudao.module.system.dal.dataobject.oauth2.OAuth2AccessTokenDO;
@@ -22,6 +23,8 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 
 import javax.annotation.Resource;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -291,6 +294,70 @@ public class OAuth2TokenServiceImplTest extends BaseDbAndRedisUnitTest {
         assertNull(oauth2AccessTokenMapper.selectByAccessToken(accessTokenDO.getAccessToken()));
         assertNull(oauth2RefreshTokenMapper.selectByRefreshToken(accessTokenDO.getRefreshToken()));
         assertNull(oauth2AccessTokenRedisDAO.get(accessTokenDO.getAccessToken()));
+    }
+
+    @Test
+    public void testRemoveAccessTokenByTenantId() throws Exception {
+        Long targetTenantId = 100L;
+        Long otherTenantId = 200L;
+        OAuth2AccessTokenDO targetAccessToken = randomPojo(OAuth2AccessTokenDO.class, o -> {
+            o.setAccessToken("target-access-token").setRefreshToken("target-refresh-token");
+            o.setTenantId(targetTenantId);
+            o.setExpiresTime(LocalDateTime.now().plusDays(1));
+        });
+        OAuth2RefreshTokenDO targetRefreshToken = randomPojo(OAuth2RefreshTokenDO.class, o -> {
+            o.setRefreshToken("target-refresh-token");
+            o.setExpiresTime(LocalDateTime.now().plusDays(1));
+        });
+        OAuth2RefreshTokenDO targetOnlyRefreshToken = randomPojo(OAuth2RefreshTokenDO.class, o -> {
+            o.setRefreshToken("target-only-refresh-token");
+            o.setTenantId(targetTenantId);
+            o.setExpiresTime(LocalDateTime.now().plusDays(1));
+        });
+        OAuth2AccessTokenDO otherAccessToken = randomPojo(OAuth2AccessTokenDO.class, o -> {
+            o.setAccessToken("other-access-token").setRefreshToken("other-refresh-token");
+            o.setTenantId(otherTenantId);
+            o.setExpiresTime(LocalDateTime.now().plusDays(1));
+        });
+        OAuth2RefreshTokenDO otherRefreshToken = randomPojo(OAuth2RefreshTokenDO.class, o -> {
+            o.setRefreshToken("other-refresh-token");
+            o.setTenantId(otherTenantId);
+            o.setExpiresTime(LocalDateTime.now().plusDays(1));
+        });
+
+        TenantUtils.execute(targetTenantId, () -> {
+            oauth2AccessTokenMapper.insert(targetAccessToken);
+            oauth2RefreshTokenMapper.insert(targetRefreshToken);
+            oauth2RefreshTokenMapper.insert(targetOnlyRefreshToken);
+        });
+        TenantUtils.execute(otherTenantId, () -> {
+            oauth2AccessTokenMapper.insert(otherAccessToken);
+            oauth2RefreshTokenMapper.insert(otherRefreshToken);
+        });
+        oauth2AccessTokenRedisDAO.set(targetAccessToken);
+        oauth2AccessTokenRedisDAO.set(otherAccessToken);
+
+        invokeRemoveAccessTokenByTenantId(targetTenantId);
+
+        assertNull(oauth2AccessTokenMapper.selectByAccessToken(targetAccessToken.getAccessToken()));
+        assertNull(oauth2RefreshTokenMapper.selectByRefreshToken(targetRefreshToken.getRefreshToken()));
+        assertNull(oauth2RefreshTokenMapper.selectByRefreshToken(targetOnlyRefreshToken.getRefreshToken()));
+        assertNull(oauth2AccessTokenRedisDAO.get(targetAccessToken.getAccessToken()));
+        assertNotNull(oauth2AccessTokenMapper.selectByAccessToken(otherAccessToken.getAccessToken()));
+        assertNotNull(oauth2RefreshTokenMapper.selectByRefreshToken(otherRefreshToken.getRefreshToken()));
+        assertNotNull(oauth2AccessTokenRedisDAO.get(otherAccessToken.getAccessToken()));
+    }
+
+    private void invokeRemoveAccessTokenByTenantId(Long tenantId) throws Exception {
+        Method method = OAuth2TokenServiceImpl.class.getMethod("removeAccessTokenByTenantId", Long.class);
+        try {
+            method.invoke(oauth2TokenService, tenantId);
+        } catch (InvocationTargetException ex) {
+            if (ex.getCause() instanceof Exception) {
+                throw (Exception) ex.getCause();
+            }
+            throw ex;
+        }
     }
 
 

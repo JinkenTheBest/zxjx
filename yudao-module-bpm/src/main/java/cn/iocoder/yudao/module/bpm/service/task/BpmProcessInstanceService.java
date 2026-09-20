@@ -158,6 +158,21 @@ public interface BpmProcessInstanceService {
     void updateProcessInstanceReject(ProcessInstance processInstance, String reason);
 
     /**
+     * 记录当前人工操作流程的用户。
+     *
+     * @param processInstanceId 流程实例编号
+     * @param operatorUserId 操作人用户编号，不可为空
+     */
+    void recordProcessInstanceOperator(String processInstanceId, Long operatorUserId);
+
+    /**
+     * 清除流程操作人。自动操作在完成流程前调用，避免沿用上一人工操作人。
+     *
+     * @param processInstanceId 流程实例编号
+     */
+    void clearProcessInstanceOperator(String processInstanceId);
+
+    /**
      * 更新 ProcessInstance 的变量
      *
      * @param id 流程编号

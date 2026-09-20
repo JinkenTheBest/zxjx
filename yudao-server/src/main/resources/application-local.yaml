@@ -59,6 +59,13 @@ spring:
           #          url: jdbc:postgresql://127.0.0.1:5866/ruoyi-vue-pro # 瀚高 HighGo 连接的示例
           username: root
           password: 123456
+        pgvector:
+          lazy: true
+          url: jdbc:postgresql://127.0.0.1:5432/yudao_vector
+          username: yudao
+          password: 123456
+          druid:
+            validation-query: SELECT 1
           #          username: sa # SQL Server 连接的示例
           #          password: Yudao@2024 # SQL Server 连接的示例
           #          username: SYSDBA # DM 连接的示例

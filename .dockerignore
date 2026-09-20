@@ -1,0 +1,14 @@
+.git
+.codex
+.idea
+.vscode
+
+**/node_modules
+**/dist
+**/coverage
+**/target
+**/*.log
+**/*.tsbuildinfo
+
+.worktrees
+worktrees

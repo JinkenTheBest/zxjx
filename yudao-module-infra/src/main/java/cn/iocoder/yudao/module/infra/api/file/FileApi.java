@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.infra.api.file;
 
+import cn.iocoder.yudao.module.infra.api.file.dto.FileValidationRespDTO;
+
 import javax.validation.constraints.NotEmpty;
 
 /**
@@ -41,6 +43,22 @@ public interface FileApi {
      */
     String createFile(@NotEmpty(message = "文件内容不能为空") byte[] content,
                       String name, String directory, String type);
+
+    /**
+     * 校验文件是否为已有上传记录，且元数据一致
+     *
+     * @param url 文件访问地址，允许携带临时签名参数
+     * @param name 文件名称
+     * @param type 文件 MIME 类型
+     * @param size 文件大小，单位字节
+     * 该接口只验证文件由基础设施管理，不提供用户或租户私有归属判断。
+     *
+     * @return canonical 文件元数据；不匹配返回 {@code null}
+     */
+    FileValidationRespDTO validateFile(@NotEmpty(message = "URL 不能为空") String url,
+                                       @NotEmpty(message = "文件名称不能为空") String name,
+                                       @NotEmpty(message = "文件类型不能为空") String type,
+                                       Long size);
 
     /**
      * 生成文件预签名地址，用于读取

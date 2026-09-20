@@ -53,3 +53,22 @@ application-my.yaml
 /yudao-ui-app/unpackage/
 .DS_Store
 **/.DS_Store
+
+######################################################################
+# Node / Frontend
+
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+######################################################################
+# Local Agent / Generated Artifacts
+
+.codex/
+outputs/
+*.out.log
+*.err.log
+
+# Separate frontend repository
+yudao-ui-admin/

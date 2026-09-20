@@ -1,0 +1,105 @@
+// 查询表单共用布局，不改变表格和下拉选项的滚动行为。
+$filter-form: ':is(.app-content-wrap .el-form--inline, .app-filter-form)';
+
+.app-content-wrap:has(.el-form--inline),
+.app-content-wrap:has(.app-filter-form),
+.app-filter-card {
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible;
+  container-type: inline-size;
+}
+
+.app-content-wrap > .el-card__body:has(.el-form--inline),
+.app-content-wrap > .el-card__body:has(.app-filter-form),
+.app-filter-card > .el-card__body {
+  height: auto !important;
+  max-height: none !important;
+  padding-bottom: 20px !important;
+  overflow: visible !important;
+}
+
+#{$filter-form} {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)) !important;
+  align-items: start;
+  gap: 18px 20px;
+  min-width: 0;
+  margin: 0 !important;
+
+  > .el-form-item {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
+    width: auto !important;
+    margin: 0 !important;
+  }
+
+  > .el-form-item .el-form-item__label {
+    display: block;
+    width: auto !important;
+    height: auto;
+    margin: 0 0 8px !important;
+    padding: 0 !important;
+    line-height: 20px;
+    text-align: left;
+    white-space: normal;
+  }
+
+  > .el-form-item > .el-form-item__label-wrap { margin: 0 !important; }
+
+  > .el-form-item > .el-form-item__content {
+    min-width: 0;
+    margin-left: 0 !important;
+  }
+
+  .el-form-item__content > :is(.el-input, .el-select, .el-tree-select, .el-cascader, .el-date-editor, .el-input-number) {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .el-form-item__error {
+    position: static;
+    width: 100%;
+    padding-top: 5px;
+  }
+
+  > .el-form-item:has(.el-button):not(:has(.el-input, .el-select, .el-date-editor, .el-cascader, .el-switch, .el-checkbox)) {
+    grid-column: 1 / -1;
+
+    > .el-form-item__content {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 10px;
+
+      > .el-button { margin: 0; }
+    }
+  }
+}
+
+// 日期范围占两列，避免两个完整日期时间挤进普通输入框宽度。
+@container (min-width: 620px) {
+  #{$filter-form} > .el-form-item:has(.el-date-editor--daterange, .el-date-editor--datetimerange) {
+    grid-column: span 2;
+  }
+}
+
+@container (max-width: 619px) {
+  #{$filter-form} { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+.app-filter-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 20px;
+  margin-bottom: 18px;
+}
+.app-filter-heading span { color: var(--ui-gold-700); font-size: 11px; font-weight: 700; letter-spacing: .14em; }
+.app-filter-heading h2 { margin: 4px 0 0; color: var(--ui-navy-900); font-size: 18px; }
+.app-filter-heading p { margin: 0; color: var(--ui-text-secondary); font-size: 12px; }

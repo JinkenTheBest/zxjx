@@ -952,8 +952,23 @@ public class BpmProcessInstanceServiceImpl implements BpmProcessInstanceService 
                 BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_STATUS,
                 BpmProcessInstanceStatusEnum.REJECT.getStatus());
         runtimeService.setVariable(processInstance.getProcessInstanceId(),
+                BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_ORIGINAL_REASON, reason);
+        runtimeService.setVariable(processInstance.getProcessInstanceId(),
                 BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_REASON,
                 BpmReasonEnum.REJECT_TASK.format(reason));
+    }
+
+    @Override
+    public void recordProcessInstanceOperator(String processInstanceId, Long operatorUserId) {
+        Assert.notNull(operatorUserId, "人工操作人用户编号不能为空");
+        runtimeService.setVariable(processInstanceId,
+                BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_OPERATOR_USER_ID, operatorUserId);
+    }
+
+    @Override
+    public void clearProcessInstanceOperator(String processInstanceId) {
+        runtimeService.removeVariable(processInstanceId,
+                BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_OPERATOR_USER_ID);
     }
 
     @Override
@@ -990,6 +1005,7 @@ public class BpmProcessInstanceServiceImpl implements BpmProcessInstanceService 
             // 1.3.1 获取父流程实例 并标记为不通过
             Execution execution = runtimeService.createExecutionQuery().executionId(instance.getSuperExecutionId()).singleResult();
             ProcessInstance parentProcessInstance = getProcessInstance(execution.getProcessInstanceId());
+            clearProcessInstanceOperator(parentProcessInstance.getId());
             updateProcessInstanceReject(parentProcessInstance, BpmReasonEnum.REJECT_CHILD_PROCESS.getReason());
 
             // 1.3.2 结束父流程。需要在子流程结束事务提交后执行

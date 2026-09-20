@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://zxjx.example.com/project/bpm">
+  <process id="project_plan_approval" name="项目计划审批" isExecutable="true">
+    <startEvent id="StartEvent" name="提交计划审批"/>
+    <sequenceFlow id="plan_start_to_type" sourceRef="StartEvent" targetRef="plan_type_gateway"/>
+
+    <exclusiveGateway id="plan_type_gateway" name="按计划类型分流"
+                      default="plan_flow_responsible"/>
+    <sequenceFlow id="plan_flow_purchase" sourceRef="plan_type_gateway" targetRef="plan_purchase">
+      <conditionExpression xsi:type="tFormalExpression"><![CDATA[${planType == 'material'}]]></conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="plan_flow_outsourcing" sourceRef="plan_type_gateway" targetRef="plan_outsourcing">
+      <conditionExpression xsi:type="tFormalExpression"><![CDATA[${planType == 'outsourcing'}]]></conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="plan_flow_finance" sourceRef="plan_type_gateway" targetRef="plan_finance">
+      <conditionExpression xsi:type="tFormalExpression"><![CDATA[${planType == 'finance' || planType == 'expense'}]]></conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="plan_flow_responsible" sourceRef="plan_type_gateway" targetRef="plan_responsible"/>
+
+    <userTask id="plan_purchase" name="领料计划确认"
+              flowable:candidateStrategy="10"
+              flowable:candidateParam="__PROJECT_ROLE_PROJECT_PURCHASE__"/>
+    <sequenceFlow id="plan_purchase_to_end" sourceRef="plan_purchase" targetRef="EndEvent"/>
+
+    <userTask id="plan_outsourcing" name="外协计划确认"
+              flowable:candidateStrategy="10"
+              flowable:candidateParam="__PROJECT_ROLE_PROJECT_PURCHASE__"/>
+    <sequenceFlow id="plan_outsourcing_to_end" sourceRef="plan_outsourcing" targetRef="EndEvent"/>
+
+    <userTask id="plan_finance" name="财务计划确认"
+              flowable:candidateStrategy="10"
+              flowable:candidateParam="__PROJECT_ROLE_PROJECT_FINANCE__"/>
+    <sequenceFlow id="plan_finance_to_end" sourceRef="plan_finance" targetRef="EndEvent"/>
+
+    <userTask id="plan_responsible" name="负责人确认"
+              flowable:candidateStrategy="10"
+              flowable:candidateParam="__PROJECT_ROLE_PROJECT_PROD_ADMIN__"/>
+    <sequenceFlow id="plan_responsible_to_end" sourceRef="plan_responsible" targetRef="EndEvent"/>
+
+    <endEvent id="EndEvent" name="计划审批完成"/>
+  </process>
+</definitions>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             targetNamespace="http://zxjx.example.com/project/it">
+  <process id="project_plan_approval" name="计划首节点标记 IT" isExecutable="true">
+    <startEvent id="StartEvent"/>
+    <sequenceFlow id="start-to-start-user" sourceRef="StartEvent" targetRef="StartUserNode"/>
+    <userTask id="StartUserNode" name="发起节点"/>
+    <sequenceFlow id="start-user-to-approve" sourceRef="StartUserNode" targetRef="ApproveNode"/>
+    <userTask id="ApproveNode" name="审批节点"/>
+    <sequenceFlow id="approve-to-end" sourceRef="ApproveNode" targetRef="EndEvent"/>
+    <endEvent id="EndEvent"/>
+  </process>
+</definitions>

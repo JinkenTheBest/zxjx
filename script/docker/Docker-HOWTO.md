@@ -1,49 +1,105 @@
-# Docker Build & Up
+# Docker Deployment
 
-目标: 快速部署体验系统，帮助了解系统之间的依赖关系。
-依赖：docker compose v2，删除`name: yudao-system`，降低`version`版本为`3.3`以下，支持`docker-compose`。
+This Compose stack is for deploying the backend runtime and data services:
 
-## 功能文件列表
+- MySQL for Yudao business data and project ERP tables
+- Redis for cache/session infrastructure
+- PostgreSQL + pgvector for AI retrieval storage
+- `yudao-server` for the Java backend
+- Nginx for `/m/` mobile H5 static files and `/admin-api` reverse proxy
+
+The PC admin frontend is not packaged yet in this repository. `/admin` currently returns a clear 404 placeholder instead of pointing to a non-existent bundle.
+
+## Prerequisites
+
+- Docker Desktop or Docker Engine with Docker Compose v2
+- No local Java or Maven is required
+
+## Build Backend Jar
+
+Run from the repository root:
+
+```powershell
+docker compose -f script/docker/docker-compose.dev.yml --profile tools run --rm maven mvn -pl :yudao-server -am -DskipTests package
+```
+
+The backend image expects:
 
 ```text
-.
-├── Docker-HOWTO.md                 
-├── docker-compose.yml              
-├── docker.env                      <-- 提供docker-compose环境变量配置
-├── yudao-server
-│   └── Dockerfile
-└── yudao-ui-admin
-    ├── .dockerignore
-    ├── Dockerfile
-    └── nginx.conf                  <-- 提供基础配置，gzip压缩、api转发
+yudao-server/target/yudao-server.jar
 ```
 
-## 构建 jar 包
+The Nginx image builds `mobile-h5` inside Docker with `VITE_BASE=/m/` and serves the compiled files under `/m/`.
 
-```shell
-# 创建maven缓存volume
-docker volume create --name yudao-maven-repo
+## Start Services
 
-docker run -it --rm --name yudao-maven \
-    -v yudao-maven-repo:/root/.m2 \
-    -v $PWD:/usr/src/mymaven \
-    -w /usr/src/mymaven \
-    maven mvn clean install package '-Dmaven.test.skip=true'
+Run from the repository root:
+
+```powershell
+docker compose -f script/docker/docker-compose.yml --env-file script/docker/docker.env up -d --build
 ```
 
-## 构建启动服务
+Or run from `script/docker`:
 
-```shell
-docker compose --env-file docker.env up -d
+```powershell
+docker compose --env-file docker.env up -d --build
 ```
 
-首次运行会自动构建容器。可以通过`docker compose build [service]`来手动构建所有或某个docker镜像
+## Initialization Scripts
 
-`--env-file docker.env`为可选参数，只是展示了通过`.env`文件配置容器启动的环境变量，`docker-compose.yml`本身已经提供足够的默认参数来正常运行系统。
+MySQL initialization order:
 
-## 服务器的宿主机端口映射
+1. `sql/mysql/ruoyi-vue-pro.sql`
+2. `db/schema.sql`
+3. `db/seed.sql`
 
-- admin ui: http://localhost:8080
-- api server: http://localhost:48080
-- mysql: root/123456, port: 3306
-- redis: port: 6379
+PostgreSQL + pgvector initialization:
+
+1. `db/project_vector_schema.sql`
+
+The project ERP schema authority is `db/schema.sql`. Project module initialization metadata lives in `db/seed.sql`.
+
+## Default Ports
+
+```text
+backend:  127.0.0.1:48080
+nginx:    127.0.0.1:8080
+mysql:    127.0.0.1:3306
+redis:    127.0.0.1:6379
+pgvector: 127.0.0.1:5432
+```
+
+Ports and credentials are configured in `script/docker/docker.env`.
+
+## Useful Commands
+
+Validate Compose config:
+
+```powershell
+docker compose -f script/docker/docker-compose.yml --env-file script/docker/docker.env config
+```
+
+View backend logs:
+
+```powershell
+docker compose -f script/docker/docker-compose.yml --env-file script/docker/docker.env logs -f server
+```
+
+Validate Nginx config:
+
+```powershell
+docker compose -f script/docker/docker-compose.yml --env-file script/docker/docker.env build nginx
+docker run --rm --add-host yudao-server:127.0.0.1 yudao-nginx:latest nginx -t
+```
+
+Stop services:
+
+```powershell
+docker compose -f script/docker/docker-compose.yml --env-file script/docker/docker.env down
+```
+
+Reset deployment data volumes:
+
+```powershell
+docker compose -f script/docker/docker-compose.yml --env-file script/docker/docker.env down -v
+```

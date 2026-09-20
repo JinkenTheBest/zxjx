@@ -1,0 +1,26 @@
+spring:
+  main:
+    lazy-initialization: true
+    banner-mode: off
+    allow-bean-definition-overriding: true
+  datasource:
+    name: project-handover-it
+    url: ${HANDOVER_JDBC_URL}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    username: ${HANDOVER_DB_USERNAME}
+    password: ${HANDOVER_DB_PASSWORD}
+    druid:
+      async-init: false
+      initial-size: 2
+      min-idle: 2
+      max-active: 8
+  sql:
+    init:
+      mode: never
+
+mybatis:
+  lazy-initialization: true
+
+yudao:
+  info:
+    base-package: cn.iocoder.yudao.module.project

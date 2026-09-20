@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
 import java.util.List;
+import java.util.Objects;
 
 import static cn.hutool.core.date.DatePattern.PURE_DATE_PATTERN;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -102,6 +103,23 @@ public class FileServiceImpl implements FileService {
                 .setName(name).setPath(path).setUrl(url)
                 .setType(type).setSize((long) content.length));
         return url;
+    }
+
+    @Override
+    public FileDO validateFile(String url, String name, String type, Long size) {
+        if (StrUtil.isBlank(url) || StrUtil.isBlank(name) || StrUtil.isBlank(type) || size == null) {
+            return null;
+        }
+        String canonicalUrl = HttpUtils.removeUrlQuery(url);
+        for (FileDO candidate : fileMapper.selectListByUrlCandidate(canonicalUrl)) {
+            if (canonicalUrl.equals(HttpUtils.removeUrlQuery(candidate.getUrl()))
+                    && Objects.equals(candidate.getName(), name)
+                    && Objects.equals(candidate.getType(), type)
+                    && Objects.equals(candidate.getSize(), size)) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     @VisibleForTesting

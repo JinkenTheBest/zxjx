@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://zxjx.example.com/project/bpm">
+  <process id="project_material_requisition" name="项目领料申请审批" isExecutable="true">
+    <startEvent id="StartEvent" name="提交领料申请"/>
+    <sequenceFlow id="material_start_to_dept" sourceRef="StartEvent" targetRef="material_dept_manager"/>
+
+    <userTask id="material_dept_manager" name="部门负责人审批"
+              flowable:candidateStrategy="37" flowable:candidateParam="1"/>
+    <sequenceFlow id="material_dept_to_prod" sourceRef="material_dept_manager"
+                  targetRef="material_prod_admin"/>
+
+    <userTask id="material_prod_admin" name="生产部确认"
+              flowable:candidateStrategy="10"
+              flowable:candidateParam="__PROJECT_ROLE_PROJECT_PROD_ADMIN__"/>
+    <sequenceFlow id="material_prod_to_purchase" sourceRef="material_prod_admin"
+                  targetRef="material_purchase"/>
+
+    <userTask id="material_purchase" name="采购确认"
+              flowable:candidateStrategy="10"
+              flowable:candidateParam="__PROJECT_ROLE_PROJECT_PURCHASE__"/>
+    <sequenceFlow id="material_purchase_to_end" sourceRef="material_purchase" targetRef="EndEvent"/>
+
+    <endEvent id="EndEvent" name="领料审批完成"/>
+  </process>
+</definitions>

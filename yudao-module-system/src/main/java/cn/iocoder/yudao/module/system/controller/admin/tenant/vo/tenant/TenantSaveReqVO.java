@@ -26,6 +26,7 @@ public class TenantSaveReqVO {
 
     @Schema(description = "联系人", requiredMode = Schema.RequiredMode.REQUIRED, example = "芋艿")
     @NotNull(message = "联系人不能为空")
+    @Size(min = 1, max = 30, message = "联系人长度必须为1-30个字符")
     private String contactName;
 
     @Schema(description = "联系手机", example = "15601691300")

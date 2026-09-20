@@ -24,6 +24,16 @@ public class BpmnVariableConstants {
      */
     public static final String PROCESS_INSTANCE_VARIABLE_REASON = "PROCESS_REASON";
     /**
+     * 流程实例的变量 - 最后一次审批的原始意见
+     *
+     * 与 {@link #PROCESS_INSTANCE_VARIABLE_REASON} 分开存储，避免展示文案包装后改变业务意见。
+     */
+    public static final String PROCESS_INSTANCE_VARIABLE_ORIGINAL_REASON = "PROCESS_ORIGINAL_REASON";
+    /**
+     * 流程实例的变量 - 当前人工操作的用户 ID；自动操作完成前必须清除
+     */
+    public static final String PROCESS_INSTANCE_VARIABLE_OPERATOR_USER_ID = "PROCESS_OPERATOR_USER_ID";
+    /**
      * 流程实例的变量 - 发起用户选择的审批人 Map
      *
      * @see ProcessInstance#getProcessVariables()

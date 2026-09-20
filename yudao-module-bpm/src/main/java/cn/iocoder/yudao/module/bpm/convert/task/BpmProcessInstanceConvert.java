@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.bpm.convert.task;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.convert.Convert;
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -125,7 +126,16 @@ public interface BpmProcessInstanceConvert {
 
     default BpmProcessInstanceStatusEvent buildProcessInstanceStatusEvent(Object source, ProcessInstance instance,
                                                                           Integer status, String reason) {
-        return new BpmProcessInstanceStatusEvent(source).setId(instance.getId()).setStatus(status).setReason(reason)
+        Map<String, Object> processVariables = instance.getProcessVariables();
+        Long operatorUserId = processVariables != null
+                ? Convert.toLong(processVariables.get(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_OPERATOR_USER_ID))
+                : null;
+        String originalReason = processVariables != null
+                && processVariables.containsKey(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_ORIGINAL_REASON)
+                ? Convert.toStr(processVariables.get(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_ORIGINAL_REASON))
+                : reason;
+        return new BpmProcessInstanceStatusEvent(source).setId(instance.getId()).setStatus(status)
+                .setReason(reason).setOriginalReason(originalReason).setOperatorUserId(operatorUserId)
                 .setProcessDefinitionKey(instance.getProcessDefinitionKey()).setBusinessKey(instance.getBusinessKey());
     }
 

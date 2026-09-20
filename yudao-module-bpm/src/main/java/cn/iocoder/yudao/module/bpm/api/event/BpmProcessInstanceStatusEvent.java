@@ -33,6 +33,14 @@ public class BpmProcessInstanceStatusEvent extends ApplicationEvent {
      * 流程实例结束的原因
      */
     private String reason;
+    /**
+     * 最后一次审批的原始意见，不包含 BPM 展示文案前缀
+     */
+    private String originalReason;
+    /**
+     * 触发流程最终状态的操作人用户编号
+     */
+    private Long operatorUserId;
 
     /**
      * 流程实例对应的业务标识

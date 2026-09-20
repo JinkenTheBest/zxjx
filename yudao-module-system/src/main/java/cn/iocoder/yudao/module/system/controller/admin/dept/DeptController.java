@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.system.controller.admin.dept;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.datapermission.core.annotation.DataPermission;
 import cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptListReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptRespVO;
 import cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptSaveReqVO;
@@ -18,9 +19,12 @@ import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
 import javax.validation.Valid;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 
 @Tag(name = "管理后台 - 部门")
 @RestController
@@ -78,6 +82,18 @@ public class DeptController {
     public CommonResult<List<DeptSimpleRespVO>> getSimpleDeptList() {
         List<DeptDO> list = deptService.getDeptList(
                 new DeptListReqVO().setStatus(CommonStatusEnum.ENABLE.getStatus()));
+        return success(BeanUtils.toBean(list, DeptSimpleRespVO.class));
+    }
+
+    @GetMapping("/my-led-simple-list")
+    @Operation(summary = "获取本人负责的启用部门精简列表")
+    @PreAuthorize("isAuthenticated()")
+    @DataPermission(enable = false) // 以登录用户的负责人关系查询本人部门，保留租户隔离，不开放部门管理列表。
+    public CommonResult<List<DeptSimpleRespVO>> getMyLedDeptList() {
+        List<DeptDO> list = deptService.getDeptListByLeaderUserId(getLoginUserId()).stream()
+                .filter(dept -> CommonStatusEnum.ENABLE.getStatus().equals(dept.getStatus()))
+                .sorted(Comparator.comparing(DeptDO::getSort))
+                .collect(Collectors.toList());
         return success(BeanUtils.toBean(list, DeptSimpleRespVO.class));
     }
 

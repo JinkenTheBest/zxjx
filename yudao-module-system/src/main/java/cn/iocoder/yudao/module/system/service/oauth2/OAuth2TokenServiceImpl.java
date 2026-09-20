@@ -11,6 +11,7 @@ import cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstant
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.date.DateUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.security.core.LoginUser;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
@@ -168,6 +169,34 @@ public class OAuth2TokenServiceImpl implements OAuth2TokenService {
             // 删除刷新令牌
             oauth2RefreshTokenMapper.deleteByRefreshToken(accessToken.getRefreshToken());
             oauth2AccessTokenRedisDAO.delete(accessToken.getRefreshToken());
+        });
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void removeAccessTokenByTenantId(Long tenantId) {
+        TenantUtils.executeIgnore(() -> {
+            List<OAuth2AccessTokenDO> accessTokens = oauth2AccessTokenMapper.selectList(
+                    new LambdaQueryWrapperX<OAuth2AccessTokenDO>().eq(OAuth2AccessTokenDO::getTenantId, tenantId));
+            List<OAuth2RefreshTokenDO> refreshTokens = oauth2RefreshTokenMapper.selectList(
+                    new LambdaQueryWrapperX<OAuth2RefreshTokenDO>().eq(OAuth2RefreshTokenDO::getTenantId, tenantId));
+            if (CollUtil.isNotEmpty(accessTokens)) {
+                refreshTokens.addAll(oauth2RefreshTokenMapper.selectList(new LambdaQueryWrapperX<OAuth2RefreshTokenDO>()
+                        .in(OAuth2RefreshTokenDO::getRefreshToken,
+                                convertSet(accessTokens, OAuth2AccessTokenDO::getRefreshToken))));
+            }
+            if (CollUtil.isNotEmpty(accessTokens)) {
+                oauth2AccessTokenMapper.deleteByIds(convertSet(accessTokens, OAuth2AccessTokenDO::getId));
+            }
+            if (CollUtil.isNotEmpty(refreshTokens)) {
+                oauth2RefreshTokenMapper.deleteByIds(convertSet(refreshTokens, OAuth2RefreshTokenDO::getId));
+            }
+            if (CollUtil.isNotEmpty(accessTokens)) {
+                oauth2AccessTokenRedisDAO.deleteList(convertSet(accessTokens, OAuth2AccessTokenDO::getAccessToken));
+            }
+            if (CollUtil.isNotEmpty(refreshTokens)) {
+                oauth2AccessTokenRedisDAO.deleteList(convertSet(refreshTokens, OAuth2RefreshTokenDO::getRefreshToken));
+            }
         });
     }
 

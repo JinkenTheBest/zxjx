@@ -16,6 +16,7 @@ import org.mockito.MockedStatic;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.TimeZone;
 
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -101,20 +102,26 @@ public class QiniuSmsClientTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    public void testParseSmsReceiveStatus() {
-        // 准备参数
-        String text = "{\"items\":[{\"mobile\":\"18881234567\",\"message_id\":\"10135515063508004167\",\"status\":\"DELIVRD\",\"delivrd_at\":1724591666,\"error\":\"DELIVRD\",\"seq\":\"123\"}]}";
-        // 调用
-        List<SmsReceiveRespDTO> statuses = smsClient.parseSmsReceiveStatus(text);
-        // 断言
-        assertEquals(1, statuses.size());
-        SmsReceiveRespDTO status = statuses.get(0);
-        assertTrue(status.getSuccess());
-        assertEquals("DELIVRD", status.getErrorMsg());
-        assertEquals(LocalDateTime.of(2024, 8, 25, 21, 14, 26), status.getReceiveTime());
-        assertEquals("18881234567", status.getMobile());
-        assertEquals("10135515063508004167", status.getSerialNo());
-        assertEquals(123, status.getLogId());
+    public void testParseSmsReceiveStatus_shouldUseBusinessTimeZone() {
+        TimeZone originalTimeZone = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+            // 准备参数
+            String text = "{\"items\":[{\"mobile\":\"18881234567\",\"message_id\":\"10135515063508004167\",\"status\":\"DELIVRD\",\"delivrd_at\":1724591666,\"error\":\"DELIVRD\",\"seq\":\"123\"}]}";
+            // 调用
+            List<SmsReceiveRespDTO> statuses = smsClient.parseSmsReceiveStatus(text);
+            // 断言
+            assertEquals(1, statuses.size());
+            SmsReceiveRespDTO status = statuses.get(0);
+            assertTrue(status.getSuccess());
+            assertEquals("DELIVRD", status.getErrorMsg());
+            assertEquals(LocalDateTime.of(2024, 8, 25, 21, 14, 26), status.getReceiveTime());
+            assertEquals("18881234567", status.getMobile());
+            assertEquals("10135515063508004167", status.getSerialNo());
+            assertEquals(123, status.getLogId());
+        } finally {
+            TimeZone.setDefault(originalTimeZone);
+        }
     }
 
     @Test

@@ -1,0 +1,20 @@
+services:
+  server:
+    environment:
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+    secrets:
+      - source: qwen-api-key
+        target: yudao.project.ai.qwen.api-key
+    networks:
+      - backend
+      - qwen-egress
+
+secrets:
+  qwen-api-key:
+    file: ${QWEN_SECRET_FILE:?Set QWEN_SECRET_FILE to the approved key file}
+
+networks:
+  qwen-egress:
+    labels:
+      com.zxjx.o13.run-id: ${O13_RUN_ID:?Set O13_RUN_ID}
+      com.zxjx.o13.project: ${COMPOSE_PROJECT_NAME:?Set COMPOSE_PROJECT_NAME}

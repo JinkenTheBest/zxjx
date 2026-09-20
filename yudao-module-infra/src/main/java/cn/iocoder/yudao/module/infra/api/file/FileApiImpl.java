@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.infra.api.file;
 
+import cn.iocoder.yudao.module.infra.api.file.dto.FileValidationRespDTO;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
@@ -21,6 +23,16 @@ public class FileApiImpl implements FileApi {
     @Override
     public String createFile(byte[] content, String name, String directory, String type) {
         return fileService.createFile(content, name, directory, type);
+    }
+
+    @Override
+    public FileValidationRespDTO validateFile(String url, String name, String type, Long size) {
+        FileDO file = fileService.validateFile(url, name, type, size);
+        if (file == null) {
+            return null;
+        }
+        return FileValidationRespDTO.builder().id(file.getId()).name(file.getName())
+                .url(file.getUrl()).type(file.getType()).size(file.getSize()).build();
     }
 
     @Override

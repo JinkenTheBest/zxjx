@@ -1,0 +1,75 @@
+package cn.iocoder.yudao.module.project.controller.admin.quality;
+
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectReworkFinishReqVO;
+import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectReworkPageReqVO;
+import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectReworkRespVO;
+import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectReworkRecordDO;
+import cn.iocoder.yudao.module.project.service.quality.ProjectReworkService;
+import cn.iocoder.yudao.module.project.service.quality.ProjectQualityResponseAssembler;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import javax.annotation.Resource;
+import javax.validation.Valid;
+
+import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
+
+@Tag(name = "Admin - Project rework")
+@RestController
+@RequestMapping("/project/rework-record")
+@Validated
+public class ProjectReworkController {
+
+    @javax.annotation.Resource
+    private cn.iocoder.yudao.module.project.service.project.ProjectResponseNameAssembler projectNameAssembler;
+
+    @Resource
+    private ProjectReworkService projectReworkService;
+
+    @Resource
+    private ProjectQualityResponseAssembler qualityResponseAssembler;
+
+    @PostMapping("/finish")
+    @Operation(summary = "Finish project rework")
+    @Parameter(name = "id", description = "Rework record ID", required = true, example = "1024")
+    @PreAuthorize("@ss.hasPermission('project:rework-record:update')")
+    public CommonResult<Boolean> finishRework(@RequestParam("id") Long id,
+            @Valid @RequestBody ProjectReworkFinishReqVO reqVO) {
+        projectReworkService.finishRework(id, getLoginUserId(), reqVO);
+        return success(true);
+    }
+
+    @GetMapping("/get")
+    @Operation(summary = "Get project rework record")
+    @Parameter(name = "id", description = "Rework record ID", required = true, example = "1024")
+    public CommonResult<ProjectReworkRespVO> getReworkRecord(@RequestParam("id") Long id) {
+        ProjectReworkRecordDO record = projectReworkService.validateReworkRecord(id);
+        ProjectReworkRespVO response = projectNameAssembler.fill(
+                BeanUtils.toBean(record, ProjectReworkRespVO.class));
+        return success(qualityResponseAssembler.fillRework(response));
+    }
+
+    @GetMapping("/page")
+    @Operation(summary = "Get project rework record page")
+    public CommonResult<PageResult<ProjectReworkRespVO>> getReworkRecordPage(
+            @Valid ProjectReworkPageReqVO pageReqVO) {
+        PageResult<ProjectReworkRecordDO> pageResult = projectReworkService.getReworkRecordPage(pageReqVO);
+        PageResult<ProjectReworkRespVO> response = projectNameAssembler.fill(
+                BeanUtils.toBean(pageResult, ProjectReworkRespVO.class));
+        return success(qualityResponseAssembler.fillRework(response));
+    }
+
+}

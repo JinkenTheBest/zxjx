@@ -1,0 +1,167 @@
+name: yudao-project-dev
+
+services:
+  mysql:
+    container_name: yudao-project-mysql
+    image: mysql:8.4
+    restart: unless-stopped
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-ruoyi-vue-pro}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+08:00
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ../../sql/mysql/ruoyi-vue-pro.sql:/docker-entrypoint-initdb.d/01-ruoyi-vue-pro.sql:ro
+      - ../../db/schema.sql:/docker-entrypoint-initdb.d/02-project-schema.sql:ro
+      - ../../db/seed.sql:/docker-entrypoint-initdb.d/03-project-seed.sql:ro
+
+  project-database-upgrade:
+    container_name: yudao-project-database-upgrade
+    image: mysql:8.4
+    restart: "no"
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-ruoyi-vue-pro}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
+    volumes:
+      - ../../db/schema.sql:/migration/01-schema.sql:ro
+      - ../../db/project_form_group_compat_migration_20260811.sql:/migration/project_form_group_compat_migration_20260811.sql:ro
+      - ../../db/project_form_field_compat_migration_20260811.sql:/migration/project_form_field_compat_migration_20260811.sql:ro
+      - ../../db/project_list_column_compat_migration_20260811.sql:/migration/project_list_column_compat_migration_20260811.sql:ro
+      - ../../db/project_material_requisition_item_compat_migration_20260813.sql:/migration/project_material_requisition_item_compat_migration_20260813.sql:ro
+      - ../../db/project_plan_approval_node_gate_migration_20260813.sql:/migration/project_plan_approval_node_gate_migration_20260813.sql:ro
+      - ../../db/project_plan_approval_contract_migration_20260824.sql:/migration/project_plan_approval_contract_migration_20260824.sql:ro
+      - ../../db/system_active_username_compat_migration_20260820.sql:/migration/system_active_username_compat_migration_20260820.sql:ro
+      - ../../db/project_ai_qwen_credential_migration_20260821.sql:/migration/project_ai_qwen_credential_migration_20260821.sql:ro
+      - ../../db/project_acceptance_application_migration_20260821.sql:/migration/project_acceptance_application_migration_20260821.sql:ro
+      - ../../db/project_acceptance_application_project_level_migration_20260902.sql:/migration/project_acceptance_application_project_level_migration_20260902.sql:ro
+      - ../../db/seed.sql:/migration/02-seed.sql:ro
+      - ../../db/project_database_migrations.sql:/migration/project_database_migrations.sql:ro
+      - ../../db/bpm_schema_migration_20260804.sql:/migration/bpm_schema_migration_20260804.sql:ro
+      - ../../db/project_plan_reference_compat_migration_20260811.sql:/migration/project_plan_reference_compat_migration_20260811.sql:ro
+      - ../../db/project_cost_ledger_compat_migration_20260804.sql:/migration/project_cost_ledger_compat_migration_20260804.sql:ro
+      - ../../db/project_custom_index_compat_migration_20260804.sql:/migration/project_custom_index_compat_migration_20260804.sql:ro
+      - ../../db/project_approval_lock_index_migration_20260717.sql:/migration/project_approval_lock_index_migration_20260717.sql:ro
+      - ../../db/project_work_report_idempotency_migration_20260730.sql:/migration/project_work_report_idempotency_migration_20260730.sql:ro
+      - ../../db/project_work_report_completed_qty_migration_20260822.sql:/migration/project_work_report_completed_qty_migration_20260822.sql:ro
+      - ../../db/project_cost_ledger_work_hours_migration_20260824.sql:/migration/project_cost_ledger_work_hours_migration_20260824.sql:ro
+      - ../../db/project_revised_flow_migration_20260713.sql:/migration/project_revised_flow_migration_20260713.sql:ro
+      - ../../db/project_outsourcing_migration_20260723.sql:/migration/project_outsourcing_migration_20260723.sql:ro
+      - ../../db/project_technical_prepare_fields_migration_20260820.sql:/migration/project_technical_prepare_fields_migration_20260820.sql:ro
+      - ../../db/project_base_type_compat_migration_20260821.sql:/migration/project_base_type_compat_migration_20260821.sql:ro
+      - ../../db/project_work_report_create_permission_migration_20260821.sql:/migration/project_work_report_create_permission_migration_20260821.sql:ro
+      - ../../db/project_ai_qwen_credential_permission_migration_20260821.sql:/migration/project_ai_qwen_credential_permission_migration_20260821.sql:ro
+      - ../../db/project_ai_rule_migration_20260824.sql:/migration/project_ai_rule_migration_20260824.sql:ro
+      - ../../db/tenant_package_menu_policy_migration_20260810.sql:/migration/tenant_package_menu_policy_migration_20260810.sql:ro
+      - ../../db/project_attachment_permission_migration_20260822.sql:/migration/project_attachment_permission_migration_20260822.sql:ro
+      - ../../db/project_ai_analysis_snapshot_migration_20260824.sql:/migration/project_ai_analysis_snapshot_migration_20260824.sql:ro
+      - ../../db/project_dispatch_history_audit_migration_20260825.sql:/migration/project_dispatch_history_audit_migration_20260825.sql:ro
+      - ../../db/project_warranty_migration_20260825.sql:/migration/project_warranty_migration_20260825.sql:ro
+      - ../../db/project_process_task_plan_dates_migration_20260824.sql:/migration/project_process_task_plan_dates_migration_20260824.sql:ro
+      - ../../db/project_opened_default_migration_20260828.sql:/migration/project_opened_default_migration_20260828.sql:ro
+    entrypoint: [ "/bin/sh", "-c" ]
+    command:
+      - >-
+        until mysqladmin ping -h mysql -uroot -p"$${MYSQL_ROOT_PASSWORD}" --silent; do sleep 2; done;
+        run_compat() {
+        mysql -h mysql -uroot -p"$${MYSQL_ROOT_PASSWORD}" "$${MYSQL_DATABASE}" < "$$1";
+        status=$$?;
+        mysql -h mysql -uroot -p"$${MYSQL_ROOT_PASSWORD}" "$${MYSQL_DATABASE}" --execute='DROP PROCEDURE IF EXISTS project_form_group_compat_migration_20260811; DROP PROCEDURE IF EXISTS project_form_field_compat_migration_20260811; DROP PROCEDURE IF EXISTS project_list_column_compat_migration_20260811; DROP PROCEDURE IF EXISTS project_material_requisition_item_compat_migration_20260813; DROP PROCEDURE IF EXISTS project_plan_approval_node_gate_migration_20260813; DROP PROCEDURE IF EXISTS project_plan_approval_contract_migration_20260824; DROP PROCEDURE IF EXISTS project_dispatch_history_audit_migration_20260825; DROP PROCEDURE IF EXISTS project_work_report_completed_qty_20260822; DROP PROCEDURE IF EXISTS project_cost_ledger_work_hours_20260824; DROP PROCEDURE IF EXISTS project_process_task_plan_dates_migration_20260824; DROP PROCEDURE IF EXISTS project_technical_prepare_fields_migration_20260820; DROP PROCEDURE IF EXISTS project_base_type_compat_migration_20260821; DROP PROCEDURE IF EXISTS project_ai_qwen_credential_permission_migration_20260821; DROP PROCEDURE IF EXISTS system_active_username_compat_migration_20260820;' >/dev/null 2>&1 || true;
+        return $$status;
+        };
+        run_ordered_migrations() {
+        mysql -h mysql -uroot -p"$${MYSQL_ROOT_PASSWORD}" "$${MYSQL_DATABASE}" < /migration/project_database_migrations.sql;
+        status=$$?;
+        mysql -h mysql -uroot -p"$${MYSQL_ROOT_PASSWORD}" "$${MYSQL_DATABASE}" --execute='DROP PROCEDURE IF EXISTS project_form_group_compat_migration_20260811; DROP PROCEDURE IF EXISTS project_form_field_compat_migration_20260811; DROP PROCEDURE IF EXISTS project_list_column_compat_migration_20260811; DROP PROCEDURE IF EXISTS project_material_requisition_item_compat_migration_20260813; DROP PROCEDURE IF EXISTS project_plan_approval_node_gate_migration_20260813; DROP PROCEDURE IF EXISTS project_plan_approval_contract_migration_20260824; DROP PROCEDURE IF EXISTS project_dispatch_history_audit_migration_20260825; DROP PROCEDURE IF EXISTS project_work_report_completed_qty_20260822; DROP PROCEDURE IF EXISTS project_cost_ledger_work_hours_20260824; DROP PROCEDURE IF EXISTS project_process_task_plan_dates_migration_20260824; DROP PROCEDURE IF EXISTS system_active_username_compat_migration_20260820; DROP PROCEDURE IF EXISTS project_technical_prepare_fields_migration_20260820; DROP PROCEDURE IF EXISTS project_base_type_compat_migration_20260821; DROP PROCEDURE IF EXISTS project_ai_qwen_credential_permission_migration_20260821;' >/dev/null 2>&1 || true;
+        return $$status;
+        };
+        mysql -h mysql -uroot -p"$${MYSQL_ROOT_PASSWORD}" "$${MYSQL_DATABASE}" < /migration/01-schema.sql &&
+        run_compat /migration/project_form_group_compat_migration_20260811.sql &&
+        run_compat /migration/project_form_field_compat_migration_20260811.sql &&
+        run_compat /migration/project_list_column_compat_migration_20260811.sql &&
+        run_compat /migration/project_material_requisition_item_compat_migration_20260813.sql &&
+        run_compat /migration/project_plan_approval_node_gate_migration_20260813.sql &&
+        run_ordered_migrations &&
+        mysql -h mysql -uroot -p"$${MYSQL_ROOT_PASSWORD}" "$${MYSQL_DATABASE}" < /migration/02-seed.sql &&
+        run_ordered_migrations
+    depends_on:
+      mysql:
+        condition: service_started
+
+  redis:
+    container_name: yudao-project-redis
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+
+  pgvector:
+    container_name: yudao-project-pgvector
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    ports:
+      - "${PGVECTOR_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: ${PGVECTOR_DATABASE:-yudao_vector}
+      POSTGRES_USER: ${PGVECTOR_USERNAME:-yudao}
+      POSTGRES_PASSWORD: ${PGVECTOR_PASSWORD:-123456}
+      TZ: Asia/Shanghai
+    volumes:
+      - pgvector-data:/var/lib/postgresql/data
+      - ../../db/project_vector_schema.sql:/docker-entrypoint-initdb.d/01-project-vector.sql:ro
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  pgvector-migrate:
+    container_name: yudao-project-pgvector-migrate
+    image: pgvector/pgvector:pg16
+    restart: "no"
+    environment:
+      PGPASSWORD: ${PGVECTOR_PASSWORD:-123456}
+      VECTOR_SCHEMA_VERSION: qwen-1024-v1
+    volumes:
+      - ../../db/project_vector_schema.sql:/migration/project_vector_schema.sql:ro
+    command:
+      - psql
+      - -v
+      - ON_ERROR_STOP=1
+      - -h
+      - pgvector
+      - -U
+      - ${PGVECTOR_USERNAME:-yudao}
+      - -d
+      - ${PGVECTOR_DATABASE:-yudao_vector}
+      - -f
+      - /migration/project_vector_schema.sql
+    depends_on:
+      pgvector:
+        condition: service_healthy
+
+  maven:
+    container_name: yudao-project-maven
+    image: maven:3.9.9-eclipse-temurin-8
+    profiles:
+      - tools
+    working_dir: /workspace
+    volumes:
+      - ../../:/workspace
+      - maven-repo:/root/.m2
+    environment:
+      MAVEN_OPTS: ${MAVEN_OPTS:--Dfile.encoding=UTF-8}
+    command: mvn -v
+
+volumes:
+  mysql-data:
+  redis-data:
+  pgvector-data:
+  maven-repo:

@@ -1,0 +1,162 @@
+x-o13-labels: &o13-labels
+  com.zxjx.o13.run-id: ${O13_RUN_ID:?Set O13_RUN_ID}
+  com.zxjx.o13.project: ${COMPOSE_PROJECT_NAME:?Set COMPOSE_PROJECT_NAME}
+
+services:
+  mysql:
+    image: mysql@sha256:d36d39a64cd12a5c1cc9e6aa2bfb5f8d4c81a2f6586e0a04a9ae13939db02209
+    pull_policy: never
+    labels: *o13-labels
+    environment:
+      MYSQL_DATABASE: ruoyi-vue-pro
+      MYSQL_ROOT_PASSWORD: ${O13_MYSQL_ROOT_PASSWORD:?Set O13_MYSQL_ROOT_PASSWORD}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+08:00
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ../../../sql/mysql/ruoyi-vue-pro.sql:/docker-entrypoint-initdb.d/01-ruoyi-vue-pro.sql:ro
+      - ../../../db/schema.sql:/docker-entrypoint-initdb.d/02-project-schema.sql:ro
+      - ../../../db/seed.sql:/docker-entrypoint-initdb.d/03-project-seed.sql:ro
+      - ./sql/04-o13-file-storage.sql:/docker-entrypoint-initdb.d/04-o13-file-storage.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, 'mysqladmin ping -h 127.0.0.1 -uroot -p"$${MYSQL_ROOT_PASSWORD}" --silent']
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    networks: [backend]
+
+  mysql-schema-verifier:
+    image: mysql@sha256:d36d39a64cd12a5c1cc9e6aa2bfb5f8d4c81a2f6586e0a04a9ae13939db02209
+    pull_policy: never
+    labels: *o13-labels
+    environment:
+      MYSQL_PWD: ${O13_MYSQL_ROOT_PASSWORD:?Set O13_MYSQL_ROOT_PASSWORD}
+    command: [mysql, --host=mysql, --user=root, --database=ruoyi-vue-pro, --execute=source /verification/verify-mysql.sql]
+    volumes:
+      - ./sql/verify-mysql.sql:/verification/verify-mysql.sql:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: 'no'
+    networks: [backend]
+
+  redis:
+    image: redis@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+    pull_policy: never
+    labels: *o13-labels
+    command: [redis-server, --save, '', --appendonly, 'no']
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [backend]
+
+  pgvector:
+    image: pgvector/pgvector@sha256:7d400e340efb42f4d8c9c12c6427adb253f726881a9985d2a471bf0eed824dff
+    pull_policy: never
+    labels: *o13-labels
+    environment:
+      POSTGRES_DB: yudao_vector
+      POSTGRES_USER: yudao
+      POSTGRES_PASSWORD: ${O13_PGVECTOR_PASSWORD:?Set O13_PGVECTOR_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      - pgvector-data:/var/lib/postgresql/data
+      - ../../../db/project_vector_schema.sql:/docker-entrypoint-initdb.d/01-project-vector-schema.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [backend]
+
+  pgvector-schema-verifier:
+    image: pgvector/pgvector@sha256:7d400e340efb42f4d8c9c12c6427adb253f726881a9985d2a471bf0eed824dff
+    pull_policy: never
+    labels: *o13-labels
+    environment:
+      PGPASSWORD: ${O13_PGVECTOR_PASSWORD:?Set O13_PGVECTOR_PASSWORD}
+    command: [psql, -v, ON_ERROR_STOP=1, --host=pgvector, --username=yudao, --dbname=yudao_vector, --file=/verification/verify-pgvector.sql]
+    volumes:
+      - ./sql/verify-pgvector.sql:/verification/verify-pgvector.sql:ro
+    depends_on:
+      pgvector:
+        condition: service_healthy
+    restart: 'no'
+    networks: [backend]
+
+  server:
+    build:
+      context: ../../..
+      dockerfile: script/trial-run/environment/Dockerfile.server
+    pull_policy: never
+    labels: *o13-labels
+    command:
+      - --spring.profiles.active=local
+      - --spring.datasource.dynamic.datasource.master.url=jdbc:mysql://mysql:3306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true
+      - --spring.datasource.dynamic.datasource.master.username=root
+      - --spring.datasource.dynamic.datasource.master.password=${O13_MYSQL_ROOT_PASSWORD:?Set O13_MYSQL_ROOT_PASSWORD}
+      - --spring.datasource.dynamic.datasource.slave.url=jdbc:mysql://mysql:3306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true
+      - --spring.datasource.dynamic.datasource.slave.username=root
+      - --spring.datasource.dynamic.datasource.slave.password=${O13_MYSQL_ROOT_PASSWORD:?Set O13_MYSQL_ROOT_PASSWORD}
+      - --spring.datasource.dynamic.datasource.pgvector.url=jdbc:postgresql://pgvector:5432/yudao_vector
+      - --spring.datasource.dynamic.datasource.pgvector.username=yudao
+      - --spring.datasource.dynamic.datasource.pgvector.password=${O13_PGVECTOR_PASSWORD:?Set O13_PGVECTOR_PASSWORD}
+      - --spring.redis.host=redis
+      - --spring.redis.port=6379
+    depends_on:
+      mysql-schema-verifier:
+        condition: service_completed_successfully
+      pgvector-schema-verifier:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD-SHELL, 'wget -q -O - http://127.0.0.1:48080/actuator/health >/dev/null 2>&1 || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+    networks: [backend]
+
+  gateway:
+    image: nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+    pull_policy: never
+    labels: *o13-labels
+    volumes:
+      - ./gateway.conf:/etc/nginx/nginx.conf:ro
+      - "${O13_WEB_ROOT:?Set O13_WEB_ROOT}/admin:/usr/share/nginx/html/admin:ro"
+      - "${O13_WEB_ROOT:?Set O13_WEB_ROOT}/m:/usr/share/nginx/html/m:ro"
+    depends_on:
+      server:
+        condition: service_healthy
+    ports:
+      - host_ip: 127.0.0.1
+        mode: host
+        published: '49080'
+        target: 80
+        protocol: tcp
+    healthcheck:
+      test: [CMD-SHELL, 'wget -q -O - http://127.0.0.1/actuator/health | grep -q ''"status":"UP"''']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    networks: [backend, edge]
+
+volumes:
+  mysql-data:
+    labels: *o13-labels
+  pgvector-data:
+    labels: *o13-labels
+
+networks:
+  backend:
+    internal: true
+    labels: *o13-labels
+  edge:
+    internal: false
+    labels: *o13-labels

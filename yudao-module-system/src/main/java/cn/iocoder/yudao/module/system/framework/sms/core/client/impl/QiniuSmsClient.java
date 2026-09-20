@@ -2,7 +2,6 @@ package cn.iocoder.yudao.module.system.framework.sms.core.client.impl;
 
 import cn.hutool.core.collection.CollStreamUtil;
 import cn.hutool.core.date.DateUtil;
-import cn.hutool.core.date.LocalDateTimeUtil;
 import cn.hutool.core.lang.Assert;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.crypto.SecureUtil;
@@ -19,10 +18,14 @@ import cn.iocoder.yudao.module.system.framework.sms.core.property.SmsChannelProp
 import com.google.common.annotations.VisibleForTesting;
 import lombok.extern.slf4j.Slf4j;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.function.Function;
 
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
+import static cn.iocoder.yudao.framework.common.util.date.DateUtils.TIME_ZONE_DEFAULT;
 
 /**
  * 七牛云短信客户端的实现类
@@ -120,7 +123,8 @@ public class QiniuSmsClient extends AbstractSmsClient {
                         .setSuccess("DELIVRD".equals(statusObj.getStr("status"))) // 是否接收成功
                         .setErrorMsg(statusObj.getStr("status")) // 状态报告编码
                         .setMobile(statusObj.getStr("mobile")) // 手机号
-                        .setReceiveTime(LocalDateTimeUtil.of(statusObj.getLong("delivrd_at") * 1000L)) // 状态报告时间
+                        .setReceiveTime(LocalDateTime.ofInstant(Instant.ofEpochSecond(statusObj.getLong("delivrd_at")),
+                                ZoneId.of(TIME_ZONE_DEFAULT))) // 状态报告时间
                         .setSerialNo(statusObj.getStr("message_id")) // 发送序列号
                         .setLogId(statusObj.getLong("seq")); // 用户序列号
             }

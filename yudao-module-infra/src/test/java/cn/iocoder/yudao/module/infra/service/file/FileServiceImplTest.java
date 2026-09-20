@@ -80,6 +80,78 @@ public class FileServiceImplTest extends BaseDbUnitTest {
         AssertUtils.assertPojoEquals(dbFile, pageResult.getList().get(0));
     }
 
+    @Test
+    public void testValidateFile() {
+        FileDO dbFile = randomPojo(FileDO.class, o -> o.setUrl("https://files.example.com/a.txt")
+                .setName("a.txt").setType("text/plain").setSize(12L));
+        fileMapper.insert(dbFile);
+
+        FileDO validated = fileService.validateFile("https://files.example.com/a.txt?signature=temporary",
+                "a.txt", "text/plain", 12L);
+        assertNotNull(validated);
+        assertEquals("https://files.example.com/a.txt", validated.getUrl());
+        assertNull(fileService.validateFile("https://FILES.example.com/a.txt",
+                "a.txt", "text/plain", 12L));
+        assertNull(fileService.validateFile("https://files.example.com/missing.txt",
+                "a.txt", "text/plain", 12L));
+        assertNull(fileService.validateFile("https://files.example.com/a.txt",
+                "forged.txt", "text/plain", 12L));
+        assertNull(fileService.validateFile("https://files.example.com/a.txt",
+                "a.txt", "application/octet-stream", 12L));
+        assertNull(fileService.validateFile("https://files.example.com/a.txt",
+                "a.txt", "text/plain", 13L));
+    }
+
+    @Test
+    public void testValidateFile_signedStoredUrlCanonicalizesBothSides() {
+        String storedSignedUrl = "https://files.example.com/a.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256"
+                + "&X-Amz-Signature=stored";
+        FileDO dbFile = randomPojo(FileDO.class, o -> o.setUrl(storedSignedUrl)
+                .setName("a.txt").setType("text/plain").setSize(12L));
+        fileMapper.insert(dbFile);
+
+        assertNotNull(fileService.validateFile(storedSignedUrl, "a.txt", "text/plain", 12L));
+        assertNotNull(fileService.validateFile("https://files.example.com/a.txt",
+                "a.txt", "text/plain", 12L));
+        assertNull(fileService.validateFile("http://files.example.com/a.txt",
+                "a.txt", "text/plain", 12L));
+        assertNull(fileService.validateFile("https://other.example.com/a.txt",
+                "a.txt", "text/plain", 12L));
+        assertNull(fileService.validateFile("https://files.example.com:8443/a.txt",
+                "a.txt", "text/plain", 12L));
+        assertNull(fileService.validateFile("https://files.example.com/other.txt",
+                "a.txt", "text/plain", 12L));
+        assertNull(fileService.validateFile(storedSignedUrl, "other.txt", "text/plain", 12L));
+        assertNull(fileService.validateFile(storedSignedUrl, "a.txt", "application/octet-stream", 12L));
+        assertNull(fileService.validateFile(storedSignedUrl, "a.txt", "text/plain", 13L));
+    }
+
+    @Test
+    public void testValidateFile_escapesUrlPatternAndChoosesMatchingMetadata() {
+        String specialCanonicalUrl = "https://files.example.com/a%_\\\\b.txt";
+        String specialStoredUrl = specialCanonicalUrl + "?signature=target";
+        fileMapper.insert(randomPojo(FileDO.class, o -> o.setUrl(specialStoredUrl)));
+        fileMapper.insert(randomPojo(FileDO.class, o -> o.setUrl(
+                "https://files.example.com/aX_\\\\b.txt?signature=percent")));
+        fileMapper.insert(randomPojo(FileDO.class, o -> o.setUrl(
+                "https://files.example.com/a%X\\\\b.txt?signature=underscore")));
+        fileMapper.insert(randomPojo(FileDO.class, o -> o.setUrl(
+                specialCanonicalUrl + "-suffix?signature=prefix")));
+
+        assertEquals(1, fileMapper.selectListByUrlCandidate(specialCanonicalUrl).size());
+
+        String sharedCanonicalUrl = "https://files.example.com/shared.txt";
+        fileMapper.insert(randomPojo(FileDO.class, o -> o.setUrl(sharedCanonicalUrl + "?signature=matching")
+                .setName("matching.txt").setType("image/png").setSize(17L)));
+        fileMapper.insert(randomPojo(FileDO.class, o -> o.setUrl(sharedCanonicalUrl + "?signature=other")
+                .setName("other.txt").setType("text/plain").setSize(3L)));
+
+        FileDO validated = fileService.validateFile(sharedCanonicalUrl,
+                "matching.txt", "image/png", 17L);
+        assertNotNull(validated);
+        assertEquals("matching.txt", validated.getName());
+    }
+
     /**
      * content、name、directory、type 都非空
      */

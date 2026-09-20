@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": [
+    "src/api/project/dashboard/**/*.ts",
+    "src/views/project/dashboard/**/*.ts",
+    "src/views/project/dashboard/**/*.vue",
+    "src/views/Login/BrandLogin.vue",
+    "src/components/Error/src/Error.vue",
+    "src/types/auto-imports.d.ts",
+    "src/types/auto-components.d.ts",
+    "types/**/*.d.ts"
+  ]
+}

@@ -78,7 +78,7 @@ mybatis-plus:
     banner: false # 关闭控制台的 Banner 打印
   type-aliases-package: ${yudao.info.base-package}.module.*.dal.dataobject
   encryptor:
-    password: XDV71a+xqStEA3WH # 加解密的秘钥，可使用 https://www.imaegoo.com/2020/aes-key-generator/ 网站生成
+    password: ${MYBATIS_PLUS_ENCRYPTOR_PASSWORD:}
 
 mybatis-plus-join:
   banner: false # 是否打印 mybatis plus join banner，默认true
@@ -147,6 +147,10 @@ spring:
 
 spring:
   ai:
+    model:
+      chat: ${SPRING_AI_MODEL_CHAT:none}
+      embedding: ${SPRING_AI_MODEL_EMBEDDING:none}
+      rerank: false # 是否开启“通义千问”的 Rerank 模型，填写 dashscope 开启
     vectorstore: # 向量存储
       redis:
         initialize-schema: true
@@ -165,37 +169,35 @@ spring:
           host: 127.0.0.1
           port: 19530
     qianfan: # 文心一言
-      api-key: x0cuLZ7XsaTCU08vuJWO87Lg
-      secret-key: R9mYF9dl9KASgi5RUq0FQt3wRisSnOcK
+      api-key: ${QIANFAN_API_KEY:}
+      secret-key: ${QIANFAN_SECRET_KEY:}
     zhipuai: # 智谱 AI
-      api-key: 32f84543e54eee31f8d56b2bd6020573.3vh9idLJZ2ZhxDEs
+      api-key: ${ZHIPUAI_API_KEY:}
     openai: # OpenAI 官方
-      api-key: sk-aN6nWn3fILjrgLFT0fC4Aa60B72e4253826c77B29dC94f17
+      api-key: ${OPENAI_API_KEY:}
       base-url: https://api.gptsapi.net
     azure: # OpenAI 微软
       openai:
         endpoint: https://eastusprejade.openai.azure.com
     anthropic: # Anthropic Claude
-      api-key: sk-muubv7cXeLw0Etgs743f365cD5Ea44429946Fa7e672d8942
+      api-key: ${ANTHROPIC_API_KEY:}
     ollama:
       base-url: http://127.0.0.1:11434
       chat:
         model: llama3
     stabilityai:
-      api-key: sk-e53UqbboF8QJCscYvzJscJxJXoFcFg4iJjl1oqgE7baJETmx
+      api-key: ${STABILITYAI_API_KEY:}
     dashscope: # 通义千问
-      api-key: sk-47aa124781be4bfb95244cc62f6xxxx
+      api-key: ${DASHSCOPE_API_KEY:}
     minimax: # Minimax：https://www.minimaxi.com/
-      api-key: xxxx
+      api-key: ${MINIMAX_API_KEY:}
     moonshot: # 月之暗面（KIMI）
-      api-key: sk-abc
+      api-key: ${MOONSHOT_API_KEY:}
     deepseek: # DeepSeek
-      api-key: sk-e94db327cc7d457d99a8de8810fc6b12
+      api-key: ${DEEPSEEK_API_KEY:}
       chat:
         options:
           model: deepseek-chat
-    model:
-      rerank: false # 是否开启“通义千问”的 Rerank 模型，填写 dashscope 开启
     mcp:
       server:
         enabled: false
@@ -217,43 +219,43 @@ spring:
 yudao:
   ai:
     gemini: # 谷歌 Gemini
-      enable: true
-      api-key: AIzaSyAVoBxgoFvvte820vEQMma2LKBnC98bqMQ
+      enable: ${GEMINI_ENABLED:false}
+      api-key: ${GEMINI_API_KEY:}
       model: gemini-2.5-flash
     doubao: # 字节豆包
-      enable: true
-      api-key: 5c1b5747-26d2-4ebd-a4e0-dd0e8d8b4272
+      enable: ${DOUBAO_ENABLED:false}
+      api-key: ${DOUBAO_API_KEY:}
       model: doubao-1-5-lite-32k-250115
     hunyuan: # 腾讯混元
-      enable: true
-      api-key: sk-abc
+      enable: ${HUNYUAN_ENABLED:false}
+      api-key: ${HUNYUAN_API_KEY:}
       model: hunyuan-turbo
     siliconflow: # 硅基流动
-      enable: true
-      api-key: sk-epsakfenqnyzoxhmbucsxlhkdqlcbnimslqoivkshalvdozz
+      enable: ${SILICONFLOW_ENABLED:false}
+      api-key: ${SILICONFLOW_API_KEY:}
       model: deepseek-ai/DeepSeek-R1-Distill-Qwen-7B
     xinghuo: # 讯飞星火
-      enable: true
-      appKey: 75b161ed2aef4719b275d6e7f2a4d4cd
-      secretKey: YWYxYWI2MTA4ODI2NGZlYTQyNjAzZTcz
+      enable: ${XINGHUO_ENABLED:false}
+      appKey: ${XINGHUO_APP_KEY:}
+      secretKey: ${XINGHUO_SECRET_KEY:}
       model: x1
     baichuan: # 百川智能
-      enable: true
-      api-key: sk-abc
+      enable: ${BAICHUAN_ENABLED:false}
+      api-key: ${BAICHUAN_API_KEY:}
       model: Baichuan4-Turbo
     midjourney:
-      enable: true
+      enable: ${MIDJOURNEY_ENABLED:false}
   #    base-url: https://api.holdai.top/mj-relax/mj
       base-url: https://api.holdai.top/mj
-      api-key: sk-dZEPiVaNcT3FHhef51996bAa0bC74806BeAb620dA5Da10Bf
+      api-key: ${MIDJOURNEY_API_KEY:}
       notify-url: http://java.nat300.top/admin-api/ai/image/midjourney/notify
     suno:
       enable: true
   #    base-url: https://suno-55ishh05u-status2xxs-projects.vercel.app
       base-url: http://127.0.0.1:3001
     web-search:
-      enable: true
-      api-key: sk-40500e52840f4d24b956d0b1d80d9abe
+      enable: ${WEB_SEARCH_ENABLED:false}
+      api-key: ${WEB_SEARCH_API_KEY:}
 
 --- #################### 芋道相关配置 ####################
 
@@ -261,6 +263,17 @@ yudao:
   info:
     version: 1.0.0
     base-package: cn.iocoder.yudao
+  project:
+    ai:
+      qwen:
+        api-key: ${DASHSCOPE_API_KEY:}
+        embedding-endpoint: ${QWEN_EMBEDDING_ENDPOINT:https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings}
+        embedding-model: ${QWEN_EMBEDDING_MODEL:text-embedding-v4}
+        chat-endpoint: ${QWEN_CHAT_ENDPOINT:https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}
+        chat-model: ${QWEN_CHAT_MODEL:qwen3.7-plus}
+        connect-timeout-ms: ${QWEN_CONNECT_TIMEOUT_MS:5000}
+        read-timeout-ms: ${QWEN_READ_TIMEOUT_MS:30000}
+        min-similarity: ${QWEN_MIN_SIMILARITY:0.35}
   web:
     admin-ui:
       url: http://dashboard.yudao.iocoder.cn # Admin 管理后台 UI 的地址
@@ -341,12 +354,12 @@ yudao:
     express:
       client: kd_100
       kd-niao:
-        api-key: cb022f1e-48f1-4c4a-a723-9001ac9676b8
+        api-key: ${KD_NIAO_API_KEY:}
         business-id: 1809751
         request-type: 1002 # 免费版 1002；付费版 8001
       kd100:
-        key: pLXUGAwK5305
-        customer: E77DF18BE109F454A5CD319E44BF5177
+        key: ${KD100_KEY:}
+        customer: ${KD100_CUSTOMER:}
   iot:
     message-bus:
       type: redis # 消息总线的类型

@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.MenuMapper;
 import cn.iocoder.yudao.module.system.enums.permission.MenuTypeEnum;
 import cn.iocoder.yudao.module.system.service.tenant.TenantService;
+import cn.iocoder.yudao.module.system.service.tenant.handler.TenantMenuHandler;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
@@ -28,6 +29,8 @@ import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.verify;
 
@@ -219,6 +222,22 @@ public class MenuServiceImplTest extends BaseDbUnitTest {
         // 断言
         assertEquals(1, list.size());
         assertPojoEquals(menu100, list.get(0));
+    }
+
+    @Test
+    public void testGetMenuList_ids_filtersMenusOutsideTenantPackage() {
+        MenuDO projectMenu = randomPojo(MenuDO.class, o -> o.setId(7801L));
+        MenuDO platformMenu = randomPojo(MenuDO.class, o -> o.setId(1138L));
+        menuMapper.insert(projectMenu);
+        menuMapper.insert(platformMenu);
+        doAnswer(invocation -> {
+            ((TenantMenuHandler) invocation.getArgument(0)).handle(asSet(7801L));
+            return null;
+        }).when(tenantService).handleTenantMenu(any());
+
+        List<MenuDO> list = menuService.getMenuList(asSet(7801L, 1138L));
+
+        assertEquals(Collections.singletonList(projectMenu), list);
     }
 
     @Test

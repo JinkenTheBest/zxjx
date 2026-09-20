@@ -1,0 +1,35 @@
+-- Ordered MySQL-client migration entry for the project database.
+-- The caller must mount the referenced files under /migration.
+
+SOURCE /migration/project_form_group_compat_migration_20260811.sql;
+SOURCE /migration/project_form_field_compat_migration_20260811.sql;
+SOURCE /migration/project_list_column_compat_migration_20260811.sql;
+SOURCE /migration/project_material_requisition_item_compat_migration_20260813.sql;
+SOURCE /migration/project_plan_approval_node_gate_migration_20260813.sql;
+SOURCE /migration/project_plan_approval_contract_migration_20260824.sql;
+SOURCE /migration/system_active_username_compat_migration_20260820.sql;
+SOURCE /migration/bpm_schema_migration_20260804.sql;
+SOURCE /migration/project_plan_reference_compat_migration_20260811.sql;
+SOURCE /migration/project_cost_ledger_compat_migration_20260804.sql;
+SOURCE /migration/project_custom_index_compat_migration_20260804.sql;
+SOURCE /migration/project_approval_lock_index_migration_20260717.sql;
+SOURCE /migration/project_work_report_idempotency_migration_20260730.sql;
+SOURCE /migration/project_work_report_completed_qty_migration_20260822.sql;
+SOURCE /migration/project_cost_ledger_work_hours_migration_20260824.sql;
+SOURCE /migration/project_revised_flow_migration_20260713.sql;
+SOURCE /migration/project_outsourcing_migration_20260723.sql;
+SOURCE /migration/project_technical_prepare_fields_migration_20260820.sql;
+SOURCE /migration/project_base_type_compat_migration_20260821.sql;
+SOURCE /migration/project_work_report_create_permission_migration_20260821.sql;
+SOURCE /migration/project_acceptance_application_migration_20260821.sql;
+SOURCE /migration/project_acceptance_application_project_level_migration_20260902.sql;
+SOURCE /migration/project_ai_qwen_credential_migration_20260821.sql;
+SOURCE /migration/project_ai_qwen_credential_permission_migration_20260821.sql;
+SOURCE /migration/project_ai_rule_migration_20260824.sql;
+SOURCE /migration/tenant_package_menu_policy_migration_20260810.sql;
+SOURCE /migration/project_attachment_permission_migration_20260822.sql;
+SOURCE /migration/project_ai_analysis_snapshot_migration_20260824.sql;
+SOURCE /migration/project_dispatch_history_audit_migration_20260825.sql;
+SOURCE /migration/project_warranty_migration_20260825.sql;
+SOURCE /migration/project_process_task_plan_dates_migration_20260824.sql;
+SOURCE /migration/project_opened_default_migration_20260828.sql;

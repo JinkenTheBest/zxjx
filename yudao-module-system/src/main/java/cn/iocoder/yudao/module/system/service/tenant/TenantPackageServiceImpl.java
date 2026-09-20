@@ -10,6 +10,8 @@ import cn.iocoder.yudao.module.system.controller.admin.tenant.vo.packages.Tenant
 import cn.iocoder.yudao.module.system.dal.dataobject.tenant.TenantDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.tenant.TenantPackageDO;
 import cn.iocoder.yudao.module.system.dal.mysql.tenant.TenantPackageMapper;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
+import cn.iocoder.yudao.module.system.service.permission.MenuService;
 import com.baomidou.dynamic.datasource.annotation.DSTransactional;
 import com.google.common.annotations.VisibleForTesting;
 import org.springframework.context.annotation.Lazy;
@@ -17,7 +19,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
 import javax.annotation.Resource;
+import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Queue;
+import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.*;
@@ -31,8 +41,14 @@ import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.*;
 @Validated
 public class TenantPackageServiceImpl implements TenantPackageService {
 
+    private static final Long PROJECT_MENU_ROOT_ID = 7800L;
+    private static final Set<Long> PLATFORM_MENU_ROOT_IDS = CollUtil.newHashSet(1138L, 1225L);
+
     @Resource
     private TenantPackageMapper tenantPackageMapper;
+
+    @Resource
+    private MenuService menuService;
 
     @Resource
     @Lazy // 避免循环依赖的报错
@@ -44,6 +60,7 @@ public class TenantPackageServiceImpl implements TenantPackageService {
         validateTenantPackageNameUnique(null, createReqVO.getName());
         // 插入
         TenantPackageDO tenantPackage = BeanUtils.toBean(createReqVO, TenantPackageDO.class);
+        tenantPackage.setMenuIds(normalizeMenuIds(tenantPackage.getMenuIds()));
         tenantPackageMapper.insert(tenantPackage);
         // 返回
         return tenantPackage.getId();
@@ -58,11 +75,12 @@ public class TenantPackageServiceImpl implements TenantPackageService {
         validateTenantPackageNameUnique(updateReqVO.getId(), updateReqVO.getName());
         // 更新
         TenantPackageDO updateObj = BeanUtils.toBean(updateReqVO, TenantPackageDO.class);
+        updateObj.setMenuIds(normalizeMenuIds(updateObj.getMenuIds()));
         tenantPackageMapper.updateById(updateObj);
         // 如果菜单发生变化，则修改每个租户的菜单
-        if (!CollUtil.isEqualList(tenantPackage.getMenuIds(), updateReqVO.getMenuIds())) {
+        if (!Objects.equals(tenantPackage.getMenuIds(), updateObj.getMenuIds())) {
             List<TenantDO> tenants = tenantService.getTenantListByPackageId(tenantPackage.getId());
-            tenants.forEach(tenant -> tenantService.updateTenantRoleMenu(tenant.getId(), updateReqVO.getMenuIds()));
+            tenants.forEach(tenant -> tenantService.updateTenantRoleMenu(tenant.getId(), updateObj.getMenuIds()));
         }
     }
 
@@ -105,12 +123,14 @@ public class TenantPackageServiceImpl implements TenantPackageService {
 
     @Override
     public TenantPackageDO getTenantPackage(Long id) {
-        return tenantPackageMapper.selectById(id);
+        return normalizeTenantPackage(tenantPackageMapper.selectById(id));
     }
 
     @Override
     public PageResult<TenantPackageDO> getTenantPackagePage(TenantPackagePageReqVO pageReqVO) {
-        return tenantPackageMapper.selectPage(pageReqVO);
+        PageResult<TenantPackageDO> pageResult = tenantPackageMapper.selectPage(pageReqVO);
+        pageResult.getList().forEach(this::normalizeTenantPackage);
+        return pageResult;
     }
 
     @Override
@@ -122,12 +142,60 @@ public class TenantPackageServiceImpl implements TenantPackageService {
         if (tenantPackage.getStatus().equals(CommonStatusEnum.DISABLE.getStatus())) {
             throw exception(TENANT_PACKAGE_DISABLE, tenantPackage.getName());
         }
-        return tenantPackage;
+        return normalizeTenantPackage(tenantPackage);
     }
 
     @Override
     public List<TenantPackageDO> getTenantPackageListByStatus(Integer status) {
-        return tenantPackageMapper.selectListByStatus(status);
+        List<TenantPackageDO> packages = tenantPackageMapper.selectListByStatus(status);
+        packages.forEach(this::normalizeTenantPackage);
+        return packages;
+    }
+
+    private TenantPackageDO normalizeTenantPackage(TenantPackageDO tenantPackage) {
+        if (tenantPackage == null || Objects.equals(tenantPackage.getId(), TenantDO.PACKAGE_ID_SYSTEM)) {
+            return tenantPackage;
+        }
+        tenantPackage.setMenuIds(normalizeMenuIds(tenantPackage.getMenuIds()));
+        return tenantPackage;
+    }
+
+    private Set<Long> normalizeMenuIds(Set<Long> requestedMenuIds) {
+        List<MenuDO> menus = menuService.getMenuList();
+        if (CollUtil.isEmpty(menus)) {
+            return new HashSet<>(CollUtil.emptyIfNull(requestedMenuIds));
+        }
+        List<MenuDO> activeMenus = menuService.filterDisableMenus(menus);
+        Map<Long, MenuDO> menuMap = new HashMap<>();
+        activeMenus.forEach(menu -> menuMap.put(menu.getId(), menu));
+
+        Set<Long> normalized = new HashSet<>(CollUtil.emptyIfNull(requestedMenuIds));
+        normalized.retainAll(menuMap.keySet());
+        normalized.addAll(collectTreeIds(menuMap, PROJECT_MENU_ROOT_ID));
+        Set<Long> platformMenuIds = new HashSet<>();
+        PLATFORM_MENU_ROOT_IDS.forEach(rootId -> platformMenuIds.addAll(collectTreeIds(menuMap, rootId)));
+        normalized.removeAll(platformMenuIds);
+        return normalized;
+    }
+
+    private Set<Long> collectTreeIds(Map<Long, MenuDO> menuMap, Long rootId) {
+        if (!menuMap.containsKey(rootId)) {
+            return Collections.emptySet();
+        }
+        Map<Long, Set<Long>> children = new HashMap<>();
+        menuMap.values().forEach(menu -> children.computeIfAbsent(menu.getParentId(), ignored -> new HashSet<>())
+                .add(menu.getId()));
+        Set<Long> treeIds = new HashSet<>();
+        Queue<Long> pending = new ArrayDeque<>();
+        pending.add(rootId);
+        while (!pending.isEmpty()) {
+            Long currentId = pending.remove();
+            if (!treeIds.add(currentId)) {
+                continue;
+            }
+            pending.addAll(children.getOrDefault(currentId, Collections.emptySet()));
+        }
+        return treeIds;
     }
 
 

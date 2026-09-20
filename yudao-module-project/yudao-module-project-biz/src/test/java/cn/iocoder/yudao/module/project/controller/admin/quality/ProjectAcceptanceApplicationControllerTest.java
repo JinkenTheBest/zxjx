@@ -1,0 +1,150 @@
+package cn.iocoder.yudao.module.project.controller.admin.quality;
+
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceApplicationCreateReqVO;
+import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceApplicationPageReqVO;
+import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceApplicationRespVO;
+import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceApplicationProcessReqVO;
+import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceApplicationSubmitReqVO;
+import cn.iocoder.yudao.module.project.service.quality.ProjectAcceptanceApplicationService;
+import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceApplicationStatusEnum;
+import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectAcceptanceApplicationDO;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
+import cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTaskMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectAcceptanceRecordMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectReworkRecordMapper;
+import cn.iocoder.yudao.module.project.service.project.ProjectResponseNameAssembler;
+import cn.iocoder.yudao.module.project.service.quality.ProjectQualityResponseAssembler;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.MockedStatic;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.Arrays;
+import java.util.Collections;
+
+import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class ProjectAcceptanceApplicationControllerTest extends BaseMockitoUnitTest {
+
+    @InjectMocks
+    private ProjectAcceptanceApplicationController controller;
+
+    @Mock
+    private ProjectAcceptanceApplicationService service;
+
+    @Mock
+    private ProjectBaseMapper projectBaseMapper;
+    @Mock
+    private ProjectProcessTaskMapper processTaskMapper;
+    @Mock
+    private ProjectAcceptanceRecordMapper acceptanceRecordMapper;
+    @Mock
+    private ProjectReworkRecordMapper reworkRecordMapper;
+    @Mock
+    private AdminUserApi adminUserApi;
+
+    @BeforeEach
+    void setUpAssemblers() {
+        ProjectResponseNameAssembler projectNameAssembler = new ProjectResponseNameAssembler();
+        ReflectionTestUtils.setField(projectNameAssembler, "projectBaseMapper", projectBaseMapper);
+        ProjectQualityResponseAssembler qualityResponseAssembler = new ProjectQualityResponseAssembler();
+        ReflectionTestUtils.setField(qualityResponseAssembler, "processTaskMapper", processTaskMapper);
+        ReflectionTestUtils.setField(qualityResponseAssembler, "acceptanceRecordMapper", acceptanceRecordMapper);
+        ReflectionTestUtils.setField(qualityResponseAssembler, "reworkRecordMapper", reworkRecordMapper);
+        ReflectionTestUtils.setField(qualityResponseAssembler, "adminUserApi", adminUserApi);
+        ReflectionTestUtils.setField(controller, "projectNameAssembler", projectNameAssembler);
+        ReflectionTestUtils.setField(controller, "qualityResponseAssembler", qualityResponseAssembler);
+    }
+
+    @Test
+    void getAndPagePreserveApplicationFactsAndFillNames() {
+        ProjectAcceptanceApplicationDO record = ProjectAcceptanceApplicationDO.builder()
+                .id(100L).acceptanceNo("SQ-001").projectId(10L).applicantUserId(30L)
+                .inspectorUserId(30L).status(ProjectAcceptanceApplicationStatusEnum.PROCESSING.getStatus()).build();
+        ProjectAcceptanceApplicationPageReqVO request = new ProjectAcceptanceApplicationPageReqVO();
+        when(service.validateApplication(100L)).thenReturn(record);
+        when(service.getApplicationPage(request)).thenReturn(new PageResult<>(Collections.singletonList(record), 1L));
+        when(projectBaseMapper.selectNamesByAuthorizedIds(Collections.singletonList(10L)))
+                .thenReturn(Collections.singletonList(ProjectBaseDO.builder().id(10L).projectName("检修项目").build()));
+        AdminUserRespDTO user = new AdminUserRespDTO();
+        user.setId(30L);
+        user.setNickname("验收人员");
+        when(adminUserApi.getUserList(Collections.singletonList(30L))).thenReturn(Collections.singletonList(user));
+
+        ProjectAcceptanceApplicationRespVO detail = controller.get(100L).getData();
+        PageResult<ProjectAcceptanceApplicationRespVO> page = controller.page(request).getData();
+
+        assertEquals(1L, page.getTotal());
+        for (ProjectAcceptanceApplicationRespVO response : Arrays.asList(detail, page.getList().get(0))) {
+            assertEquals(100L, response.getId());
+            assertEquals("SQ-001", response.getAcceptanceNo());
+            assertEquals(10L, response.getProjectId());
+            assertEquals("检修项目", response.getProjectName());
+            assertEquals(30L, response.getApplicantUserId());
+            assertEquals(30L, response.getInspectorUserId());
+            assertEquals("验收人员", response.getApplicantUserName());
+            assertEquals("验收人员", response.getInspectorUserName());
+            assertEquals(ProjectAcceptanceApplicationStatusEnum.PROCESSING.getStatus(), response.getStatus());
+        }
+        verify(service).validateApplication(100L);
+        verify(service).getApplicationPage(request);
+    }
+
+    @Test
+    void createSubmitAndProcessDelegateCurrentUserWithoutClientIdentityFields() {
+        ProjectAcceptanceApplicationCreateReqVO createReq = new ProjectAcceptanceApplicationCreateReqVO();
+        ProjectAcceptanceApplicationSubmitReqVO submitReq = new ProjectAcceptanceApplicationSubmitReqVO();
+        submitReq.setId(100L);
+        ProjectAcceptanceApplicationProcessReqVO processReq = new ProjectAcceptanceApplicationProcessReqVO();
+        processReq.setId(100L);
+        when(service.createApplication(eq(30L), eq(createReq))).thenReturn(100L);
+
+        try (MockedStatic<cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils> security =
+                     mockStatic(cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.class)) {
+            security.when(() -> getLoginUserId()).thenReturn(30L);
+            CommonResult<Long> result = controller.create(createReq);
+            CommonResult<Boolean> submitResult = controller.submit(submitReq);
+            CommonResult<Boolean> processResult = controller.process(processReq);
+
+            assertTrue(result.isSuccess());
+            assertTrue(submitResult.isSuccess());
+            assertTrue(processResult.isSuccess());
+        }
+        verify(service).createApplication(eq(30L), eq(createReq));
+        verify(service).submitApplication(eq(30L), eq(100L));
+        verify(service).processApplication(eq(30L), eq(processReq));
+    }
+
+    @Test
+    void commandPermissionsSeparateApplicationCreationFromQualityProcessing() throws Exception {
+        assertEquals("@ss.hasPermission('project:acceptance-application:create')",
+                permissionOf("create", ProjectAcceptanceApplicationCreateReqVO.class));
+        assertEquals("@ss.hasPermission('project:acceptance-application:create')",
+                permissionOf("submit", ProjectAcceptanceApplicationSubmitReqVO.class));
+        assertEquals("@ss.hasPermission('project:acceptance-record:create')",
+                permissionOf("process", ProjectAcceptanceApplicationProcessReqVO.class));
+    }
+
+    private String permissionOf(String methodName, Class<?> requestType) throws Exception {
+        PreAuthorize annotation = ProjectAcceptanceApplicationController.class
+                .getDeclaredMethod(methodName, requestType)
+                .getAnnotation(PreAuthorize.class);
+        return annotation == null ? null : annotation.value();
+    }
+
+}

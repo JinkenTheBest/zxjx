@@ -37,6 +37,17 @@ public interface FileService {
                       String name, String directory, String type);
 
     /**
+     * 校验文件是否为已有上传记录，且元数据一致
+     *
+     * @param url 文件访问地址，允许携带临时签名参数
+     * @param name 文件名称
+     * @param type 文件 MIME 类型
+     * @param size 文件大小，单位字节
+     * @return canonical 文件记录；不匹配返回 {@code null}
+     */
+    FileDO validateFile(String url, String name, String type, Long size);
+
+    /**
      * 生成文件预签名地址信息，用于上传
      *
      * @param name      文件名

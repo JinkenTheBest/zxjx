@@ -81,6 +81,13 @@ public interface OAuth2TokenService {
     void removeAccessToken(Long userId, Integer userType);
 
     /**
+     * 注销指定租户的全部访问令牌和刷新令牌
+     *
+     * @param tenantId 租户编号
+     */
+    void removeAccessTokenByTenantId(Long tenantId);
+
+    /**
      * 获得访问令牌分页
      *
      * @param reqVO 请求

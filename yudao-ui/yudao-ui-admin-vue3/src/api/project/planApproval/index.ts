@@ -1,0 +1,113 @@
+import request from '@/config/axios'
+
+export type ProjectPlanApprovalType = string
+export type ProjectApplicationAction = 'EDIT' | 'SUBMIT' | 'DELETE' | 'WITHDRAW' | 'CHANGE'
+
+export interface ProjectPlanApprovalPageReqVO extends PageParam {
+  planNo?: string
+  projectId?: string
+  planType?: ProjectPlanApprovalType
+  status?: string
+  applicantUserId?: string
+  applicantDeptId?: string
+}
+
+export interface ProjectPlanPurchaseItem {
+  projectId?: string
+  projectName?: string
+  id?: string
+  materialId: string
+  materialName?: string
+  unit?: string
+  qty: string
+  unitPrice: string
+}
+
+export interface ProjectPlanApprovalVO {
+  purchaseItems?: ProjectPlanPurchaseItem[]
+  availableActions?: ProjectApplicationAction[]
+  projectName?: string
+  applicantUserName?: string
+  applicantDeptName?: string
+  id: string
+  planNo: string
+  projectId?: string
+  sourceId?: string
+  planType: string
+  supplier?: string
+  amount?: string
+  budget?: string
+  status: string
+  processInstanceId?: string
+  applicantUserId: string
+  applicantDeptId?: string
+  submitTime?: string
+  approveTime?: string
+  content?: string
+  reason?: string
+  attachmentUrls?: string[]
+  customData?: Record<string, unknown>
+  remark?: string
+  createTime: string
+}
+
+export interface ProjectPlanApprovalSaveReqVO {
+  purchaseItems?: ProjectPlanPurchaseItem[]
+  id?: string
+  planNo?: string
+  projectId?: string
+  sourceId?: string
+  planType: ProjectPlanApprovalType
+  supplier?: string
+  amount?: string
+  budget?: string
+  content?: string
+  reason?: string
+  attachmentUrls?: string[]
+  customData?: Record<string, unknown>
+  remark?: string
+}
+
+export interface ProjectPlanApprovalSubmitReqVO {
+  id: string
+  startUserSelectAssignees?: Record<string, number[]>
+}
+
+export const ProjectPlanApprovalApi = {
+  getPlanPage: async (params: ProjectPlanApprovalPageReqVO) => {
+    return await request.get<PageResult<ProjectPlanApprovalVO[]>>({
+      url: '/project/plan-approval/page',
+      params
+    })
+  },
+
+  getPlan: async (id: string) => {
+    return await request.get<ProjectPlanApprovalVO>({
+      url: '/project/plan-approval/get',
+      params: { id }
+    })
+  },
+
+  createPlan: async (data: ProjectPlanApprovalSaveReqVO) => {
+    return await request.post<string | number>({ url: '/project/plan-approval/create', data })
+  },
+
+  updatePlan: async (data: ProjectPlanApprovalSaveReqVO) => {
+    return await request.put<boolean>({ url: '/project/plan-approval/update', data })
+  },
+
+  submitPlan: async (data: ProjectPlanApprovalSubmitReqVO) => {
+    return await request.post<boolean>({ url: '/project/plan-approval/submit', data })
+  },
+
+  deletePlan: async (id: string) => {
+    return await request.delete<boolean>({ url: '/project/plan-approval/delete', params: { id } })
+  },
+
+  withdrawPlan: async (id: string, reason: string) => {
+    return await request.post<boolean>({
+      url: '/project/plan-approval/withdraw',
+      params: { id, reason }
+    })
+  }
+}

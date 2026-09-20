@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.system.controller.admin.tenant.vo.packages.Tenant
 import cn.iocoder.yudao.module.system.dal.dataobject.tenant.TenantDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.tenant.TenantPackageDO;
 import cn.iocoder.yudao.module.system.dal.mysql.tenant.TenantPackageMapper;
+import cn.iocoder.yudao.module.system.service.permission.MenuService;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
@@ -44,6 +45,9 @@ public class TenantPackageServiceImplTest extends BaseDbUnitTest {
 
     @MockBean
     private TenantService tenantService;
+
+    @MockBean
+    private MenuService menuService;
 
     @Test
     public void testCreateTenantPackage_success() {

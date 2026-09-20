@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://zxjx.example.com/project/bpm">
+  <process id="project_cost_apply" name="项目费用申请审批" isExecutable="true">
+    <startEvent id="StartEvent" name="提交费用申请"/>
+    <sequenceFlow id="cost_start_to_dept" sourceRef="StartEvent" targetRef="cost_dept_manager"/>
+
+    <userTask id="cost_dept_manager" name="部门负责人审批"
+              flowable:candidateStrategy="37" flowable:candidateParam="1"/>
+    <sequenceFlow id="cost_dept_to_prod" sourceRef="cost_dept_manager" targetRef="cost_prod_admin"/>
+
+    <userTask id="cost_prod_admin" name="生产部确认"
+              flowable:candidateStrategy="10"
+              flowable:candidateParam="__PROJECT_ROLE_PROJECT_PROD_ADMIN__"/>
+    <sequenceFlow id="cost_prod_to_finance" sourceRef="cost_prod_admin" targetRef="cost_finance"/>
+
+    <userTask id="cost_finance" name="财务确认"
+              flowable:candidateStrategy="10"
+              flowable:candidateParam="__PROJECT_ROLE_PROJECT_FINANCE__"/>
+    <sequenceFlow id="cost_finance_to_end" sourceRef="cost_finance" targetRef="EndEvent"/>
+
+    <endEvent id="EndEvent" name="费用审批完成"/>
+  </process>
+</definitions>

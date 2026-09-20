@@ -20,6 +20,13 @@ public interface BpmProcessInstanceApi {
      */
     String createProcessInstance(Long userId, @Valid BpmProcessInstanceCreateReqDTO reqDTO);
 
-
+    /**
+     * 绠＄悊鍛樺彇娑堟祦绋嬪疄渚嬶紙鎻愪緵缁欏唴閮級
+     *
+     * @param userId 鐢ㄦ埛缂栧彿
+     * @param processInstanceId 娴佺▼瀹炰緥缂栧彿
+     * @param reason 鍙栨秷鍘熷洜
+     */
+    void cancelProcessInstanceByAdmin(Long userId, String processInstanceId, String reason);
 
 }

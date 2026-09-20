@@ -23,6 +23,7 @@ import cn.iocoder.yudao.module.system.dal.dataobject.tenant.TenantPackageDO;
 import cn.iocoder.yudao.module.system.dal.mysql.tenant.TenantMapper;
 import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import cn.iocoder.yudao.module.system.enums.permission.RoleTypeEnum;
+import cn.iocoder.yudao.module.system.service.oauth2.OAuth2TokenService;
 import cn.iocoder.yudao.module.system.service.permission.MenuService;
 import cn.iocoder.yudao.module.system.service.permission.PermissionService;
 import cn.iocoder.yudao.module.system.service.permission.RoleService;
@@ -73,6 +74,8 @@ public class TenantServiceImpl implements TenantService {
     private MenuService menuService;
     @Resource
     private PermissionService permissionService;
+    @Resource
+    private OAuth2TokenService oauth2TokenService;
 
     @Override
     public List<Long> getTenantIdList() {
@@ -98,6 +101,7 @@ public class TenantServiceImpl implements TenantService {
     @DSTransactional // 多数据源，使用 @DSTransactional 保证本地事务，以及数据源的切换
     @DataPermission(enable = false) // 参见 https://gitee.com/zhijiantianya/ruoyi-vue-pro/pulls/1154 说明
     public Long createTenant(TenantSaveReqVO createReqVO) {
+        validContactName(createReqVO.getContactName());
         // 校验租户名称是否重复
         validTenantNameDuplicate(createReqVO.getName(), null);
         // 校验租户域名是否重复
@@ -142,6 +146,7 @@ public class TenantServiceImpl implements TenantService {
     @Override
     @DSTransactional // 多数据源，使用 @DSTransactional 保证本地事务，以及数据源的切换
     public void updateTenant(TenantSaveReqVO updateReqVO) {
+        validContactName(updateReqVO.getContactName());
         // 校验存在
         TenantDO tenant = validateUpdateTenant(updateReqVO.getId());
         // 校验租户名称是否重复
@@ -151,12 +156,21 @@ public class TenantServiceImpl implements TenantService {
         // 校验套餐被禁用
         TenantPackageDO tenantPackage = tenantPackageService.validTenantPackage(updateReqVO.getPackageId());
 
+        if (CommonStatusEnum.DISABLE.getStatus().equals(updateReqVO.getStatus())) {
+            oauth2TokenService.removeAccessTokenByTenantId(tenant.getId());
+        }
         // 更新租户
         TenantDO updateObj = BeanUtils.toBean(updateReqVO, TenantDO.class);
         tenantMapper.updateById(updateObj);
         // 如果套餐发生变化，则修改其角色的权限
         if (ObjectUtil.notEqual(tenant.getPackageId(), updateReqVO.getPackageId())) {
             updateTenantRoleMenu(tenant.getId(), tenantPackage.getMenuIds());
+        }
+    }
+
+    private void validContactName(String contactName) {
+        if (contactName == null || contactName.length() < 1 || contactName.length() > 30) {
+            throw exception(TENANT_CONTACT_NAME_INVALID);
         }
     }
 
@@ -216,19 +230,12 @@ public class TenantServiceImpl implements TenantService {
 
     @Override
     public void deleteTenant(Long id) {
-        // 校验存在
-        validateUpdateTenant(id);
-        // 删除
-        tenantMapper.deleteById(id);
+        throw exception(TENANT_CAN_NOT_DELETE);
     }
 
     @Override
     public void deleteTenantList(List<Long> ids) {
-        // 1. 校验存在
-        ids.forEach(this::validateUpdateTenant);
-
-        // 2. 批量删除
-        tenantMapper.deleteByIds(ids);
+        throw exception(TENANT_CAN_NOT_DELETE);
     }
 
     private TenantDO validateUpdateTenant(Long id) {

@@ -4,6 +4,8 @@ import cn.hutool.core.util.ReflectUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.tenant.core.service.TenantFrameworkService;
 import cn.iocoder.yudao.module.system.api.sms.SmsCodeApi;
 import cn.iocoder.yudao.module.system.api.social.dto.SocialUserBindReqDTO;
 import cn.iocoder.yudao.module.system.api.social.dto.SocialUserRespDTO;
@@ -21,6 +23,8 @@ import cn.iocoder.yudao.module.system.service.social.SocialUserService;
 import cn.iocoder.yudao.module.system.service.user.AdminUserService;
 import com.anji.captcha.model.common.ResponseModel;
 import com.anji.captcha.service.CaptchaService;
+import org.apache.ibatis.exceptions.TooManyResultsException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -31,6 +35,7 @@ import javax.validation.Validation;
 import javax.validation.Validator;
 
 import static cn.hutool.core.util.RandomUtil.randomEle;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertPojoEquals;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomPojo;
@@ -61,6 +66,8 @@ public class AdminAuthServiceImplTest extends BaseDbUnitTest {
     @MockBean
     private MemberService memberService;
     @MockBean
+    private TenantFrameworkService tenantFrameworkService;
+    @MockBean
     private Validator validator;
 
     @BeforeEach
@@ -69,6 +76,11 @@ public class AdminAuthServiceImplTest extends BaseDbUnitTest {
         // 注入一个 Validator 对象
         ReflectUtil.setFieldValue(authService, "validator",
                 Validation.buildDefaultValidatorFactory().getValidator());
+    }
+
+    @AfterEach
+    public void clearTenantContext() {
+        TenantContextHolder.clear();
     }
 
     @Test
@@ -158,10 +170,11 @@ public class AdminAuthServiceImplTest extends BaseDbUnitTest {
         authService.setCaptchaEnable(false);
         // mock user 数据
         AdminUserDO user = randomPojo(AdminUserDO.class, o -> o.setId(1L).setUsername("test_username")
-                .setPassword("test_password").setStatus(CommonStatusEnum.ENABLE.getStatus()));
+                .setPassword("test_password").setStatus(CommonStatusEnum.ENABLE.getStatus()).setTenantId(164L));
         when(userService.getUserByUsername(eq("test_username"))).thenReturn(user);
         // mock password 匹配
         when(userService.isPasswordMatch(eq("test_password"), eq(user.getPassword()))).thenReturn(true);
+        doNothing().when(tenantFrameworkService).validTenant(eq(164L));
         // mock 缓存登录用户到 Redis
         OAuth2AccessTokenDO accessTokenDO = randomPojo(OAuth2AccessTokenDO.class, o -> o.setUserId(1L)
                 .setUserType(UserTypeEnum.ADMIN.getValue()));
@@ -180,6 +193,73 @@ public class AdminAuthServiceImplTest extends BaseDbUnitTest {
         verify(socialUserService).bindSocialUser(eq(new SocialUserBindReqDTO(
                 user.getId(), UserTypeEnum.ADMIN.getValue(),
                 reqVO.getSocialType(), reqVO.getSocialCode(), reqVO.getSocialState())));
+    }
+
+    @Test
+    public void testLogin_resolvesTenantForTokenWithoutTenantHeader() {
+        authService.setCaptchaEnable(false);
+        AdminUserDO user = randomPojo(AdminUserDO.class, o -> o.setId(11L).setUsername("unique_user")
+                .setPassword("encoded").setStatus(CommonStatusEnum.ENABLE.getStatus()).setTenantId(164L));
+        when(userService.getUserByUsername(eq("unique_user"))).thenReturn(user);
+        when(userService.isPasswordMatch(eq("password"), eq("encoded"))).thenReturn(true);
+        doNothing().when(tenantFrameworkService).validTenant(eq(164L));
+        OAuth2AccessTokenDO token = randomPojo(OAuth2AccessTokenDO.class, o -> o.setUserId(11L)
+                .setUserType(UserTypeEnum.ADMIN.getValue()));
+        when(oauth2TokenService.createAccessToken(eq(11L), eq(UserTypeEnum.ADMIN.getValue()), eq("default"), isNull()))
+                .thenAnswer(invocation -> {
+                    assertEquals(164L, TenantContextHolder.getTenantId());
+                    return token;
+                });
+
+        authService.login(new AuthLoginReqVO().setUsername("unique_user").setPassword("password"));
+
+        verify(tenantFrameworkService).validTenant(164L);
+        verify(oauth2TokenService).createAccessToken(eq(11L), eq(UserTypeEnum.ADMIN.getValue()), eq("default"), isNull());
+    }
+
+    @Test
+    public void testLogin_rejectsDuplicateUsernameWithStableError() {
+        authService.setCaptchaEnable(false);
+        when(userService.getUserByUsername(eq("duplicate_user")))
+                .thenThrow(new TooManyResultsException("expected duplicate active username"));
+
+        assertServiceException(() -> authService.login(new AuthLoginReqVO()
+                        .setUsername("duplicate_user").setPassword("password")),
+                AUTH_LOGIN_USERNAME_NOT_UNIQUE);
+
+        verifyNoInteractions(tenantFrameworkService, oauth2TokenService);
+    }
+
+    @Test
+    public void testLogin_rejectsDisabledTenantBeforePasswordVerification() {
+        authService.setCaptchaEnable(false);
+        AdminUserDO user = randomPojo(AdminUserDO.class, o -> o.setId(12L).setUsername("disabled_tenant_user")
+                .setPassword("encoded").setStatus(CommonStatusEnum.ENABLE.getStatus()).setTenantId(165L));
+        when(userService.getUserByUsername(eq("disabled_tenant_user"))).thenReturn(user);
+        doThrow(exception(TENANT_DISABLE, "disabled")).when(tenantFrameworkService).validTenant(eq(165L));
+
+        assertServiceException(() -> authService.login(new AuthLoginReqVO()
+                        .setUsername("disabled_tenant_user").setPassword("password")),
+                TENANT_DISABLE, "disabled");
+
+        verify(userService, never()).isPasswordMatch(anyString(), anyString());
+        verifyNoInteractions(oauth2TokenService);
+    }
+
+    @Test
+    public void testLogin_rejectsMismatchedLegacyTenantHeaderBeforePasswordVerification() {
+        authService.setCaptchaEnable(false);
+        TenantContextHolder.setTenantId(165L);
+        AdminUserDO user = randomPojo(AdminUserDO.class, o -> o.setId(13L).setUsername("tenant_user")
+                .setPassword("encoded").setStatus(CommonStatusEnum.ENABLE.getStatus()).setTenantId(164L));
+        when(userService.getUserByUsername(eq("tenant_user"))).thenReturn(user);
+
+        assertServiceException(() -> authService.login(new AuthLoginReqVO()
+                        .setUsername("tenant_user").setPassword("password")),
+                AUTH_LOGIN_BAD_CREDENTIALS);
+
+        verifyNoInteractions(tenantFrameworkService, oauth2TokenService);
+        verify(userService, never()).isPasswordMatch(anyString(), anyString());
     }
 
     @Test
