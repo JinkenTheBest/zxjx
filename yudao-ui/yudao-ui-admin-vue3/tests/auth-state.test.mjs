@@ -391,6 +391,28 @@ after(async () => {
   await server.close()
 })
 
+test('外协发出超量保留发出行、产品名和数量', async () => {
+  const { ProjectOutsourcingIssueApi } = await server.ssrLoadModule('/src/api/project/outsourcing/issue.ts')
+  let reply
+  service.defaults.adapter = async (config) => {
+    assert.equal(config.url, '/project/outsourcing/issue/confirm')
+    assert.equal(config.suppressBusinessError, true)
+    return response(config, reply)
+  }
+  const confirm = () => ProjectOutsourcingIssueApi.confirmIssue('8', '复测超量提示', 'test-request')
+  const message = (product) => `外协发出确认失败：发出明细第 1 行（${product}），填写 3，剩余可发 2`
+  const generic = '本次操作失败：处理异常，请联系管理员核对原因'
+
+  for (const product of ['UI制作测试件', 'SQL-300 Exception']) {
+    reply = { code: 1050402020, msg: message(product) }
+    await assert.rejects(confirm, { message: reply.msg })
+  }
+  reply = { code: 1050402020, msg: `${message('UI制作测试件')}\njava.lang.IllegalStateException` }
+  await assert.rejects(confirm, { message: generic })
+  reply = { code: 1050402009, msg: message('UI制作测试件') }
+  await assert.rejects(confirm, { message: generic })
+})
+
 test('two body-401 responses without a refresh token both reject and never remain queued', async () => {
   auth.setToken({ accessToken: 'access-only', refreshToken: '' })
   let requestCount = 0

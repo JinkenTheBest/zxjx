@@ -25,6 +25,15 @@ public interface ProjectOperationLogMapper extends BaseMapperX<ProjectOperationL
                 .orderByDesc(ProjectOperationLogDO::getId));
     }
 
+    default PageResult<ProjectOperationLogDO> selectCompanyRequisitionPage(Long requisitionId, PageParam pageParam) {
+        return selectPage(pageParam, new LambdaQueryWrapperX<ProjectOperationLogDO>()
+                .eq(ProjectOperationLogDO::getObjectCode, "project_material_requisition")
+                .eq(ProjectOperationLogDO::getBizId, requisitionId)
+                .isNull(ProjectOperationLogDO::getProjectId)
+                .orderByDesc(ProjectOperationLogDO::getOperateTime)
+                .orderByDesc(ProjectOperationLogDO::getId));
+    }
+
     default PageResult<ProjectOperationLogDO> selectPlanPage(Long planId, PageParam pageParam) {
         return selectPage(pageParam, new LambdaQueryWrapperX<ProjectOperationLogDO>()
                 .eq(ProjectOperationLogDO::getObjectCode, "project_plan_approval")

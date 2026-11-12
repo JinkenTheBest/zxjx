@@ -13,6 +13,9 @@
       <el-alert v-if="submitErrorMessage" class="form-alert" :closable="false" show-icon :title="submitErrorMessage" type="error">
         <template #default><span>已保留当前已填写内容，可修正后再次保存。</span></template>
       </el-alert>
+      <el-alert v-if="warehouseError" class="form-alert" :closable="false" show-icon :title="warehouseError" type="error">
+        <template #default><el-button link type="primary" @click="loadWarehouses">重新加载仓库</el-button></template>
+      </el-alert>
 
       <el-form ref="formRef" v-loading="detailLoading" class="outbound-form" :model="formData" :rules="formRules" label-position="top">
         <div class="form-layout">
@@ -22,16 +25,22 @@
               <div class="form-grid form-grid--four">
                 <el-form-item label="出库单号" prop="outboundNo"><el-input v-model="formData.outboundNo" data-field="outboundNo" maxlength="64" placeholder="例如：CK-2026-001" /></el-form-item>
                 <el-form-item :error="projectIdError" label="项目" prop="projectId"><ProjectSelect v-model="formData.projectId" class="!w-100%" data-field="projectId" /></el-form-item>
-                <el-form-item label="客户名称" prop="customerName"><el-input v-model="formData.customerName" data-field="customerName" maxlength="128" placeholder="请输入客户名称" /></el-form-item>
+                <el-form-item label="客户名称" prop="customerName" :error="customerError">
+                  <el-select v-model="formData.customerName" data-field="customerName" clearable filterable :loading="customerLoading" :disabled="customerLoading || Boolean(customerError)" placeholder="请选择或搜索客户">
+                    <el-option v-if="formData.customerName && !customerOptions.some(customer => customer.customerName === formData.customerName)" :label="formData.customerName" :value="formData.customerName" disabled />
+                    <el-option v-for="customer in customerOptions" :key="customer.id" :label="customer.customerName" :value="customer.customerName" />
+                  </el-select>
+                  <el-button v-if="customerError" link type="primary" @click="loadCustomers">重新加载客户</el-button>
+                </el-form-item>
                 <el-form-item label="出库日期" prop="outboundDate"><el-date-picker v-model="formData.outboundDate" data-field="outboundDate" type="date" value-format="YYYY-MM-DD" placeholder="请选择出库日期" /></el-form-item>
               </div>
             </section>
 
             <section class="form-section" aria-labelledby="outbound-logistics-title">
-              <div class="section-heading"><span>02</span><div><strong id="outbound-logistics-title">物流与仓库</strong><small>填写车辆信息，统一从默认仓库出库</small></div></div>
+              <div class="section-heading"><span>02</span><div><strong id="outbound-logistics-title">物流信息</strong><small>填写车辆信息，所有明细均从当前仓库出库</small></div></div>
               <div class="form-grid form-grid--three">
+                <el-form-item label="当前出库仓库"><el-input :model-value="currentWarehouse?.name || ''" readonly :placeholder="warehouseLoading ? '仓库加载中…' : '仓库名称不可用'" /></el-form-item>
                 <el-form-item label="车辆号" prop="vehicleNo"><el-input v-model="formData.vehicleNo" data-field="vehicleNo" maxlength="64" placeholder="请输入车牌或车辆编号" /></el-form-item>
-                <el-form-item label="出库仓库"><span>默认仓库</span></el-form-item>
                 <el-form-item label="项目生成日期" :error="projectDateError">
                   <el-input :model-value="projectGeneratedDate" data-field="projectGeneratedDate" readonly :placeholder="projectDateLoading ? '加载中…' : formData.projectId ? '暂无创建日期' : '选择项目后自动显示'" />
                   <el-button v-if="projectDateError" link type="primary" @click="projectDateReload++">重新加载日期</el-button>
@@ -44,7 +53,24 @@
               <div class="item-table-shell">
                 <el-table class="item-table" :data="formData.items" empty-text="请至少新增一条出库明细" table-layout="fixed">
                   <el-table-column align="center" label="序号" type="index" width="64" />
-                  <el-table-column label="物料 *" min-width="210"><template #default="{ row, $index }"><el-form-item class="!mb-0" :error="materialIdErrors[$index]" :prop="`items.${$index}.materialId`" :rules="[{ required: true, message: '请选择物料', trigger: 'change' }]"><MaterialSelect v-model="row.materialId" :data-field="`items.${$index}.materialId`" placeholder="请选择或检索物料" @change="handleOutboundMaterialChange(row, $event)" /></el-form-item></template></el-table-column>
+                  <el-table-column label="物料 *" min-width="210"><template #default="{ row, $index }"><el-form-item class="!mb-0" :error="materialIdErrors[$index]" :prop="`items.${$index}.materialId`" :rules="[{ required: true, message: '请选择物料', trigger: 'change' }]"><MaterialSelect v-model="row.materialId" :data-field="`items.${$index}.materialId`" placeholder="请选择或检索物料" @update:model-value="handleMaterialIdChange(row, $event)" @change="handleOutboundMaterialChange(row, $event)" /></el-form-item></template></el-table-column>
+                  <el-table-column label="出库仓库" min-width="160">
+                    <template #default="{ row, $index }">
+                      <el-form-item class="!mb-0" :error="row.warehouseError" :prop="`items.${$index}.warehouseId`">
+                        <span>{{ row.warehouseName || (warehouseLoading ? '仓库加载中…' : '仓库名称不可用') }}</span>
+                      </el-form-item>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="当前仓可用库存" min-width="180">
+                    <template #default="{ row }">
+                      <div class="stock-cell" aria-live="polite">
+                        <span v-if="row.stockLoading">库存加载中…</span>
+                        <template v-else-if="row.stockError"><span class="stock-cell__error">{{ row.stockError }}</span><el-button link type="primary" @click="loadRowStock(row)">重试库存</el-button></template>
+                        <span v-else-if="row.availableStock !== undefined">{{ row.availableStock }} {{ row.unit }}</span>
+                        <span v-else>{{ currentWarehouse ? '请选择物料' : '请先核对当前仓库' }}</span>
+                      </div>
+                    </template>
+                  </el-table-column>
                   <el-table-column label="产品名称 *" min-width="190"><template #default="{ row, $index }"><el-form-item class="!mb-0" :prop="`items.${$index}.productName`" :rules="[{ required: true, message: '请输入产品名称', trigger: 'blur' }]"><el-input v-model="row.productName" :data-field="`items.${$index}.productName`" :disabled="isMaterialFieldLocked(row, 'materialName')" maxlength="128" placeholder="产品名称" /></el-form-item></template></el-table-column>
                   <el-table-column label="规格型号" min-width="150"><template #default="{ row, $index }"><el-input v-model="row.specModel" :data-field="`items.${$index}.specModel`" :disabled="isMaterialFieldLocked(row, 'specModel')" maxlength="128" placeholder="选填" /></template></el-table-column>
                   <el-table-column label="单位" width="110"><template #default="{ row, $index }"><el-input v-model="row.unit" :data-field="`items.${$index}.unit`" :disabled="isMaterialFieldLocked(row, 'unit')" maxlength="32" placeholder="单位" /></template></el-table-column>
@@ -81,6 +107,9 @@
 import type { FormInstance, FormItemRule, FormRules } from 'element-plus'
 import type { ProjectMaterialVO } from '@/api/project/material'
 import { ProjectBaseApi } from '@/api/project/base'
+import { ProjectCustomerApi, type ProjectCustomerSimpleVO } from '@/api/project/customer'
+import { ProjectWarehouseApi, type ProjectWarehouseVO } from '@/api/project/warehouse'
+import { ProjectWarehouseStockApi } from '@/api/project/warehouse/stock'
 import { formatDisplayDate } from '@/utils/dateDisplay'
 import {
   ProjectProductOutboundApi,
@@ -91,7 +120,9 @@ import {
 } from '@/api/project/productOutbound'
 import { quantitiesEqual, quantityExceeds } from './quantity.mjs'
 import {
+  assertSafeEditableOutbound,
   buildOutboundSavePayload,
+  createOutboundStockLoader,
   createOpenSession,
   createSubmitLock
 } from './outboundActions.mjs'
@@ -100,6 +131,10 @@ type EditableOutboundItem = Omit<ProjectProductOutboundRespItemVO, 'materialId' 
   materialId?: string
   outboundId?: string
   selectedMaterial?: ProjectMaterialVO
+  warehouseError?: string
+  availableStock?: number | string
+  stockLoading?: boolean
+  stockError?: string
 }
 
 interface OutboundFormData {
@@ -109,8 +144,6 @@ interface OutboundFormData {
   customerName: string
   outboundDate: string
   vehicleNo: string
-  warehouseCode: string
-  warehouseName: string
   remark: string
   customData: Record<string, unknown>
   items: EditableOutboundItem[]
@@ -130,10 +163,97 @@ const materialIdErrors = ref<string[]>([])
 const detailErrorMessage = ref('')
 const submitErrorMessage = ref('')
 const detailSourceId = ref<string>()
+const currentWarehouseId = ref('')
+const currentWarehouse = ref<ProjectWarehouseVO>()
 const formData = reactive<OutboundFormData>(createEmptyForm())
 const submitOnce = createSubmitLock()
 const openSession = createOpenSession()
 const dialogTitle = computed(() => (formData.id ? '编辑出库草稿' : '新增出库草稿'))
+const warehouseLoading = ref(false)
+const warehouseError = ref('')
+const customerOptions = ref<ProjectCustomerSimpleVO[]>([])
+const customerLoading = ref(false)
+const customerError = ref('')
+let customerRequest = 0
+const loadCustomers = async () => {
+  const request = ++customerRequest
+  customerLoading.value = true
+  customerError.value = ''
+  customerOptions.value = []
+  try {
+    const options = await ProjectCustomerApi.getCustomerSimpleList()
+    if (request === customerRequest && dialogVisible.value) customerOptions.value = options
+  } catch (error) {
+    if (request !== customerRequest || !dialogVisible.value) return
+    customerError.value = '出库客户加载失败，请重新加载客户'
+    console.error('出库客户加载失败：', error)
+  } finally {
+    if (request === customerRequest) customerLoading.value = false
+  }
+}
+let formGeneration = 0
+let warehouseRequest = 0
+watch(dialogVisible, (visible) => {
+  if (!visible) {
+    formGeneration++
+    customerRequest++
+    customerOptions.value = []
+    customerError.value = ''
+    customerLoading.value = false
+  }
+}, { flush: 'sync' })
+const loadRowStock = createOutboundStockLoader({
+  getStock: (warehouseId: string, materialId: string) => {
+    if (!dialogVisible.value || detailErrorMessage.value || warehouseLoading.value || warehouseError.value
+      || !currentWarehouse.value || warehouseId !== currentWarehouseId.value) {
+      throw new Error('出库库存查询的仓库与当前可用仓库不一致')
+    }
+    return ProjectWarehouseStockApi.getStock(currentWarehouseId.value, materialId)
+  },
+  getRows: () => formData.items,
+  getGeneration: () => formGeneration
+})
+const loadWarehouses = async () => {
+  const generation = ++formGeneration, request = ++warehouseRequest
+  const isCurrent = () => generation === formGeneration && request === warehouseRequest
+  warehouseLoading.value = true
+  warehouseError.value = ''
+  currentWarehouse.value = undefined
+  formData.items.forEach((row) => { row.availableStock = undefined; row.stockLoading = false; row.stockError = '' })
+  try {
+    const items = await ProjectWarehouseApi.getWarehouseSimpleList()
+    if (!isCurrent()) return
+    const warehouses = items.filter((item) => item.status === 0).map((item) => {
+      const id = normalizePositiveLong(item.id)
+      if (!id || !item.name?.trim()) throw new Error('仓库选项缺少有效编号或名称')
+      return { ...item, id }
+    })
+    currentWarehouse.value = warehouses.find((warehouse) => warehouse.id === currentWarehouseId.value)
+    if (!currentWarehouse.value) {
+      warehouseError.value = '当前出库仓库不可用或已停用，请返回仓库详情核对'
+      return
+    }
+    formData.items.forEach((row) => {
+      if (row.warehouseId === currentWarehouseId.value) {
+        row.warehouseName = currentWarehouse.value!.name
+        row.warehouseCode = currentWarehouse.value!.code
+      }
+    })
+  } catch (error) {
+    if (!isCurrent()) return
+    warehouseError.value = '出库仓库加载失败，请重新加载仓库'
+    console.error('出库仓库加载失败：', error)
+  } finally {
+    if (isCurrent()) warehouseLoading.value = false
+  }
+  if (isCurrent() && dialogVisible.value && currentWarehouse.value && !detailErrorMessage.value) {
+    formData.items.forEach((row) => { void loadRowStock(row) })
+  }
+}
+const handleMaterialIdChange = (row: EditableOutboundItem, value: unknown) => {
+  row.materialId = normalizePositiveLong(value) || ''
+  return loadRowStock(row)
+}
 
 const projectGeneratedDate = ref('')
 const projectDateLoading = ref(false)
@@ -164,7 +284,7 @@ const formRules: FormRules = {
 }
 
 function createEmptyItem(): EditableOutboundItem {
-  return { materialId: '', productName: '', specModel: '', unit: '', qty: '', unitPrice: '', remark: '' }
+  return { materialId: '', warehouseId: currentWarehouseId.value, warehouseName: currentWarehouse.value?.name, warehouseCode: currentWarehouse.value?.code, productName: '', specModel: '', unit: '', qty: '', unitPrice: '', remark: '' }
 }
 
 type MaterialAutofillField = 'materialName' | 'specModel' | 'unit' | 'referencePrice'
@@ -195,8 +315,6 @@ function createEmptyForm(): OutboundFormData {
     customerName: '',
     outboundDate: '',
     vehicleNo: '',
-    warehouseCode: 'default',
-    warehouseName: '默认仓库',
     remark: '',
     customData: {},
     items: [createEmptyItem()]
@@ -217,6 +335,7 @@ const validateQuantity: FormItemRule['validator'] = (_rule, value, callback) => 
 
 const resetForm = () => {
   Object.assign(formData, createEmptyForm())
+  delete formData.id
   customDataError.value = ''
   customFieldsValid.value = true
   projectIdError.value = ''
@@ -231,14 +350,25 @@ const removeItem = (index: number) => {
   if (formData.items.length === 0) appendItem()
 }
 
-const open = async (mode: 'create' | 'update', id?: string) => {
+const open = async ({ mode, id, warehouseId }: { mode: 'create' | 'update'; id?: string; warehouseId: string }) => {
   const sessionId = openSession.begin()
   dialogVisible.value = false
+  formGeneration++
+  currentWarehouseId.value = normalizePositiveLong(warehouseId) || ''
+  currentWarehouse.value = undefined
+  warehouseError.value = ''
   detailLoading.value = false
   resetForm()
   detailErrorMessage.value = ''
+  if (!currentWarehouseId.value) {
+    message.error('请先进入具体仓库，再办理成品出库')
+    return
+  }
   if (mode === 'update') {
-    if (!id) throw new Error('编辑出库草稿缺少 ID')
+    if (!id || !normalizePositiveLong(id)) {
+      message.error('编辑出库草稿失败：缺少有效单据编号')
+      return
+    }
     detailSourceId.value = id
     formData.id = id
     detailLoading.value = true
@@ -250,12 +380,15 @@ const open = async (mode: 'create' | 'update', id?: string) => {
             ...outbound,
             customerName: outbound.customerName ?? '',
             vehicleNo: outbound.vehicleNo ?? '',
-            warehouseCode: 'default',
-            warehouseName: '默认仓库',
             remark: outbound.remark ?? '',
             customData: outbound.customData ? { ...outbound.customData } : {},
-            items: outbound.items.map((item) => ({ ...item, materialId: normalizePositiveLong(item.materialId) }))
+            items: outbound.items.map((item) => ({ ...item, materialId: normalizePositiveLong(item.materialId), warehouseId: normalizePositiveLong(item.warehouseId) || '' }))
           })
+          try {
+            assertSafeEditableOutbound(formData, currentWarehouseId.value)
+          } catch (error) {
+            detailErrorMessage.value = error instanceof Error ? error.message : '原出库明细仓库校验失败，请核对原单据'
+          }
         },
         onFinally: () => {
           detailLoading.value = false
@@ -264,7 +397,8 @@ const open = async (mode: 'create' | 'update', id?: string) => {
       if (!applied) return
     } catch (error) {
       if (!openSession.isCurrent(sessionId)) return
-      detailErrorMessage.value = error instanceof Error ? error.message : '出库详情加载失败，请重新加载'
+      detailErrorMessage.value = '出库详情加载失败，请重新加载'
+      console.error('出库详情加载失败：', error)
       detailLoading.value = false
     }
   }
@@ -272,10 +406,11 @@ const open = async (mode: 'create' | 'update', id?: string) => {
   dialogVisible.value = true
   await nextTick()
   formRef.value?.clearValidate()
+  await Promise.all([loadWarehouses(), loadCustomers()])
 }
 
 const retryLoad = () => {
-  if (detailSourceId.value) void open('update', detailSourceId.value)
+  if (detailSourceId.value) void open({ mode: 'update', id: detailSourceId.value, warehouseId: currentWarehouseId.value })
 }
 
 const submitForm = async () => {
@@ -283,6 +418,11 @@ const submitForm = async () => {
     formLoading.value = true
     submitErrorMessage.value = ''
     try {
+      if (!dialogVisible.value || detailLoading.value || detailErrorMessage.value) return
+      if (customerLoading.value || customerError.value) {
+        submitErrorMessage.value = customerLoading.value ? '出库客户加载中，请稍后保存' : customerError.value
+        return
+      }
       const valid = await formRef.value?.validate()
       if (valid === false) return
       projectIdError.value = ''
@@ -299,6 +439,18 @@ const submitForm = async () => {
       }
       formData.projectId = normalizedProjectId
       formData.items.forEach((item) => { item.materialId = normalizePositiveLong(item.materialId) })
+      if (warehouseLoading.value || warehouseError.value || !currentWarehouse.value) {
+        submitErrorMessage.value = warehouseLoading.value ? '出库仓库加载中，请稍后保存' : warehouseError.value || '当前出库仓库未加载，请先重新加载仓库'
+        return
+      }
+      let invalidWarehouse = false
+      formData.items.forEach((item) => {
+        const id = normalizePositiveLong(item.warehouseId)
+        item.warehouseError = !id ? '出库明细仓库缺失，请核对原单据' : id !== currentWarehouseId.value ? '明细仓库与当前仓库不一致，不能跨仓办理出库' : ''
+        if (item.warehouseError) invalidWarehouse = true
+        else item.warehouseId = id!
+      })
+      if (invalidWarehouse) return
 
       customDataError.value = ''
       if (!customFieldsValid.value) {
@@ -306,7 +458,7 @@ const submitForm = async () => {
         return
       }
       const data = {
-        ...buildOutboundSavePayload(formData),
+        ...buildOutboundSavePayload(formData, currentWarehouseId.value),
         ...(Object.keys(formData.customData).length ? { customData: { ...formData.customData } } : {})
       } as ProjectProductOutboundSaveReqVO
       if (formData.id) {
@@ -322,12 +474,13 @@ const submitForm = async () => {
       emit('success')
     } catch (error) {
       submitErrorMessage.value = error instanceof Error ? error.message : '出库草稿保存失败，已保留当前内容，请重试'
-      message.error(submitErrorMessage.value)
     } finally {
       formLoading.value = false
     }
   })
 }
+
+onBeforeUnmount(() => { customerRequest++ })
 
 defineExpose({ open })
 </script>
@@ -401,6 +554,8 @@ defineExpose({ open })
 .item-table { min-width: 1260px; --el-table-header-bg-color: #f3f7fa; --el-table-row-hover-bg-color: #f8fbfd; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); }
 .item-table :deep(th.el-table__cell) { color: var(--ui-navy-800); font-weight: 700; }
 .item-table :deep(.el-form-item) { margin-bottom: 0; }
+.stock-cell { display: grid; gap: 4px; color: var(--ui-text-secondary); font-size: 12px; }
+.stock-cell__error { color: var(--ui-danger); }
 .table-help { display: flex; align-items: center; justify-content: flex-end; margin: 12px 0 0; line-height: 1.5; }
 .table-help strong { color: var(--ui-navy-800); font-size: 12px; white-space: nowrap; }
 .form-rail { display: grid; position: sticky; top: 12px; gap: 12px; }

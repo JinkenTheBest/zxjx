@@ -16,7 +16,7 @@
     <el-button v-if="loadError" link type="primary" @click="loadOptions">重新加载</el-button>
   </el-form-item>
   <el-form-item :label="deptLabel" :prop="deptProp">
-    <el-input :model-value="deptName" :data-field="deptProp" readonly placeholder="选择申请人后自动显示部门" />
+    <el-input :model-value="deptName" :data-field="deptProp" readonly :placeholder="deptRequired ? '选择申请人后自动显示部门' : ''" />
     <span v-if="missingDept" class="applicant-dept-error" role="alert">该申请人未设置部门，请先完善人员信息</span>
   </el-form-item>
 </template>
@@ -36,6 +36,7 @@ const props = withDefaults(defineProps<{
   deptLabel?: string
   userProp?: string
   deptProp?: string
+  deptRequired?: boolean
 }>(), {
   userId: '',
   deptId: '',
@@ -43,7 +44,8 @@ const props = withDefaults(defineProps<{
   userLabel: '申请人',
   deptLabel: '申请部门',
   userProp: 'applicantUserId',
-  deptProp: 'applicantDeptId'
+  deptProp: 'applicantDeptId',
+  deptRequired: true
 })
 const emit = defineEmits<{
   'update:userId': [value: string]
@@ -65,7 +67,7 @@ const deptName = computed(() => {
   }
   return loading.value ? '' : '部门名称不可用'
 })
-const missingDept = computed(() => !!selectedUser.value && !props.deptId && !loading.value)
+const missingDept = computed(() => props.deptRequired && !!selectedUser.value && !props.deptId && !loading.value)
 
 const loadOptions = async () => {
   if (loading.value) return

@@ -58,8 +58,8 @@ export const ProjectCostApplyApi = {
     return await request.get<PageResult<ProjectCostApplyVO[]>>({ url: '/project/cost-apply/page', params })
   },
 
-  getCostApply: async (id: string) => {
-    return await request.get<ProjectCostApplyVO>({ url: '/project/cost-apply/get', params: { id } })
+  getCostApply: async (id: string, suppressBusinessError = false) => {
+    return await request.get<ProjectCostApplyVO>({ url: '/project/cost-apply/get', params: { id }, suppressBusinessError })
   },
 
   getCostApplyVersionChain: async (id: string) => {
@@ -81,7 +81,7 @@ export const ProjectCostApplyApi = {
   },
 
   submitCostApply: async (data: ProjectApplicationSubmitReqVO) => {
-    return await request.post<boolean>({ url: '/project/cost-apply/submit', data })
+    return await request.post<boolean>({ url: '/project/cost-apply/submit', data, suppressBusinessError: true })
   },
 
   withdrawCostApply: async (id: string, reason: string) => {

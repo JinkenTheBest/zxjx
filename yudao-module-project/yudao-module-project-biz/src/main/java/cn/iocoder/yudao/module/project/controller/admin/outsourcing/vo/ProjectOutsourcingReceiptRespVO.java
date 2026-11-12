@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -10,11 +12,18 @@ import java.util.List;
 @Schema(description = "Admin - project outsourcing receipt Response VO")
 @Data
 public class ProjectOutsourcingReceiptRespVO implements cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectNamedResponse {
+    @Schema(description = "是否为新虚拟维修单；历史单只读")
+    private Boolean virtualFlow;
+
 
     private Long id;
     private String receiptNo;
     private Long orderId;
     private Long projectId;
+    private String productNameSnapshot;
+    @JsonSerialize(using = ToStringSerializer.class)
+    private BigDecimal productQtySnapshot;
+    private String productUnitSnapshot;
 
     @Schema(description = "项目名称")
     private String projectName;

@@ -5,6 +5,9 @@ import cn.iocoder.yudao.framework.datapermission.core.annotation.DataPermission;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostLedgerMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
+import cn.iocoder.yudao.module.project.service.project.ProjectStatsService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -28,9 +31,12 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCI
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_REVERSE_SOURCE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_REVERSAL_ORDER_INVALID;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_SETTLEMENT_INVALID;
+import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.COST_FACT_INVALID;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 
 @Service
 @Validated
+@Slf4j
 public class ProjectCostLedgerPostingServiceImpl implements ProjectCostLedgerPostingService {
 
     private static final String SOURCE_ORIGINAL = "outsourcing_reconciliation";
@@ -48,9 +54,33 @@ public class ProjectCostLedgerPostingServiceImpl implements ProjectCostLedgerPos
     private ProjectCostLedgerMapper ledgerMapper;
     @Resource
     private PlatformTransactionManager transactionManager;
+    @Resource
+    private ProjectBaseMapper projectMapper;
+    @Resource
+    private ProjectStatsService projectStatsService;
 
     @Override
     public Long post(ProjectCostLedgerPostReqDTO reqDTO) {
+        try {
+            return postWithTransaction(reqDTO);
+        } catch (RuntimeException failure) {
+            if (reqDTO == null || !ProjectCostFactPolicy.supports(reqDTO.getSourceType())) {
+                throw failure;
+            }
+            log.error("成本入账失败：来源={}，事实编号={}，数据保存或汇总刷新未完成",
+                    reqDTO.getSourceType(), reqDTO.getSourceId(), failure);
+            if (failure instanceof ServiceException
+                    && Objects.equals(((ServiceException) failure).getCode(), COST_FACT_INVALID.getCode())) {
+                throw failure;
+            }
+            String reason = failure instanceof ServiceException
+                    ? "来源事实与已有入账内容冲突，请核对原单据"
+                    : "数据保存或项目汇总刷新失败，请核对后重试";
+            throw exception(COST_FACT_INVALID, reason);
+        }
+    }
+
+    private Long postWithTransaction(ProjectCostLedgerPostReqDTO reqDTO) {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         validateAndNormalize(reqDTO);
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -118,6 +148,12 @@ public class ProjectCostLedgerPostingServiceImpl implements ProjectCostLedgerPos
     }
 
     private Long postInTransaction(ProjectCostLedgerPostReqDTO reqDTO, Long tenantId) {
+        boolean actualCost = ProjectCostFactPolicy.supports(reqDTO.getSourceType());
+        // 与修订及统计保持同一锁序：项目在先，来源事实在后。
+        if (projectMapper.selectByIdForUpdate(reqDTO.getProjectId()) == null) {
+            log.warn("成本入账失败：项目不存在或不可访问，项目编号={}", reqDTO.getProjectId());
+            throw exception(COST_FACT_INVALID, "项目不存在或不可访问");
+        }
         ProjectCostLedgerDO existing = ledgerMapper.selectByIdempotencyKey(reqDTO.getIdempotencyKey());
         if (existing != null) {
             return requireSamePayload(reqDTO, existing);
@@ -132,6 +168,8 @@ public class ProjectCostLedgerPostingServiceImpl implements ProjectCostLedgerPos
                 .projectId(reqDTO.getProjectId())
                 .sourceType(reqDTO.getSourceType())
                 .sourceId(reqDTO.getSourceId())
+                .sourceDocumentId(reqDTO.getSourceDocumentId())
+                .personId(reqDTO.getPersonId())
                 .costType(reqDTO.getCostType())
                 .amount(reqDTO.getAmount())
                 .workHours(reqDTO.getWorkHours())
@@ -147,12 +185,21 @@ public class ProjectCostLedgerPostingServiceImpl implements ProjectCostLedgerPos
         if (ledger.getId() == null) {
             throw new IllegalStateException("cost ledger insert did not return an id");
         }
+        if (actualCost) {
+            projectStatsService.recalculateProjectCost(reqDTO.getProjectId());
+            log.info("成本入账完成：项目编号={}，来源={}，事实编号={}，有效金额={}",
+                    reqDTO.getProjectId(), reqDTO.getSourceType(), reqDTO.getSourceId(), reqDTO.getAmount());
+        }
         return ledger.getId();
     }
 
     private void validateAndNormalize(ProjectCostLedgerPostReqDTO reqDTO) {
         if (reqDTO == null) {
             throw invalid("cost ledger request must not be null");
+        }
+        if (ProjectCostFactPolicy.supports(reqDTO.getSourceType())) {
+            ProjectCostFactPolicy.validate(reqDTO);
+            return;
         }
         reqDTO.setIdempotencyKey(requireText(reqDTO.getIdempotencyKey(), "idempotencyKey"));
         reqDTO.setSourceType(requireText(reqDTO.getSourceType(), "sourceType"));
@@ -229,6 +276,8 @@ public class ProjectCostLedgerPostingServiceImpl implements ProjectCostLedgerPos
                 || !Objects.equals(reqDTO.getProjectId(), ledger.getProjectId())
                 || !Objects.equals(reqDTO.getSourceType(), ledger.getSourceType())
                 || !Objects.equals(reqDTO.getSourceId(), ledger.getSourceId())
+                || !Objects.equals(reqDTO.getSourceDocumentId(), ledger.getSourceDocumentId())
+                || !Objects.equals(reqDTO.getPersonId(), ledger.getPersonId())
                 || !Objects.equals(reqDTO.getCostType(), ledger.getCostType())
                 || !decimalEquals(reqDTO.getAmount(), ledger.getAmount())
                 || !decimalEquals(reqDTO.getWorkHours(), ledger.getWorkHours())

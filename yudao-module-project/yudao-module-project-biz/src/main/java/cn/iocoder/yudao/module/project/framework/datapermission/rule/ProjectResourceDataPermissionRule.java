@@ -31,6 +31,7 @@ public class ProjectResourceDataPermissionRule implements DataPermissionRule {
 
     private static final String CONTEXT_KEY = ProjectResourceDataPermissionRule.class.getSimpleName();
     private static final String HANDOVER_TABLE_NAME = "project_process_handover_review";
+    private static final String PURCHASE_INBOUND_TABLE_NAME = "project_purchase_inbound";
 
     private static final Set<String> TABLE_NAMES = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
             "project_progress_record",
@@ -91,7 +92,7 @@ public class ProjectResourceDataPermissionRule implements DataPermissionRule {
                 && Boolean.FALSE.equals(deptDataPermission.getSelf())) {
             return isHandoverTable(tableName)
                     ? handoverReviewerExpression(tableName, tableAlias, loginUser.getId())
-                    : noPermissionExpression();
+                    : emptyProjectScopeExpression(tableName, tableAlias);
         }
 
         List<String> projectFilters = new ArrayList<>(2);
@@ -108,7 +109,7 @@ public class ProjectResourceDataPermissionRule implements DataPermissionRule {
         if (projectFilters.isEmpty()) {
             return isHandoverTable(tableName)
                     ? handoverReviewerExpression(tableName, tableAlias, loginUser.getId())
-                    : noPermissionExpression();
+                    : emptyProjectScopeExpression(tableName, tableAlias);
         }
 
         String projectCondition = projectFilters.size() == 1
@@ -118,6 +119,8 @@ public class ProjectResourceDataPermissionRule implements DataPermissionRule {
         if (isHandoverTable(tableName)) {
             expression = "(" + expression + " OR "
                     + handoverReviewerCondition(tableName, tableAlias, loginUser.getId()) + ")";
+        } else if (PURCHASE_INBOUND_TABLE_NAME.equalsIgnoreCase(tableName)) {
+            expression = "(" + expression + " OR " + companyInboundCondition(tableName, tableAlias) + ")";
         }
         return parseExpression(expression);
     }
@@ -137,6 +140,16 @@ public class ProjectResourceDataPermissionRule implements DataPermissionRule {
 
     private static Expression noPermissionExpression() {
         return new EqualsTo(null, null);
+    }
+
+    /** 公司采购入库沿入库菜单授权；不放开其它空项目资源。租户过滤仍由租户插件处理。 */
+    private static Expression emptyProjectScopeExpression(String tableName, Alias tableAlias) {
+        return PURCHASE_INBOUND_TABLE_NAME.equalsIgnoreCase(tableName)
+                ? parseExpression(companyInboundCondition(tableName, tableAlias)) : noPermissionExpression();
+    }
+
+    private static String companyInboundCondition(String tableName, Alias tableAlias) {
+        return MyBatisUtils.buildColumn(tableName, tableAlias, "project_id") + " IS NULL";
     }
 
     private static Expression parseExpression(String expression) {

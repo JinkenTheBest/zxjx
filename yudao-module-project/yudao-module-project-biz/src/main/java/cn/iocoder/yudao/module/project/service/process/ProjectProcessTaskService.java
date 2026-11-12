@@ -14,6 +14,12 @@ public interface ProjectProcessTaskService {
 
     void supplementProcessTask(Long id, Long ownerDeptId, Long ownerUserId, Long operatorUserId, String reason);
 
+    void assignProcessTask(Long id, Long ownerDeptId, Long ownerUserId, Long operatorUserId, String reason,
+            java.math.BigDecimal additionalLaborAmount, java.time.LocalDate feeDate, String requestId);
+
+    void supplementProcessTask(Long id, Long ownerDeptId, Long ownerUserId, Long operatorUserId, String reason,
+            java.math.BigDecimal additionalLaborAmount, java.time.LocalDate feeDate, String requestId);
+
     void withdrawProcessTask(Long id, Long operatorUserId, String reason);
 
     void startProcessTask(Long id, Long operatorUserId);

@@ -5,6 +5,12 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.project.controller.admin.ledger.vo.ProjectCostLedgerRespVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostApplyDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.finance.ProjectMonthlyExpenseGroupDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.freight.ProjectFreightDO;
+import cn.iocoder.yudao.module.project.dal.mysql.freight.ProjectFreightMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.finance.ProjectMonthlyExpenseGroupMapper;
+import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTaskDO;
+import cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTaskMapper;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRequisitionDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingReconciliationDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectReworkRecordDO;
@@ -38,6 +44,9 @@ public class ProjectCostSourceNameQuery {
     @Resource private ProjectOutsourcingReconciliationMapper reconciliationMapper;
 
     @Resource private ProjectPurchaseInboundMapper purchaseInboundMapper;
+    @Resource private ProjectMonthlyExpenseGroupMapper monthlyGroupMapper;
+    @Resource private ProjectProcessTaskMapper processTaskMapper;
+    @Resource private ProjectFreightMapper freightMapper;
 
     public void fill(List<ProjectCostLedgerRespVO> responses) {
         for (SourceType type : SourceType.values()) {
@@ -55,6 +64,61 @@ public class ProjectCostSourceNameQuery {
                     response.setSourceDescription(name.description);
                 }
             }
+        }
+        fillNewSourceNames(responses);
+    }
+
+    private void fillNewSourceNames(List<ProjectCostLedgerRespVO> responses) {
+        List<ProjectCostLedgerRespVO> monthly = responses.stream().filter(row -> row.getSourceDocumentId() != null
+                && ("monthly_manufacturing_allocation".equals(row.getSourceType())
+                || "monthly_social_insurance_allocation".equals(row.getSourceType())))
+                .collect(Collectors.toList());
+        if (!monthly.isEmpty()) {
+            List<Long> ids = monthly.stream().map(ProjectCostLedgerRespVO::getSourceDocumentId).distinct().collect(Collectors.toList());
+            Map<Long, ProjectMonthlyExpenseGroupDO> groups = monthlyGroupMapper.selectBatchIds(ids).stream()
+                    .collect(Collectors.toMap(ProjectMonthlyExpenseGroupDO::getId, row -> row));
+            monthly.forEach(row -> {
+                ProjectMonthlyExpenseGroupDO group = groups.get(row.getSourceDocumentId());
+                if (group != null && StrUtil.isNotBlank(group.getExpenseMonth())) {
+                    String type = "manufacturing".equals(group.getExpenseType()) ? "制造费用"
+                            : "social_insurance".equals(group.getExpenseType()) ? "五险一金" : "月费类型待核对";
+                    row.setSourceDescription(group.getExpenseMonth() + " " + type);
+                }
+            });
+        }
+        List<ProjectCostLedgerRespVO> labor = responses.stream().filter(row -> row.getSourceDocumentId() != null
+                && ("process_initial_labor".equals(row.getSourceType()) || "process_dispatch_labor".equals(row.getSourceType())))
+                .collect(Collectors.toList());
+        if (!labor.isEmpty()) {
+            List<Long> ids = labor.stream().map(ProjectCostLedgerRespVO::getSourceDocumentId).distinct().collect(Collectors.toList());
+            Map<Long, ProjectProcessTaskDO> tasks = processTaskMapper.selectBatchIds(ids).stream()
+                    .collect(Collectors.toMap(ProjectProcessTaskDO::getId, row -> row));
+            labor.forEach(row -> {
+                ProjectProcessTaskDO task = tasks.get(row.getSourceDocumentId());
+                if (task != null) row.setSourceDescription(task.getProcessName());
+            });
+        }
+        List<ProjectCostLedgerRespVO> reworks = responses.stream().filter(row -> row.getSourceDocumentId() != null
+                && "rework_labor".equals(row.getSourceType())).collect(Collectors.toList());
+        if (!reworks.isEmpty()) {
+            List<Long> ids = reworks.stream().map(ProjectCostLedgerRespVO::getSourceDocumentId).distinct().collect(Collectors.toList());
+            Map<Long, ProjectReworkRecordDO> records = reworkMapper.selectBatchIds(ids).stream()
+                    .collect(Collectors.toMap(ProjectReworkRecordDO::getId, row -> row));
+            reworks.forEach(row -> {
+                ProjectReworkRecordDO record = records.get(row.getSourceDocumentId());
+                if (record != null) { row.setSourceNo(record.getReworkNo()); row.setSourceDescription(record.getReason()); }
+            });
+        }
+        List<ProjectCostLedgerRespVO> freights = responses.stream().filter(row -> row.getSourceDocumentId() != null
+                && "freight_allocation".equals(row.getSourceType())).collect(Collectors.toList());
+        if (!freights.isEmpty()) {
+            List<Long> ids = freights.stream().map(ProjectCostLedgerRespVO::getSourceDocumentId).distinct().collect(Collectors.toList());
+            Map<Long, ProjectFreightDO> records = freightMapper.selectBatchIds(ids).stream()
+                    .collect(Collectors.toMap(ProjectFreightDO::getId, row -> row));
+            freights.forEach(row -> {
+                ProjectFreightDO record = records.get(row.getSourceDocumentId());
+                if (record != null && record.getOccurDate() != null) row.setSourceDescription(record.getOccurDate() + " 运费");
+            });
         }
     }
 

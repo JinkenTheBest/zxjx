@@ -8,13 +8,15 @@ import cn.iocoder.yudao.module.project.dal.dataobject.purchase.*;
 import cn.iocoder.yudao.module.project.dal.dataobject.plan.*;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.warehouse.ProjectWarehouseDO;
 import cn.iocoder.yudao.module.project.dal.mysql.purchase.*;
 import cn.iocoder.yudao.module.project.dal.mysql.plan.*;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.service.material.ProjectStockBalanceService;
+import cn.iocoder.yudao.module.project.service.material.ProjectStockInboundBatchService;
 import cn.iocoder.yudao.module.project.service.material.ProjectStockAdjustReqDTO;
-import cn.iocoder.yudao.module.project.service.material.ProjectSingleWarehouse;
+import cn.iocoder.yudao.module.project.service.warehouse.ProjectWarehouseService;
 import cn.iocoder.yudao.module.project.service.plan.ProjectPlanPurchaseItemService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
@@ -22,7 +24,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import javax.annotation.Resource;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -34,22 +35,28 @@ import static cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants.PURC
 
 /** 采购入库只改变物料库存，不推进成品验收或履约数量。 */
 @Service
+@lombok.extern.slf4j.Slf4j
 public class ProjectPurchaseInboundService {
     @Resource private ProjectPurchaseInboundMapper inboundMapper;
     @Resource private ProjectPurchaseInboundItemMapper itemMapper;
     @Resource private ProjectPlanApprovalMapper planMapper;
     @Resource private ProjectPlanPurchaseItemMapper planItemMapper;
+    @Resource private ProjectPurchaseInboundSourceService sourceService;
+    @Resource private ProjectPurchaseInboundCompanySourceService companySourceService;
     @Resource private ProjectMaterialMapper materialMapper;
     @Resource private ProjectBaseMapper projectMapper;
     @Resource private ProjectStockBalanceService stockService;
+    @Resource private ProjectStockInboundBatchService inboundBatchService;
+    @Resource private ProjectWarehouseService warehouseService;
     @Resource private ProjectOperationLogService operationLogService;
 
     @Transactional(rollbackFor = Exception.class)
     public Long create(ProjectPurchaseInboundSaveReqVO req, Long operator) {
         requireOperator(operator);
-        ProjectPlanApprovalDO plan = lockApprovedPlan(req.getPlanApprovalId());
+        ProjectPlanPurchaseItemService.validateOwnership(req.getOwnerType(), req.getProjectId());
+        ProjectPlanApprovalDO plan = lockApprovedPlan(req.getPlanApprovalId(), req.getOwnerType());
         validateNo(null, req.getInboundNo());
-        List<ProjectPurchaseInboundItemDO> items = buildItems(req, plan);
+        List<ProjectPurchaseInboundItemDO> items = buildItems(req, plan, requireCurrentWarehouse(req.getWarehouseId()));
         ProjectPurchaseInboundDO doc = BeanUtils.toBean(req, ProjectPurchaseInboundDO.class);
         doc.setId(null);
         doc.setPlanNo(plan.getPlanNo());
@@ -64,19 +71,22 @@ public class ProjectPurchaseInboundService {
     @Transactional(rollbackFor = Exception.class)
     public void update(ProjectPurchaseInboundSaveReqVO req, Long operator) {
         requireOperator(operator);
+        ProjectPlanPurchaseItemService.validateOwnership(req.getOwnerType(), req.getProjectId());
         ProjectPurchaseInboundDO doc = lockInbound(req.getId());
         requireStatus(doc, DRAFT.getStatus());
-        ProjectPlanApprovalDO plan = lockApprovedPlan(req.getPlanApprovalId());
-        validateDocumentProjects(doc, itemMapper.selectByInboundId(doc.getId()));
-        validateNo(doc.getId(), req.getInboundNo());
-        List<ProjectPurchaseInboundItemDO> items = buildItems(req, plan);
+        ProjectPlanApprovalDO plan = lockApprovedPlan(req.getPlanApprovalId(), req.getOwnerType());
         List<ProjectPurchaseInboundItemDO> old = itemMapper.selectByInboundId(doc.getId());
+        validateDocumentProjects(doc, old);
+        validateNo(doc.getId(), req.getInboundNo());
+        ProjectWarehouseDO warehouse = requireCurrentWarehouse(req.getWarehouseId());
+        validateWarehouses(old, "采购入库草稿编辑", warehouse.getId());
+        List<ProjectPurchaseInboundItemDO> items = buildItems(req, plan, warehouse);
         Map<String, Object> before = snapshot(doc, old);
         ProjectPurchaseInboundDO updated = BeanUtils.toBean(req, ProjectPurchaseInboundDO.class);
         updated.setPlanNo(plan.getPlanNo());
         updated.setTotalQty(total(items));
         updated.setStatus(doc.getStatus());
-        requireRows(inboundMapper.updateById(updated), 1);
+        requireRows(inboundMapper.updateDraft(updated), 1);
         requireRows(itemMapper.deleteByInboundId(doc.getId()), old.size());
         insertItems(doc.getId(), items);
         log(updated, operator, "update", "修改采购入库草稿", null, before, snapshot(updated, items));
@@ -99,32 +109,41 @@ public class ProjectPurchaseInboundService {
         requireOperator(operator);
         // 所有单据写操作先锁单据，再锁计划；计划锁串行化额度检查与状态落库。
         ProjectPurchaseInboundDO doc = lockInbound(id);
-        if (CONFIRMED.getStatus().equals(doc.getStatus())) { validateDocumentProjects(doc, itemMapper.selectByInboundId(doc.getId())); return; }
+        if (CONFIRMED.getStatus().equals(doc.getStatus())) {
+            List<ProjectPurchaseInboundItemDO> items = itemMapper.selectByInboundId(doc.getId());
+            validateDocumentProjects(doc, items);
+            inboundBatchService.requireExistingForInbound(PURCHASE_INBOUND, id, items.get(0).getWarehouseId());
+            return;
+        }
         requireStatus(doc, DRAFT.getStatus());
-        ProjectPlanApprovalDO plan = lockApprovedPlan(doc.getPlanApprovalId());
-        if (projectMapper.selectByIdForUpdate(doc.getProjectId()) == null) throw invalid("项目不存在或无权访问");
+        ProjectPlanApprovalDO plan = lockApprovedPlan(doc.getPlanApprovalId(), sourceService.ownerType(doc.getProjectId()));
+        if (doc.getProjectId() != null && projectMapper.selectByIdForUpdate(doc.getProjectId()) == null)
+            throw invalid("项目不存在或无权访问");
         List<ProjectPurchaseInboundItemDO> items = itemMapper.selectByInboundId(id);
         if (items.isEmpty()) throw invalid("采购入库明细不能为空");
-        Map<Long, ProjectPlanPurchaseItemDO> approved = approvedItems(plan, doc.getProjectId());
-        validateNotReceived(plan.getId(), doc.getProjectId());
+        Map<Long, ProjectPlanPurchaseItemDO> approved = sourceService.approvedItems(plan, sourceService.ownerType(doc.getProjectId()), doc.getProjectId());
+        Map<Long, BigDecimal> received = sourceService.received(plan.getId(), doc.getProjectId());
         Set<Long> seen = new HashSet<>();
         for (ProjectPurchaseInboundItemDO item : items) {
             ProjectPlanPurchaseItemDO source = approved.get(item.getPlanItemId());
-            validateLine(item.getPlanItemId(), item.getQty(), source, seen);
+            sourceService.validateLine(item.getPlanItemId(), item.getQty(), source, seen);
+            sourceService.validateNotReceived(item.getPlanItemId(), received);
             if (!Objects.equals(source.getMaterialId(), item.getMaterialId())
-                    || source.getUnitPrice().compareTo(item.getUnitPrice()) != 0)
+                    || item.getUnitPrice() == null || source.getUnitPrice().compareTo(item.getUnitPrice()) != 0
+                    || item.getAmount() == null || ProjectPlanPurchaseItemService.lineAmount(item.getQty(), source.getUnitPrice()).compareTo(item.getAmount()) != 0)
                 throw invalid("采购明细与批准内容不一致，请重新编辑草稿");
             validateMaterial(item.getMaterialId());
         }
-        if (seen.size() != approved.size()) throw invalid("必须按所选项目全部明细一次入库，不支持分批入库");
+        validateWarehouses(items, "确认采购入库", items.get(0).getWarehouseId());
         Map<String, Object> before = snapshot(doc, items);
         // 固定物料锁顺序，避免不同采购单多物料入库时交叉锁。
         items.sort(Comparator.comparing(ProjectPurchaseInboundItemDO::getMaterialId).thenComparing(ProjectPurchaseInboundItemDO::getId));
-        for (ProjectPurchaseInboundItemDO item : items) stockService.increaseStock(stockRequest(doc, item, false));
+        for (ProjectPurchaseInboundItemDO item : items) stockService.increaseStock(stockRequest(doc, item, false, operator));
         doc.setStatus(CONFIRMED.getStatus());
         doc.setConfirmTime(LocalDateTime.now());
         doc.setConfirmUserId(operator);
         requireRows(inboundMapper.updateById(doc), 1);
+        inboundBatchService.createForNewlyConfirmedInbound(PURCHASE_INBOUND, id, items.get(0).getWarehouseId());
         log(doc, operator, "confirm", "确认采购入库", null, before, snapshot(doc, items));
     }
 
@@ -136,14 +155,20 @@ public class ProjectPurchaseInboundService {
         if (REVERSED.getStatus().equals(doc.getStatus())) { validateDocumentProjects(doc, itemMapper.selectByInboundId(doc.getId())); return; }
         requireStatus(doc, CONFIRMED.getStatus());
         // 反冲不要求当前审批状态，但必须锁住原计划，与其它收货额度检查串行。
-        if (planMapper.selectByIdForUpdate(doc.getPlanApprovalId()) == null) throw invalid("关联采购审批不存在，无法冲销");
-        if (projectMapper.selectByIdForUpdate(doc.getProjectId()) == null) throw invalid("项目不存在或无权访问");
+        if (doc.getProjectId() == null) companySourceService.lockOriginalPlan(doc.getPlanApprovalId());
+        else if (planMapper.selectByIdForUpdate(doc.getPlanApprovalId()) == null) throw invalid("关联采购审批不存在，无法冲销");
+        if (doc.getProjectId() != null && projectMapper.selectByIdForUpdate(doc.getProjectId()) == null)
+            throw invalid("项目不存在或无权访问");
         validateDocumentProjects(doc, itemMapper.selectByInboundId(doc.getId()));
         List<ProjectPurchaseInboundItemDO> items = itemMapper.selectByInboundId(id);
         if (items.isEmpty()) throw invalid("采购入库明细不能为空");
+        validateWarehouses(items, "冲销采购入库", null);
         Map<String, Object> before = snapshot(doc, items);
         items.sort(Comparator.comparing(ProjectPurchaseInboundItemDO::getMaterialId).thenComparing(ProjectPurchaseInboundItemDO::getId));
-        for (ProjectPurchaseInboundItemDO item : items) stockService.decreaseStock(stockRequest(doc, item, true));
+        for (ProjectPurchaseInboundItemDO item : items) {
+            ProjectStockAdjustReqDTO request = stockRequest(doc, item, true, operator);
+            stockService.decreaseStock(request);
+        }
         doc.setStatus(REVERSED.getStatus());
         doc.setReverseTime(LocalDateTime.now());
         doc.setReverseUserId(operator);
@@ -159,49 +184,92 @@ public class ProjectPurchaseInboundService {
         validateDocumentProjects(doc, items);
         ProjectPurchaseInboundRespVO result = BeanUtils.toBean(doc, ProjectPurchaseInboundRespVO.class);
         result.setItems(BeanUtils.toBean(items, ProjectPurchaseInboundRespVO.Item.class));
-        result.setProjectName(requireProject(doc.getProjectId()).getProjectName());
+        fillOwnership(result);
         return result;
     }
 
     public PageResult<ProjectPurchaseInboundRespVO> page(ProjectPurchaseInboundPageReqVO req) {
         PageResult<ProjectPurchaseInboundDO> page = inboundMapper.selectPage(req);
         List<ProjectPurchaseInboundRespVO> rows = BeanUtils.toBean(page.getList(), ProjectPurchaseInboundRespVO.class);
-        for (ProjectPurchaseInboundRespVO row : rows) row.setProjectName(requireProject(row.getProjectId()).getProjectName());
+        for (int index = 0; index < rows.size(); index++) {
+            ProjectPurchaseInboundRespVO row = rows.get(index);
+            if (row.getProjectId() == null) validateDocumentProjects(page.getList().get(index), itemMapper.selectByInboundId(row.getId()));
+            fillOwnership(row);
+        }
         return new PageResult<>(rows, page.getTotal());
     }
 
+    private void fillOwnership(ProjectPurchaseInboundRespVO row) {
+        row.setOwnerType(sourceService.ownerType(row.getProjectId()));
+        row.setProjectName(row.getProjectId() == null ? "公司采购" : sourceService.requireProject(row.getProjectId()).getProjectName());
+    }
+
     @Transactional(rollbackFor = Exception.class)
-    public List<ProjectPurchasePlanItemRespVO> planItems(Long planId, Long projectId) {
-        ProjectPlanApprovalDO plan = lockApprovedPlan(planId);
-        Map<Long, BigDecimal> received = received(planId, projectId);
+    public List<ProjectPurchasePlanItemRespVO> planItems(Long planId, Long projectId, String ownerType) {
+        ProjectPlanPurchaseItemService.validateOwnership(ownerType, projectId);
+        ProjectPlanApprovalDO plan = lockApprovedPlan(planId, ownerType);
+        Map<Long, BigDecimal> received = sourceService.received(planId, projectId);
         List<ProjectPurchasePlanItemRespVO> result = new ArrayList<>();
-        for (ProjectPlanPurchaseItemDO item : approvedItems(plan, projectId).values()) {
+        for (ProjectPlanPurchaseItemDO item : sourceService.approvedItems(plan, ownerType, projectId).values()) {
             ProjectPurchasePlanItemRespVO row = BeanUtils.toBean(item, ProjectPurchasePlanItemRespVO.class);
             row.setPlanItemId(item.getId());
-            row.setProjectName(requireProject(item.getProjectId()).getProjectName());
+            row.setProjectName(projectId == null ? "公司采购" : sourceService.requireProject(projectId).getProjectName());
             row.setReceivedQty(received.getOrDefault(item.getId(), BigDecimal.ZERO));
             row.setRemainingQty(item.getQty().subtract(row.getReceivedQty()));
             if (row.getRemainingQty().signum() < 0) throw invalid("累计入库数量超过采购审批数量，请核对历史记录");
             result.add(row);
         }
+        fillPlanItemSpecifications(result);
         return result;
+    }
+
+    private void fillPlanItemSpecifications(List<ProjectPurchasePlanItemRespVO> items) {
+        Map<Long, ProjectMaterialDO> materials = materialMapper.selectBatchIds(items.stream()
+                .map(ProjectPurchasePlanItemRespVO::getMaterialId).distinct().collect(Collectors.toList())).stream()
+                .collect(Collectors.toMap(ProjectMaterialDO::getId, material -> material));
+        for (ProjectPurchasePlanItemRespVO item : items) {
+            ProjectMaterialDO material = materials.get(item.getMaterialId());
+            if (material != null) item.setSpecModel(material.getSpecModel());
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
     public List<ProjectPurchasePlanProjectRespVO> planProjects(Long planId) {
-        ProjectPlanApprovalDO plan = lockApprovedPlan(planId);
-        Set<Long> ids = new LinkedHashSet<>();
-        for (ProjectPlanPurchaseItemDO item : planItemMapper.selectListByPlanApprovalId(planId)) {
-            Long projectId = item.getProjectId() == null ? plan.getProjectId() : item.getProjectId();
-            if (projectId == null) throw invalid("采购审批明细缺少项目，请核对审批内容");
-            ids.add(projectId);
-        }
-        if (ids.isEmpty()) throw invalid("采购审批没有物料明细");
-        List<ProjectPurchasePlanProjectRespVO> result = new ArrayList<>();
-        for (ProjectBaseDO project : projectMapper.selectBatchIds(ids)) {
+        return planProjects(planId, "PROJECT");
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public List<ProjectPurchasePlanProjectRespVO> planProjects(Long planId, String ownerType) {
+        if ("COMPANY".equals(ownerType)) {
+            companySourceService.lockApprovedPlan(planId);
             ProjectPurchasePlanProjectRespVO row = new ProjectPurchasePlanProjectRespVO();
+            row.setOwnerType("COMPANY");
+            row.setProjectName("公司采购");
+            return Collections.singletonList(row);
+        }
+        if (!"PROJECT".equals(ownerType)) throw invalid("采购入库来源查询失败：请选择明确的采购归属类型：项目或公司");
+        lockApprovedPlan(planId);
+        Set<Long> ids = new LinkedHashSet<>();
+        boolean company = false;
+        for (ProjectPlanPurchaseItemDO item : planItemMapper.selectListByPlanApprovalId(planId)) {
+            ProjectPlanPurchaseItemService.validateOwnership(item.getOwnerType(), item.getProjectId());
+            if ("COMPANY".equals(item.getOwnerType())) company = true;
+            else ids.add(item.getProjectId());
+        }
+        if (ids.isEmpty() && !company) throw invalid("采购审批没有物料明细");
+        List<ProjectPurchasePlanProjectRespVO> result = new ArrayList<>();
+        // 沿用项目范围过滤：不可见项目不泄露，也不阻塞同计划内可见归属。
+        if (!ids.isEmpty()) for (ProjectBaseDO project : projectMapper.selectBatchIds(ids)) {
+            ProjectPurchasePlanProjectRespVO row = new ProjectPurchasePlanProjectRespVO();
+            row.setOwnerType("PROJECT");
             row.setId(project.getId());
             row.setProjectName(project.getProjectName());
+            result.add(row);
+        }
+        if (company) {
+            ProjectPurchasePlanProjectRespVO row = new ProjectPurchasePlanProjectRespVO();
+            row.setOwnerType("COMPANY");
+            row.setProjectName("公司采购");
             result.add(row);
         }
         return result;
@@ -222,73 +290,72 @@ public class ProjectPurchaseInboundService {
         return plan;
     }
 
-    private ProjectBaseDO requireProject(Long id) {
-        ProjectBaseDO project = id == null ? null : projectMapper.selectById(id);
-        if (project == null) throw invalid("项目不存在或无权访问");
-        return project;
+    private ProjectPlanApprovalDO lockApprovedPlan(Long id, String ownerType) {
+        return "COMPANY".equals(ownerType) ? companySourceService.lockApprovedPlan(id) : lockApprovedPlan(id);
     }
 
-    private Map<Long, ProjectPlanPurchaseItemDO> approvedItems(ProjectPlanApprovalDO plan, Long selectedProjectId) {
-        requireProject(selectedProjectId);
-        Map<Long, ProjectPlanPurchaseItemDO> result = new LinkedHashMap<>();
-        for (ProjectPlanPurchaseItemDO item : planItemMapper.selectListByPlanApprovalId(plan.getId())) {
-            Long projectId = item.getProjectId() == null ? plan.getProjectId() : item.getProjectId();
-            if (!Objects.equals(projectId, selectedProjectId)) continue;
-            item.setProjectId(projectId);
-            result.put(item.getId(), item);
-        }
-        if (result.isEmpty()) throw invalid("采购审批没有物料明细，不能办理采购入库");
-        return result;
-    }
-
-    private Map<Long, BigDecimal> received(Long planId, Long projectId) {
-        List<Long> ids = inboundMapper.selectConfirmedByPlanProject(planId, projectId).stream().map(ProjectPurchaseInboundDO::getId).collect(Collectors.toList());
-        Map<Long, BigDecimal> result = new HashMap<>();
-        for (ProjectPurchaseInboundItemDO item : itemMapper.selectByInboundIds(ids)) result.merge(item.getPlanItemId(), item.getQty(), BigDecimal::add);
-        return result;
-    }
-
-    private List<ProjectPurchaseInboundItemDO> buildItems(ProjectPurchaseInboundSaveReqVO req, ProjectPlanApprovalDO plan) {
+    private List<ProjectPurchaseInboundItemDO> buildItems(ProjectPurchaseInboundSaveReqVO req, ProjectPlanApprovalDO plan, ProjectWarehouseDO warehouse) {
         if (req.getItems() == null || req.getItems().isEmpty() || req.getItems().size() > 500) throw invalid("请填写1至500条采购入库明细");
-        Map<Long, ProjectPlanPurchaseItemDO> approved = approvedItems(plan, req.getProjectId());
-        validateNotReceived(plan.getId(), req.getProjectId());
+        Map<Long, ProjectPlanPurchaseItemDO> approved = sourceService.approvedItems(plan, req.getOwnerType(), req.getProjectId());
+        Map<Long, BigDecimal> received = sourceService.received(plan.getId(), req.getProjectId());
         Set<Long> seen = new HashSet<>();
         List<ProjectPurchaseInboundItemDO> result = new ArrayList<>();
         for (ProjectPurchaseInboundSaveReqVO.Item item : req.getItems()) {
             if (item == null) throw invalid("采购入库明细不能为空");
             ProjectPlanPurchaseItemDO source = approved.get(item.getPlanItemId());
-            validateLine(item.getPlanItemId(), item.getQty(), source, seen);
+            sourceService.validateLine(item.getPlanItemId(), item.getQty(), source, seen);
+            sourceService.validateNotReceived(item.getPlanItemId(), received);
             validateMaterial(source.getMaterialId());
-            BigDecimal amount = item.getQty().multiply(source.getUnitPrice()).setScale(2, RoundingMode.HALF_UP);
-            if (amount.precision() - amount.scale() > 16) throw invalid("采购入库金额超过允许范围");
+            if (!Objects.equals(item.getWarehouseId(), warehouse.getId())) {
+                log.warn("采购入库草稿保存失败：明细仓库与当前仓库不一致，来源明细编号={}", item.getPlanItemId());
+                throw invalid("采购入库草稿保存失败：所有明细必须属于当前仓库");
+            }
+            BigDecimal amount = ProjectPlanPurchaseItemService.lineAmount(item.getQty(), source.getUnitPrice());
+            ProjectPlanPurchaseItemService.validateMoney(amount, "采购入库");
             result.add(ProjectPurchaseInboundItemDO.builder().planItemId(source.getId()).materialId(source.getMaterialId())
+                    .warehouseId(warehouse.getId()).warehouseCode(warehouse.getCode()).warehouseName(warehouse.getName())
                     .materialName(source.getMaterialName()).unit(source.getUnit()).qty(item.getQty())
                     .unitPrice(source.getUnitPrice()).amount(amount).build());
         }
-        if (seen.size() != approved.size()) throw invalid("必须按所选项目全部明细一次入库，不支持分批入库");
         return result;
     }
 
-    private void validateLine(Long id, BigDecimal qty, ProjectPlanPurchaseItemDO source, Set<Long> seen) {
-        if (source == null) throw invalid("所选明细不属于关联采购审批");
-        if (!seen.add(id)) throw invalid("同一采购审批明细不可重复添加");
-        if (qty == null || qty.signum() <= 0 || qty.stripTrailingZeros().scale() > 4 || qty.precision() - qty.scale() > 14)
-            throw invalid("入库数量必须大于0，最多14位整数和4位小数");
-        if (qty.compareTo(source.getQty()) != 0) throw invalid("必须按所选项目批准数量一次入库，不支持修改数量或分批入库");
-    }
-
-    private void validateNotReceived(Long planId, Long projectId) {
-        if (!inboundMapper.selectConfirmedByPlanProject(planId, projectId).isEmpty()) throw invalid("该采购审批的所选项目已完成入库，不能重复入库");
-    }
-
     private void validateDocumentProjects(ProjectPurchaseInboundDO doc, List<ProjectPurchaseInboundItemDO> items) {
-        requireProject(doc.getProjectId());
-        if (items.isEmpty()) throw invalid("采购入库明细不能为空");
+        sourceService.validateDocumentOwnership(doc, items);
     }
 
     private void validateMaterial(Long id) {
         ProjectMaterialDO material = materialMapper.selectById(id);
         if (material == null || !CommonStatusEnum.ENABLE.getStatus().equals(material.getStatus())) throw invalid("采购物料不存在或已停用");
+    }
+
+    private ProjectWarehouseDO requireCurrentWarehouse(String warehouseId) {
+        Long id;
+        try {
+            id = Long.valueOf(warehouseId);
+        } catch (NumberFormatException ex) {
+            log.warn("采购入库草稿保存失败：当前仓库编号无效");
+            throw invalid("采购入库草稿保存失败：请选择有效的当前仓库");
+        }
+        return warehouseService.requireAvailable(id, "采购入库草稿保存");
+    }
+
+    private void validateWarehouses(List<ProjectPurchaseInboundItemDO> items, String node, Long expectedWarehouseId) {
+        for (ProjectPurchaseInboundItemDO item : items) {
+            if (expectedWarehouseId != null && !Objects.equals(expectedWarehouseId, item.getWarehouseId())) {
+                log.warn("{}失败：原单明细仓库与当前仓库不一致，明细编号={}", node, item.getId());
+                throw invalid(node + "失败：单据所有明细必须属于当前同一仓库，不能跨仓编辑或确认");
+            }
+        }
+        Map<Long, ProjectWarehouseDO> warehouses = warehouseService.requireAvailableInOrder(
+                items.stream().map(ProjectPurchaseInboundItemDO::getWarehouseId).collect(Collectors.toList()), node);
+        for (ProjectPurchaseInboundItemDO item : items) {
+            ProjectWarehouseDO warehouse = warehouses.get(item.getWarehouseId());
+            if (!Objects.equals(warehouse.getCode(), item.getWarehouseCode())) {
+                log.warn("{}失败：明细仓库标识与仓库档案不一致，明细编号={}，仓库编号={}", node, item.getId(), item.getWarehouseId());
+                throw invalid(node + "失败：明细仓库标识与仓库档案不一致，请核对原单仓库");
+            }
+        }
     }
 
     private void validateNo(Long id, String number) {
@@ -310,14 +377,14 @@ public class ProjectPurchaseInboundService {
         }
     }
 
-    private ProjectStockAdjustReqDTO stockRequest(ProjectPurchaseInboundDO doc, ProjectPurchaseInboundItemDO item, boolean reverse) {
+    private ProjectStockAdjustReqDTO stockRequest(ProjectPurchaseInboundDO doc, ProjectPurchaseInboundItemDO item, boolean reverse, Long operator) {
         String key = PURCHASE_INBOUND + ":" + doc.getId() + ":" + item.getId();
         return ProjectStockAdjustReqDTO.builder().materialId(item.getMaterialId()).projectId(doc.getProjectId())
                 .bizType(PURCHASE_INBOUND).bizNo(doc.getInboundNo()).bizId(doc.getId()).bizItemId(item.getId())
-                .warehouseCode(ProjectSingleWarehouse.CODE).warehouseName(ProjectSingleWarehouse.NAME)
+                .warehouseCode(item.getWarehouseCode()).warehouseName(item.getWarehouseName())
                 .unit(item.getUnit()).qty(item.getQty()).unitPrice(item.getUnitPrice()).amount(item.getAmount())
                 .idempotencyKey(reverse ? "reverse:" + key : key).reverseFlag(reverse)
-                .reverseSourceIdempotencyKey(reverse ? key : null).build();
+                .reverseSourceIdempotencyKey(reverse ? key : null).operatorUserId(operator).build();
     }
 
     private void requireStatus(ProjectPurchaseInboundDO doc, String status) {
@@ -332,7 +399,9 @@ public class ProjectPurchaseInboundService {
     private RuntimeException invalid(String message) { return exception0(BAD_REQUEST.getCode(), message); }
     private Map<String, Object> snapshot(ProjectPurchaseInboundDO doc, List<ProjectPurchaseInboundItemDO> items) {
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("document", BeanUtils.toBean(doc, ProjectPurchaseInboundRespVO.class));
+        ProjectPurchaseInboundRespVO document = BeanUtils.toBean(doc, ProjectPurchaseInboundRespVO.class);
+        document.setOwnerType(sourceService.ownerType(doc.getProjectId()));
+        result.put("document", document);
         result.put("items", BeanUtils.toBean(items, ProjectPurchaseInboundRespVO.Item.class));
         return result;
     }

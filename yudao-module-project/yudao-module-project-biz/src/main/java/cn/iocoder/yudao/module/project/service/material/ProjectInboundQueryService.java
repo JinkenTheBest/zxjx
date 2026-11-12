@@ -22,6 +22,11 @@ public class ProjectInboundQueryService {
         // UNION count must wrap the complete union so both types contribute to the same total.
         page.setOptimizeCountSql(false);
         IPage<ProjectInboundRespVO> result = mapper.selectPage(page, req, TenantContextHolder.getRequiredTenantId());
+        for (ProjectInboundRespVO row : result.getRecords()) {
+            boolean company = "purchase".equals(row.getInboundType()) && row.getProjectId() == null;
+            row.setOwnerType(company ? "COMPANY" : "PROJECT");
+            if (company) row.setProjectName("公司采购");
+        }
         return nameAssembler.fill(new PageResult<>(result.getRecords(), result.getTotal()));
     }
 }

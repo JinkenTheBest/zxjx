@@ -24,6 +24,9 @@ public class ProjectReceiptRecordRespVO implements cn.iocoder.yudao.module.proje
     @Schema(description = "项目名称")
     private String projectName;
 
+    @Schema(description = "项目业务编号")
+    private String projectCode;
+
     @Schema(description = "Receipt amount", example = "20000.00")
     private BigDecimal receiptAmount;
 

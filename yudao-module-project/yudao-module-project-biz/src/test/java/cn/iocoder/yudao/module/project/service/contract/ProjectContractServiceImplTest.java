@@ -60,6 +60,8 @@ class ProjectContractServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private ProjectContractMapper projectContractMapper;
     @Mock
+    private ProjectContractCustomerService contractCustomerService;
+    @Mock
     private ProjectBaseMapper projectBaseMapper;
     @Mock
     private ProjectCustomIndexService projectCustomIndexService;
@@ -601,10 +603,48 @@ class ProjectContractServiceImplTest extends BaseMockitoUnitTest {
 
         for (Class<?> modelType : modelTypes) {
             for (Field field : modelType.getDeclaredFields()) {
+                if (modelType == ProjectContractRespVO.class && "contractAmount".equals(field.getName())) {
+                    assertEquals(BigDecimal.class, field.getType(), "合同金额仅为响应中的项目汇总值");
+                    continue;
+                }
                 assertFalse(forbiddenFields.contains(field.getName()),
                         modelType.getSimpleName() + " must not expose " + field.getName());
             }
         }
+    }
+
+    @Test
+    void testCreateContractWithCustomerValidatesAndPersists() {
+        ProjectContractSaveReqVO request = saveReqVO("HT-CUSTOMER");
+        request.setCustomerId(7L);
+        doAnswer(invocation -> {
+            ProjectContractDO row = invocation.getArgument(0);
+            row.setId(70L);
+            assertEquals(7L, row.getCustomerId());
+            return 1;
+        }).when(projectContractMapper).insert(any(ProjectContractDO.class));
+        assertEquals(70L, projectContractService.createContract(request));
+        verify(contractCustomerService).validateCustomer(7L);
+    }
+
+    @Test
+    void testUpdateCanClearExistingCustomer() {
+        when(projectContractMapper.selectByIdForUpdate(10L)).thenReturn(ProjectContractDO.builder()
+                .id(10L).contractNo("HT-CLEAR").customerId(7L).status("active").build());
+        when(projectContractMapper.updateById(any(ProjectContractDO.class))).thenReturn(1);
+        when(projectContractMapper.clearCustomerId(10L)).thenReturn(1);
+        projectContractService.updateContract(10L, saveReqVO("HT-CLEAR"));
+        verify(projectContractMapper).clearCustomerId(10L);
+        verifyNoInteractions(contractCustomerService);
+    }
+
+    @Test
+    void testInvalidCustomerFailsBeforeContractInsert() {
+        ProjectContractSaveReqVO request = saveReqVO("HT-INVALID-CUSTOMER");
+        request.setCustomerId(7L);
+        doThrow(new IllegalArgumentException("客户不可用")).when(contractCustomerService).validateCustomer(7L);
+        assertThrows(IllegalArgumentException.class, () -> projectContractService.createContract(request));
+        verify(projectContractMapper, never()).insert(any(ProjectContractDO.class));
     }
 
     private ProjectContractSaveReqVO saveReqVO(String contractNo) {

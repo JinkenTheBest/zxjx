@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
 import org.springframework.stereotype.Component;
+import cn.iocoder.yudao.module.project.enums.ProjectTypeEnum;
 
 import java.util.Arrays;
 import java.util.HashMap;
@@ -60,6 +61,12 @@ public class ProjectLifecycleTransitionPolicy {
             if (!isTerminalStatus(currentStatus)) {
                 return;
             }
+        }
+        if (ProjectTypeEnum.REPAIR.getType().equals(project.getProjectType())
+                && StrUtil.equalsAny(targetStatus, ProjectMainStatusEnum.OPENED.getStatus(),
+                ProjectMainStatusEnum.TECHNICAL_PREPARING.getStatus(), ProjectMainStatusEnum.TECHNICAL_CONFIRMED.getStatus(),
+                ProjectMainStatusEnum.PENDING_DISPATCH.getStatus(), ProjectMainStatusEnum.DISPATCHED.getStatus())) {
+            throw exception(PROJECT_STATUS_TRANSITION_INVALID);
         }
         if (!ALLOWED_TRANSITIONS.getOrDefault(currentStatus, new HashSet<>()).contains(targetStatus)) {
             throw exception(PROJECT_STATUS_TRANSITION_INVALID);

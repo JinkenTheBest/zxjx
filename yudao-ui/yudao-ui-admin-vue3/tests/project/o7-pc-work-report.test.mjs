@@ -32,7 +32,8 @@ const virtualIds = {
   taskApi: '@pc-work-report-task-api',
   latest: '@pc-work-report-latest',
   operationLog: '@pc-work-report-operation-log',
-  upload: '@pc-work-report-upload'
+  upload: '@pc-work-report-upload',
+  selector: '@pc-work-report-selector'
 }
 const pagePrefix = '\0pc-work-report-page:'
 
@@ -58,7 +59,7 @@ const state = {
   messages: [],
   alertTitles: [],
   currentRow: undefined,
-  task: { id: '77', projectId: LARGE_PROJECT_ID, ownerUserId: '3001', status: 'in_progress' },
+  task: { id: '77', projectId: LARGE_PROJECT_ID, ownerUserId: '3001', status: 'in_progress', targetQty: '10', reportedQty: '3', remainingQty: '7', progressPercent: '30' },
   failures: { create: false, update: false },
   formOpen: false,
   taskResponses: new Map()
@@ -72,13 +73,14 @@ const initialRow = {
   reportUserId: '3001',
   reportDeptId: '4001',
   reportDate: '2026-08-21',
-  workHours: '4.50',
-  progressPercent: '45.5000',
+  completedQty: '4.50',
   reportContent: '拆解完成',
   problemDesc: '无',
   nextPlan: '继续装配',
   attachmentUrls: ['https://files.example/report.png'],
   customData: { shift: 'day' },
+  processStatus: 'in_progress',
+  currentProgressPercent: '30',
   status: 'normal'
 }
 
@@ -86,7 +88,7 @@ const compilePage = async () => {
   let source = await readFile(pageFile, 'utf8')
   source = source.replace(
     '<script lang="ts" setup>',
-    `<script lang="ts" setup>\nimport { ref, reactive, computed, onMounted, nextTick } from '${virtualIds.vue}'\nimport { useMessage } from '${virtualIds.element}'`
+    `<script lang="ts" setup>\nimport { ref, reactive, computed, onMounted, nextTick, watch } from '${virtualIds.vue}'\nimport { useMessage } from '${virtualIds.element}'`
   )
   for (const [from, to] of Object.entries({
     '@/api/project/workReport': virtualIds.api,
@@ -97,6 +99,8 @@ const compilePage = async () => {
     '@/views/project/foundation/latestRequest.mjs': virtualIds.latest,
     '@/views/project/shared/ProjectOperationLogPanel.vue': virtualIds.operationLog,
     '@/components/UploadFile/index.vue': virtualIds.upload
+    , '@/views/project/shared/FilterUserSelect.vue': virtualIds.selector
+    , '@/views/project/shared/FilterProcessTaskSelect.vue': virtualIds.selector
   })) {
     source = source.replaceAll(`'${from}'`, `'${to}'`)
   }
@@ -140,6 +144,7 @@ const virtualPlugin = {
   },
   async load(id) {
     if (id === virtualIds.vue) return vueBridge
+    if (id === virtualIds.selector) return `import { defineComponent, h } from '${virtualIds.vue}'; export default defineComponent({ setup(p, c) { return () => { const key = c.attrs['data-field']; if (key) globalThis.__workReportPage.fields.set(key, c.attrs['onUpdate:modelValue']); return h('input', c.attrs) } } })`
     if (id === virtualIds.element) {
       return `export const useMessage = () => ({
         success: (message) => globalThis.__workReportPage.messages.push(['success', message]),
@@ -176,7 +181,7 @@ const virtualPlugin = {
       return `export const ProjectWorkReportApi = {
         getWorkReportPage: async (params) => { const state = globalThis.__workReportPage; state.pageCalls.push((${snapshot.toString()})(params)); if (state.failures.list) throw new Error('列表加载失败'); return { list: state.list, total: state.total } },
         getWorkReport: async (id) => { const state = globalThis.__workReportPage; state.getCalls.push(id); return state.list.find((row) => row.id === id) ?? ${JSON.stringify(initialRow)} },
-        createWorkReport: async (data) => { const state = globalThis.__workReportPage; state.createCalls.push(data); if (state.failures.create) throw new Error('创建失败'); return '9007199254740995' },
+        createWorkReport: async (data) => { const state = globalThis.__workReportPage; state.createCalls.push(data); if (state.failures.create) throw new Error(typeof state.failures.create === 'string' ? state.failures.create : '创建失败'); return '9007199254740995' },
         updateWorkReport: async (data) => { const state = globalThis.__workReportPage; state.updateCalls.push(data); if (state.failures.update) throw new Error('更新失败'); return true }
       }`
     }
@@ -350,6 +355,7 @@ before(async () => {
     root: pcRoot,
     appType: 'custom',
     configFile: false,
+    resolve: { alias: { '@': path.join(pcRoot, 'src') } },
     mode: 'test',
     plugins: [virtualPlugin],
     server: { middlewareMode: true },
@@ -385,7 +391,7 @@ const resetState = (
   state.messages = []
   state.alertTitles = []
   state.currentRow = undefined
-  state.task = { id: '77', projectId: LARGE_PROJECT_ID, ownerUserId: '3001', status: 'in_progress' }
+  state.task = { id: '77', projectId: LARGE_PROJECT_ID, ownerUserId: '3001', status: 'in_progress', targetQty: '10', reportedQty: '3', remainingQty: '7', progressPercent: '30' }
   state.failures = { list: false, create: false, update: false }
   state.tableData = []
   state.formOpen = false
@@ -428,6 +434,8 @@ const mountPage = (permissions, userId) => {
   app.component('Pagination', PaginationStub)
   app.component('Dialog', DialogStub)
   app.component('UploadFile', GenericStub)
+  app.component('ProjectSelect', FieldStub)
+  app.component('CustomFieldsEditor', GenericStub)
   app.directive('hasPermi', {})
   app.directive('loading', {})
   const root = { type: 'root', props: {}, children: [], parent: null }
@@ -482,8 +490,7 @@ test('真实工作汇报页面保留查询、权限入口与创建编辑契约',
   assert.equal(state.buttons.has('work-report-submit'), true)
   const setField = (name, value) => state.fields.get(name)?.(value)
   setField('reportDate', '2026-08-22')
-  setField('workHours', '4.50')
-  setField('progressPercent', '46.5000')
+  setField('completedQty', '4.50')
   setField('reportContent', '新增汇报')
   await state.buttons.get('work-report-submit').click()
   await flush()
@@ -493,9 +500,8 @@ test('真实工作汇报页面保留查询、权限入口与创建编辑契约',
     processTaskId: '77',
     reportUserId: '3001',
     reportDeptId: '4001',
-    reportDate: '2026-08-22',
-    workHours: '4.50',
-    progressPercent: '46.5000',
+    reportDate: new Date().toLocaleDateString('sv-SE'),
+    completedQty: '4.50',
     reportContent: '新增汇报',
     problemDesc: undefined,
     nextPlan: undefined,
@@ -586,8 +592,7 @@ test('真实创建失败保留表单，双击仍只发一次并可重试', async
   await flush()
   const setField = (name, value) => state.fields.get(name)?.(value)
   setField('reportDate', '2026-08-22')
-  setField('workHours', '4.50')
-  setField('progressPercent', '46.5000')
+  setField('completedQty', '4.50')
   setField('reportContent', '创建重试')
   state.failures.create = true
   const first = state.buttons.get('work-report-submit').click()
@@ -596,7 +601,7 @@ test('真实创建失败保留表单，双击仍只发一次并可重试', async
   await flush()
   assert.equal(state.createCalls.length, 1)
   assert.equal(state.formOpen, true)
-  assert.ok(state.messages.some(([type, message]) => type === 'error' && message === '创建失败'))
+  assert.ok(state.messages.some(([type, message]) => type === 'error' && message.includes('创建失败')))
   state.failures.create = false
   await state.buttons.get('work-report-submit').click()
   await flush()
@@ -623,8 +628,7 @@ test('真实编辑失败保留表单，重试成功且不允许覆盖系统字�
     reportUserId: '3001',
     reportDeptId: '4001',
     reportDate: '2026-08-21',
-    workHours: '4.50',
-    progressPercent: '45.5000',
+    completedQty: '4.50',
     reportContent: '拆解完成',
     problemDesc: '无',
     nextPlan: '继续装配',
@@ -634,7 +638,7 @@ test('真实编辑失败保留表单，重试成功且不允许覆盖系统字�
   assert.equal('projectId' in state.updateCalls[0], false)
   assert.equal('status' in state.updateCalls[0], false)
   assert.equal(state.formOpen, true)
-  assert.ok(state.messages.some(([type, message]) => type === 'error' && message === '更新失败'))
+  assert.ok(state.messages.some(([type, message]) => type === 'error' && message.includes('更新失败')))
   state.failures.update = false
   await state.buttons.get('work-report-submit').click()
   await flush()
@@ -642,7 +646,7 @@ test('真实编辑失败保留表单，重试成功且不允许覆盖系统字�
   assert.equal(state.formOpen, false)
 })
 
-test('进度仅接受十进制0到100，非法值不发创建请求且0和100可提交', async () => {
+test('PH2-017 仅填数量即可提交，无工时及手填进度', async () => {
   mountPage()
   await flush()
   state.fields.get('query-processTaskId')?.('77')
@@ -650,37 +654,18 @@ test('进度仅接受十进制0到100，非法值不发创建请求且0和100可
   await flush()
   await state.buttons.get('work-report-create').click()
   await flush()
-  const setField = (name, value) => state.fields.get(name)?.(value)
-  setField('reportDate', '2026-08-22')
-  setField('workHours', '4.50')
-  setField('reportContent', '进度边界')
-  for (const invalid of ['100.0001', '101', '-1', '1e3', 'not-a-number']) {
-    setField('progressPercent', invalid)
-    await state.buttons.get('work-report-submit').click()
-    await flush()
-    assert.equal(state.createCalls.length, 0, `非法进度 ${invalid} 不得创建`)
-    assert.equal(state.formOpen, true)
-  }
-  setField('progressPercent', '0')
+  assert.equal(state.fields.has('workHours'), false)
+  assert.equal(state.fields.has('progressPercent'), false)
+  state.fields.get('completedQty')('3')
   await state.buttons.get('work-report-submit').click()
   await flush()
   assert.equal(state.createCalls.length, 1)
-  assert.equal(state.createCalls[0].progressPercent, '0')
-  assert.equal(state.formOpen, false)
-
-  await state.buttons.get('work-report-create').click()
-  await flush()
-  setField('reportDate', '2026-08-22')
-  setField('workHours', '4.50')
-  setField('progressPercent', '100')
-  setField('reportContent', '进度上限')
-  await state.buttons.get('work-report-submit').click()
-  await flush()
-  assert.equal(state.createCalls.length, 2)
-  assert.equal(state.createCalls[1].progressPercent, '100')
+  assert.equal(state.createCalls[0].completedQty, '3')
+  assert.equal('workHours' in state.createCalls[0], false)
+  assert.equal('progressPercent' in state.createCalls[0], false)
+  assert.match(state.createCalls[0].reportDate, /^\d{4}-\d{2}-\d{2}$/)
 })
-
-test('工时严格大于0，零值不发创建或更新请求且保留十进制字符串', async () => {
+test('数量严格大于0，零值不发创建或更新请求且保留十进制字符串', async () => {
   mountPage()
   await flush()
   state.fields.get('query-processTaskId')?.('77')
@@ -690,36 +675,35 @@ test('工时严格大于0，零值不发创建或更新请求且保留十进制�
   await flush()
   const setField = (name, value) => state.fields.get(name)?.(value)
   setField('reportDate', '2026-08-22')
-  setField('progressPercent', '50')
-  setField('reportContent', '工时边界')
-  for (const invalid of ['0', '0.0', '0.0000']) {
-    setField('workHours', invalid)
+  setField('reportContent', '数量边界')
+  for (const invalid of ['0', '0.0', '-1', '1e3', '1.00001', '']) {
+    setField('completedQty', invalid)
     await state.buttons.get('work-report-submit').click()
     await flush()
-    assert.equal(state.createCalls.length, 0, `非法工时 ${invalid} 不得创建`)
+    assert.equal(state.createCalls.length, 0, `非法数量 ${invalid} 不得创建`)
     assert.equal(state.formOpen, true)
   }
-  setField('workHours', '0.0001')
+  setField('completedQty', '0.0001')
   await state.buttons.get('work-report-submit').click()
   await flush()
   assert.equal(state.createCalls.length, 1)
-  assert.equal(state.createCalls[0].workHours, '0.0001')
+  assert.equal(state.createCalls[0].completedQty, '0.0001')
   assert.equal(state.formOpen, false)
 
   await state.buttons.get(`work-report-edit-${LARGE_ID}`).click()
   await flush()
-  for (const invalid of ['0', '0.0', '0.0000']) {
-    setField('workHours', invalid)
+  for (const invalid of ['0', '0.0', '-1', '1e3', '1.00001', '']) {
+    setField('completedQty', invalid)
     await state.buttons.get('work-report-submit').click()
     await flush()
-    assert.equal(state.updateCalls.length, 0, `非法工时 ${invalid} 不得更新`)
+    assert.equal(state.updateCalls.length, 0, `非法数量 ${invalid} 不得更新`)
     assert.equal(state.formOpen, true)
   }
-  setField('workHours', '1.25')
+  setField('completedQty', '1.25')
   await state.buttons.get('work-report-submit').click()
   await flush()
   assert.equal(state.updateCalls.length, 1)
-  assert.equal(state.updateCalls[0].workHours, '1.25')
+  assert.equal(state.updateCalls[0].completedQty, '1.25')
 })
 
 test('任务A的迟到成功不得覆盖任务B的可新增状态', async () => {
@@ -733,7 +717,7 @@ test('任务A的迟到成功不得覆盖任务B的可新增状态', async () => 
   await state.buttons.get('work-report-query').click()
   state.fields.get('query-processTaskId')?.('202')
   await state.buttons.get('work-report-query').click()
-  taskB.resolve({ id: '202', projectId: 'project-b', ownerUserId: '3001', status: 'in_progress' })
+  taskB.resolve({ id: '202', projectId: 'project-b', ownerUserId: '3001', status: 'in_progress', targetQty: '10', reportedQty: '3', remainingQty: '7', progressPercent: '30' })
   await flush()
   assert.equal(state.buttons.has('work-report-create'), true)
   state.alertTitles = []
@@ -741,6 +725,42 @@ test('任务A的迟到成功不得覆盖任务B的可新增状态', async () => 
   await flush()
   assert.equal(state.buttons.has('work-report-create'), true)
   assert.equal(state.alertTitles.some((title) => title.includes('不能新增')), false)
+})
+
+test('PH2-017 兼容旧数字数量响应，编辑提交仍为精确十进制字符串', async () => {
+  mountPage()
+  state.list[0] = { ...initialRow, completedQty: 0.0001 }
+  await flush()
+  await state.buttons.get(`work-report-edit-${LARGE_ID}`).click()
+  await flush()
+  await state.buttons.get('work-report-submit').click()
+  await flush()
+  assert.equal(state.updateCalls.length, 1)
+  assert.equal(state.updateCalls[0].completedQty, '0.0001')
+})
+
+test('PH2-017 工序已完成时不提供报工编辑按钮', async () => {
+  mountPage()
+  state.list[0] = { ...initialRow, processStatus: 'finished' }
+  await flush()
+  assert.equal(state.buttons.has(`work-report-edit-${LARGE_ID}`), false)
+})
+
+test('PH2-017 保存超时提供中文提示并保持表单和重试编号', async () => {
+  mountPage(); await flush()
+  state.fields.get('query-processTaskId')('77')
+  await state.buttons.get('work-report-query').click(); await flush()
+  await state.buttons.get('work-report-create').click(); await flush()
+  state.fields.get('completedQty')('2')
+  state.failures.create = 'timeout of 20000ms exceeded'
+  await state.buttons.get('work-report-submit').click(); await flush()
+  assert.equal(state.formOpen, true)
+  assert.ok(state.messages.some(([type, message]) => type === 'error' && message.includes('报工保存等待时间过长')))
+  assert.equal(state.messages.some(([, message]) => message.includes('20000ms')), false)
+  state.failures.create = false
+  await state.buttons.get('work-report-submit').click(); await flush()
+  assert.equal(state.createCalls[1].requestId, state.createCalls[0].requestId)
+  assert.equal(state.createCalls[1].completedQty, '2')
 })
 
 test('任务A的迟到失败不得覆盖任务B的可新增状态或错误文案', async () => {
@@ -754,7 +774,7 @@ test('任务A的迟到失败不得覆盖任务B的可新增状态或错误文案
   await state.buttons.get('work-report-query').click()
   state.fields.get('query-processTaskId')?.('404')
   await state.buttons.get('work-report-query').click()
-  taskB.resolve({ id: '404', projectId: 'project-b', ownerUserId: '3001', status: 'in_progress' })
+  taskB.resolve({ id: '404', projectId: 'project-b', ownerUserId: '3001', status: 'in_progress', targetQty: '10', reportedQty: '3', remainingQty: '7', progressPercent: '30' })
   await flush()
   assert.equal(state.buttons.has('work-report-create'), true)
   state.alertTitles = []

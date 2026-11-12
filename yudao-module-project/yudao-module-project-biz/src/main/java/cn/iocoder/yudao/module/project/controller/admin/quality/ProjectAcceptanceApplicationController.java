@@ -55,6 +55,17 @@ public class ProjectAcceptanceApplicationController {
     @Resource
     private cn.iocoder.yudao.module.project.service.quality.ProjectAcceptanceService acceptanceService;
 
+    @Resource
+    private cn.iocoder.yudao.module.project.service.quality.ProjectAcceptanceApplicationCapacityService capacityService;
+
+    @GetMapping("/capacity")
+    @Operation(summary = "查询项目验收申请占量和剩余数量")
+    @PreAuthorize("@ss.hasAnyPermissions('project:acceptance-application:create', 'project:acceptance-application:query')")
+    public CommonResult<cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceApplicationCapacityRespVO> capacity(
+            @RequestParam("projectId") Long projectId) {
+        return success(capacityService.getCapacity(projectId));
+    }
+
     @PostMapping("/create")
     @Operation(summary = "创建并提交验收申请")
     @PreAuthorize("@ss.hasPermission('project:acceptance-application:create')")

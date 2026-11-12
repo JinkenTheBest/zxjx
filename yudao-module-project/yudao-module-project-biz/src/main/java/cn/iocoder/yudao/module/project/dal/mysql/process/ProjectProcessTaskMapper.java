@@ -33,7 +33,7 @@ import java.util.List;
 public interface ProjectProcessTaskMapper extends BaseMapperX<ProjectProcessTaskDO> {
 
     String TASK_COLUMNS = "id, project_id, template_id, template_item_id, process_code, process_name, "
-            + "sort_no, weight_percent, owner_dept_id, owner_user_id, status, progress_percent, "
+            + "sort_no, weight_percent, initial_labor_amount, target_qty, owner_dept_id, owner_user_id, status, progress_percent, "
             + "start_time, finish_time, plan_start_date, plan_finish_date, custom_data, remark, "
             + "tenant_id, create_time, update_time, "
             + "creator, updater, deleted";
@@ -49,6 +49,28 @@ public interface ProjectProcessTaskMapper extends BaseMapperX<ProjectProcessTask
 
     default ProjectProcessTaskDO selectByIdForUpdate(Long id) {
         return selectOneForUpdate(ProjectProcessTaskDO::getId, id);
+    }
+
+    /** 已授权报工的关联展示；改派不隐藏旧报工的工序状态，保留租户与删除过滤。 */
+    default List<ProjectProcessTaskDO> selectFactsByAuthorizedReportTaskIds(Collection<Long> taskIds) {
+        if (taskIds == null || taskIds.isEmpty()) return Collections.emptyList();
+        return DataPermissionUtils.executeIgnore(() -> selectList(new LambdaQueryWrapperX<ProjectProcessTaskDO>()
+                .select(ProjectProcessTaskDO::getId, ProjectProcessTaskDO::getProcessName,
+                        ProjectProcessTaskDO::getStatus, ProjectProcessTaskDO::getProgressPercent)
+                .in(ProjectProcessTaskDO::getId, taskIds)));
+    }
+
+    /** 仅由已通过原报工查询范围的 taskId 进入；改派不抹去历史贡献，保留租户及删除过滤。 */
+    default List<ProjectProcessTaskDO> selectQuantityFactsByAuthorizedReportTaskIds(Collection<Long> taskIds) {
+        if (taskIds == null || taskIds.isEmpty()) return Collections.emptyList();
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        return DataPermissionUtils.executeIgnore(() -> selectList(new LambdaQueryWrapperX<ProjectProcessTaskDO>()
+                .select(ProjectProcessTaskDO::getId, ProjectProcessTaskDO::getProjectId,
+                        ProjectProcessTaskDO::getProcessCode, ProjectProcessTaskDO::getProcessName,
+                        ProjectProcessTaskDO::getSortNo, ProjectProcessTaskDO::getStatus,
+                        ProjectProcessTaskDO::getTargetQty)
+                .eq(ProjectProcessTaskDO::getTenantId, tenantId)
+                .in(ProjectProcessTaskDO::getId, taskIds)));
     }
 
     default ProjectProcessTaskDO selectByIdForHandoverReviewForUpdate(Long id) {
@@ -122,6 +144,20 @@ public interface ProjectProcessTaskMapper extends BaseMapperX<ProjectProcessTask
                 .eq(ProjectProcessTaskDO::getProjectId, projectId)
                 .orderByAsc(ProjectProcessTaskDO::getSortNo)
                 .orderByAsc(ProjectProcessTaskDO::getId));
+    }
+
+    /** 只用于已授权项目的数量冻结判断，不能被工序负责人范围缩小；保留租户与删除过滤。 */
+    default List<ProjectProcessTaskDO> selectGeneratedProjectIds(Collection<Long> projectIds) {
+        if (projectIds == null || projectIds.isEmpty()) return Collections.emptyList();
+        return DataPermissionUtils.executeIgnore(() -> selectList(new LambdaQueryWrapperX<ProjectProcessTaskDO>()
+                .select(ProjectProcessTaskDO::getProjectId).in(ProjectProcessTaskDO::getProjectId, projectIds)
+                .groupBy(ProjectProcessTaskDO::getProjectId)));
+    }
+
+    /** 写流程已持有项目锁；当前读避免报工幂等检查提前建立的RR快照覆盖最新进度。 */
+    default List<ProjectProcessTaskDO> selectListByProjectIdForProgressCurrent(Long projectId) {
+        return DataPermissionUtils.executeIgnore(() -> selectList(new LambdaQueryWrapperX<ProjectProcessTaskDO>()
+                .eq(ProjectProcessTaskDO::getProjectId, projectId).last("FOR UPDATE")));
     }
 
     default List<ProjectProcessTaskDO> selectListByProjectIdForProgress(Long projectId) {

@@ -23,6 +23,10 @@ export interface ProjectTechnicalPreparePageReqVO extends PageParam {
 }
 
 export interface ProjectTechnicalPrepareVO {
+  projectCode?: string
+  projectType?: 'REPAIR' | 'PROCESS'
+  customerName?: string
+  productQty?: string
   projectName?: string
   id: string
   prepareNo: string
@@ -61,6 +65,9 @@ export interface ProjectTechnicalPrepareSaveReqVO {
 }
 
 export const ProjectTechnicalPrepareApi = {
+  getLatestByProject: async (projectId: string) => {
+    return await request.get<ProjectTechnicalPrepareVO | null>({ url: '/project/technical-prepare/latest-by-project', params: { projectId } })
+  },
   getUploadedProjectIds: async (projectIds: string[]) => {
     return await request.get<(string | number)[]>({
       url: '/project/technical-prepare/uploaded-project-ids',

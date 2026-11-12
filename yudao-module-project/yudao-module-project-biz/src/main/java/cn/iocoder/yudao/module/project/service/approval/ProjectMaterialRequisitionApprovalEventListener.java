@@ -20,6 +20,9 @@ public class ProjectMaterialRequisitionApprovalEventListener implements Applicat
 
     @Override
     public void onApplicationEvent(BpmProcessInstanceStatusEvent event) {
+        if (StrUtil.startWith(event.getBusinessKey(), "inbound_reversal:") || StrUtil.startWith(event.getBusinessKey(), "stock_cost_adjustment:")) {
+            return;
+        }
         if (!matchesProcessDefinitionKey(event.getProcessDefinitionKey())) {
             return;
         }

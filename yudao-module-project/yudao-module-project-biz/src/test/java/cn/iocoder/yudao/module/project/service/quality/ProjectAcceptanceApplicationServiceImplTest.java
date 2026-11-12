@@ -48,9 +48,22 @@ class ProjectAcceptanceApplicationServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private ProjectOperationLogService operationLogService;
 
+    @Mock private cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper projectMapper;
+    @Mock private ProjectAcceptanceApplicationCapacityService capacityService;
+    @Mock private ProjectRepairInitialSubmissionService repairInitialSubmissionService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void currentProjectAndApplicationSnapshot() {
+        org.mockito.Mockito.lenient().when(projectMapper.selectByIdForApplicationForUpdate(org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO.builder()
+                        .id(100L).projectType("REPAIR").productQty(new BigDecimal("100")).build());
+        org.mockito.Mockito.lenient().when(applicationMapper.selectById(org.mockito.ArgumentMatchers.anyLong()))
+                .thenAnswer(call -> applicationMapper.selectByIdForUpdate(call.getArgument(0)));
+    }
+
     @Test
     void createApplicationStoresOnlyApplicationFieldsAndDoesNotRegisterResult() {
-        when(applicationMapper.selectByRequestId(eq(30L), eq("request-1"))).thenReturn(null);
+        when(applicationMapper.selectByRequestIdForUpdate(eq(30L), eq("request-1"))).thenReturn(null);
         when(acceptanceService.isAcceptanceEntryEligible(eq(100L))).thenReturn(true);
         doAnswer(invocation -> {
             ProjectAcceptanceApplicationDO application = invocation.getArgument(0);
@@ -75,7 +88,7 @@ class ProjectAcceptanceApplicationServiceImplTest extends BaseMockitoUnitTest {
         assertNull(application.getProcessTaskId());
         assertEquals(30L, application.getApplicantUserId());
         assertEquals(1, application.getRoundNo());
-        assertEquals(ProjectAcceptanceApplicationStatusEnum.DRAFT.getStatus(), application.getStatus());
+        assertEquals(ProjectAcceptanceApplicationStatusEnum.SUBMITTED.getStatus(), application.getStatus());
         assertNotNull(application.getApplyTime());
         verify(operationLogService).createOperationLog(any());
         verify(acceptanceService, never()).createAcceptance(any(), any());
@@ -84,13 +97,13 @@ class ProjectAcceptanceApplicationServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void duplicateRequestIdReturnsOriginalApplicationWithoutWrites() {
-        when(applicationMapper.selectByRequestId(eq(30L), eq("request-1")))
+        when(applicationMapper.selectByRequestIdForUpdate(eq(30L), eq("request-1")))
                 .thenReturn(application(300L, ProjectAcceptanceApplicationStatusEnum.DRAFT.getStatus()));
 
         ProjectAcceptanceApplicationCreateReqVO request = new ProjectAcceptanceApplicationCreateReqVO();
         request.setProjectId(100L);
         request.setRequestId(" request-1 ");
-        request.setBatchQty(BigDecimal.ONE);
+        request.setBatchQty(new BigDecimal("10.0000"));
 
         assertEquals(300L, service.createApplication(30L, request));
         verify(applicationMapper, never()).insert((ProjectAcceptanceApplicationDO) any());
@@ -100,7 +113,7 @@ class ProjectAcceptanceApplicationServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void ineligibleProjectDoesNotCreateApplication() {
-        when(applicationMapper.selectByRequestId(eq(30L), eq("request-2"))).thenReturn(null);
+        when(applicationMapper.selectByRequestIdForUpdate(eq(30L), eq("request-2"))).thenReturn(null);
         when(acceptanceService.isAcceptanceEntryEligible(eq(100L))).thenReturn(false);
 
         ProjectAcceptanceApplicationCreateReqVO request = new ProjectAcceptanceApplicationCreateReqVO();
@@ -221,7 +234,7 @@ class ProjectAcceptanceApplicationServiceImplTest extends BaseMockitoUnitTest {
         when(acceptanceService.createAcceptance(eq(40L), any()))
                 .thenThrow(new IllegalStateException("acceptance failed"));
 
-        assertThrows(IllegalStateException.class,
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> service.processApplication(40L, processRequest(300L,
                         new BigDecimal("10.0000"), new BigDecimal("10.0000"), BigDecimal.ZERO)));
 
@@ -250,27 +263,12 @@ class ProjectAcceptanceApplicationServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void blankRequestIdIsStoredAsNullAndDoesNotCreateAnIdempotencyKey() {
-        when(acceptanceService.isAcceptanceEntryEligible(eq(100L))).thenReturn(true);
-        doAnswer(invocation -> {
-            ProjectAcceptanceApplicationDO application = invocation.getArgument(0);
-            application.setId(application.getId() == null ? 301L : application.getId() + 1);
-            return 1;
-        }).when(applicationMapper).insert(any(ProjectAcceptanceApplicationDO.class));
-
+    void blankRequestIdIsRejectedWithoutWrites() {
         ProjectAcceptanceApplicationCreateReqVO request = new ProjectAcceptanceApplicationCreateReqVO();
-        request.setProjectId(100L);
-        request.setBatchQty(BigDecimal.ONE);
-        request.setRequestId("   ");
-
-        service.createApplication(30L, request);
-        service.createApplication(30L, request);
-
-        ArgumentCaptor<ProjectAcceptanceApplicationDO> captor =
-                ArgumentCaptor.forClass(ProjectAcceptanceApplicationDO.class);
-        verify(applicationMapper, org.mockito.Mockito.times(2)).insert(captor.capture());
-        captor.getAllValues().forEach(application -> assertNull(application.getRequestId()));
-        verify(applicationMapper, never()).selectByRequestId(any(), any());
+        request.setProjectId(100L); request.setBatchQty(BigDecimal.ONE); request.setRequestId("   ");
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.createApplication(30L, request));
+        verify(applicationMapper, never()).insert(any(ProjectAcceptanceApplicationDO.class));
     }
 
     @Test
@@ -278,7 +276,7 @@ class ProjectAcceptanceApplicationServiceImplTest extends BaseMockitoUnitTest {
         when(acceptanceService.isReinspectionEntryEligible(eq(100L), eq(600L), eq(500L)))
                 .thenReturn(true);
         when(reworkService.validateReinspectionSource(eq(600L), eq(100L), eq(500L)))
-                .thenReturn(ProjectReworkRecordDO.builder().id(600L).roundNo(1).build());
+                .thenReturn(ProjectReworkRecordDO.builder().id(600L).acceptanceId(500L).roundNo(1).build());
         doAnswer(invocation -> {
             ProjectAcceptanceApplicationDO application = invocation.getArgument(0);
             application.setId(302L);
@@ -287,6 +285,9 @@ class ProjectAcceptanceApplicationServiceImplTest extends BaseMockitoUnitTest {
 
         ProjectAcceptanceApplicationCreateReqVO request = new ProjectAcceptanceApplicationCreateReqVO();
         request.setProjectId(100L);
+        when(acceptanceService.validateAcceptanceRecord(500L)).thenReturn(
+                cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectAcceptanceRecordDO.builder().unqualifiedQty(BigDecimal.ONE).build());
+        request.setRequestId("reinspection-1");
         request.setSourceAcceptanceId(500L);
         request.setReworkId(600L);
         request.setBatchQty(BigDecimal.ONE);
@@ -357,7 +358,7 @@ class ProjectAcceptanceApplicationServiceImplTest extends BaseMockitoUnitTest {
     private ProjectAcceptanceApplicationDO application(Long id, String status) {
         return ProjectAcceptanceApplicationDO.builder()
                 .id(id).acceptanceNo("YS-APPLICATION-001").projectId(100L).processTaskId(200L)
-                .applicantUserId(30L).status(status).roundNo(1).batchQty(new BigDecimal("10.0000"))
+                .acceptanceType("initial").applicantUserId(30L).status(status).roundNo(1).batchQty(new BigDecimal("10.0000"))
                 .build();
     }
 

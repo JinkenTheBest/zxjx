@@ -14,6 +14,8 @@ import lombok.NoArgsConstructor;
 import lombok.ToString;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +57,9 @@ public class ProjectReworkRecordDO extends TenantBaseDO {
     private Long verifyAcceptanceId;
 
     private BigDecimal costAmount;
+
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    private LocalDate feeDate;
 
     @TableField(typeHandler = JacksonTypeHandler.class)
     private List<String> attachmentUrls;

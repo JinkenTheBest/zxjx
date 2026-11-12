@@ -6,6 +6,7 @@ export type ProjectReworkStatus =
   | 'pending_recheck'
   | 'recheck_qualified'
   | 'recheck_unqualified'
+  | 'voided'
 
 export interface ProjectReworkPageReqVO extends PageParam {
   reworkNo?: string
@@ -34,19 +35,74 @@ export interface ProjectReworkRecordVO {
   verifyAcceptanceId?: string
   verifyAcceptanceNo?: string
   costAmount?: string
+  feeDate?: string
   attachmentUrls?: string[]
   customData?: Record<string, unknown>
   remark?: string
 }
 
 export interface ProjectReworkFinishReqVO {
-  costAmount?: string
   attachmentUrls?: string[]
   customData?: Record<string, unknown>
   remark?: string
 }
 
+export interface ProjectReworkLaborVO {
+  id: string
+  reworkId: string
+  projectId: string
+  costAmount: string
+  feeDate: string
+  laborMonth: string
+  remark?: string
+  createTime?: string
+  creatorName?: string
+}
+
+export interface ProjectReworkLaborCreateReqVO {
+  costAmount: string
+  feeDate: string
+  requestId: string
+  remark?: string
+}
+
+export interface ProjectReworkLaborReviseReqVO {
+  costAmount: string
+  feeDate: string
+  expectedAmount: string
+  expectedFeeDate: string
+  requestId: string
+  reason: string
+}
+
+const laborId = (value: unknown, node: string) => {
+  const normalized = String(value ?? '').trim()
+  if ((typeof value === 'number' && !Number.isSafeInteger(value)) || !/^[1-9]\d{0,18}$/.test(normalized)
+    || (normalized.length === 19 && normalized > '9223372036854775807')) {
+    throw new Error(`${node}失败：服务返回或请求使用了无效记录编号，请重新查询后重试`)
+  }
+  return normalized
+}
+
 export const ProjectReworkRecordApi = {
+  laborPage: async (id: string, pageNo = 1, pageSize = 10) => {
+    const data = await request.get<{ list: ProjectReworkLaborVO[]; total: number }>({
+      url: '/project/rework-record/labor/page', params: { id: laborId(id, '返工工费明细查询'), pageNo, pageSize }
+    })
+    return { ...data, list: data.list.map(row => ({ ...row, id: laborId(row.id, '返工工费明细查询'), reworkId: laborId(row.reworkId, '返工工费明细查询'), projectId: laborId(row.projectId, '返工工费明细查询') })) }
+  },
+  createLabor: async (id: string, data: ProjectReworkLaborCreateReqVO) => {
+    const factId = await request.post<unknown>({ url: '/project/rework-record/labor/create', params: { id: laborId(id, '返工工费上报') }, data })
+    return laborId(factId, '返工工费上报')
+  },
+  reviseLabor: async (id: string, data: ProjectReworkLaborReviseReqVO) => {
+    const result = await request.post<boolean>({ url: '/project/rework-record/labor/revise', params: { id: laborId(id, '返工工费更正') }, data })
+    if (result !== true) throw new Error('返工工费更正失败：服务未确认更正成功，请核对后重试')
+    return result
+  },
+  reviseCost: async (id: string, data: { costAmount: string; feeDate: string; expectedAmount: string; expectedFeeDate: string; requestId: string; reason: string }) => {
+    return await request.post({ url: '/project/rework-record/revise-cost', params: { id }, data })
+  },
   getReworkPage: async (params: ProjectReworkPageReqVO) => {
     return await request.get({ url: '/project/rework-record/page', params })
   },

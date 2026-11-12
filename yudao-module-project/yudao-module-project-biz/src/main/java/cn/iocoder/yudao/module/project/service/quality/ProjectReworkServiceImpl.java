@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.project.service.quality;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceSaveReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectReworkFinishReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectReworkPageReqVO;
@@ -13,7 +14,6 @@ import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectReworkRecordMapp
 import cn.iocoder.yudao.module.project.enums.ProjectReworkStatusEnum;
 import cn.iocoder.yudao.module.project.service.ai.ProjectReworkSubmittedEvent;
 import cn.iocoder.yudao.module.project.service.config.ProjectCustomIndexService;
-import cn.iocoder.yudao.module.project.service.cost.ProjectCostLedgerService;
 import cn.iocoder.yudao.module.project.service.material.ProjectFulfillmentProgressService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
@@ -29,6 +29,7 @@ import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.LocalDateTime;
+import lombok.extern.slf4j.Slf4j;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -51,6 +52,7 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_N
 
 @Service
 @Validated
+@Slf4j
 public class ProjectReworkServiceImpl implements ProjectReworkService {
 
     private static final String REWORK_OBJECT_CODE = "project_rework_record";
@@ -62,8 +64,6 @@ public class ProjectReworkServiceImpl implements ProjectReworkService {
     private ProjectBaseMapper projectBaseMapper;
     @Resource
     private ProjectCustomIndexService projectCustomIndexService;
-    @Resource
-    private ProjectCostLedgerService projectCostLedgerService;
     @Resource
     private ProjectOperationLogService projectOperationLogService;
     @Resource
@@ -92,7 +92,27 @@ public class ProjectReworkServiceImpl implements ProjectReworkService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void finishRework(Long id, Long operatorUserId, ProjectReworkFinishReqVO reqVO) {
+        try {
+            log.info("返工完成开始：返工编号={}，操作人={}", id, operatorUserId);
+            finishInTransaction(id, operatorUserId, reqVO);
+            log.info("返工完成成功：返工编号={}，操作人={}", id, operatorUserId);
+        } catch (ServiceException failure) {
+            log.warn("返工完成失败：返工编号={}，原因={}", id, failure.getMessage());
+            if (failure.getMessage() != null && failure.getMessage().startsWith("返工完成")) throw failure;
+            throw failure.setMessage("返工完成失败：" + failure.getMessage());
+        } catch (RuntimeException failure) {
+            log.error("返工完成失败：返工编号={}，数据保存、审计或复验流转异常", id, failure);
+            throw exception(REWORK_STATUS_INVALID).setMessage("返工完成失败：数据处理未完成，请稍后重试");
+        }
+    }
+
+    private void finishInTransaction(Long id, Long operatorUserId, ProjectReworkFinishReqVO reqVO) {
         String normalizedRemark = validateFinishRequest(operatorUserId, reqVO);
+        ProjectReworkRecordDO reference = validateReworkRecordExists(id);
+        // 保留原返工记录数据范围，先锁关联项目，随后锁返工与成本，避免相反锁序。
+        if (projectBaseMapper.selectByIdForApplicationForUpdate(reference.getProjectId()) == null) {
+            throw exception(PROJECT_NOT_EXISTS);
+        }
         ProjectReworkRecordDO rework = validateReworkRecordExistsForUpdate(id);
         if (ObjectUtil.notEqual(ProjectReworkStatusEnum.PENDING_RECTIFICATION.getStatus(), rework.getStatus())
                 && ObjectUtil.notEqual(ProjectReworkStatusEnum.RECTIFYING.getStatus(), rework.getStatus())) {
@@ -111,23 +131,23 @@ public class ProjectReworkServiceImpl implements ProjectReworkService {
                 .startTime(rework.getStartTime())
                 .finishTime(LocalDateTime.now())
                 .verifyAcceptanceId(rework.getVerifyAcceptanceId())
-                .costAmount(reqVO.getCostAmount() != null ? reqVO.getCostAmount() : rework.getCostAmount())
                 .attachmentUrls(reqVO.getAttachmentUrls() != null
                         ? reqVO.getAttachmentUrls() : rework.getAttachmentUrls())
                 .customData(reqVO.getCustomData() != null ? reqVO.getCustomData() : rework.getCustomData())
                 .remark(normalizedRemark != null ? normalizedRemark : rework.getRemark())
                 .build();
         Map<String, Object> afterSnapshot = buildSnapshot(updateObj);
+        afterSnapshot.put("costAmount", rework.getCostAmount());
+        afterSnapshot.put("feeDate", rework.getFeeDate());
         int updatedRows = projectReworkRecordMapper.updateById(updateObj);
         if (updatedRows != 1) {
             throw new IllegalStateException("Failed to finish rework " + id
                     + ": expected 1 updated row, actual rows=" + updatedRows);
         }
         projectCustomIndexService.refreshIndex(REWORK_OBJECT_CODE, id, updateObj.getCustomData());
-        projectCostLedgerService.createFromRework(updateObj);
         projectStatsService.recalculateAll(updateObj.getProjectId());
         projectFulfillmentProgressService.reconcileAfterRework(updateObj.getProjectId(), operatorUserId);
-        projectOperationLogService.createOperationLog(ProjectOperationLogCreateReqDTO.builder()
+        Long auditId = projectOperationLogService.createOperationLog(ProjectOperationLogCreateReqDTO.builder()
                 .objectCode(REWORK_OBJECT_CODE)
                 .bizId(id)
                 .projectId(rework.getProjectId())
@@ -139,6 +159,9 @@ public class ProjectReworkServiceImpl implements ProjectReworkService {
                 .afterSnapshot(afterSnapshot)
                 .remark(normalizedRemark)
                 .build());
+        if (auditId == null || auditId <= 0) {
+            throw exception(REWORK_STATUS_INVALID).setMessage("返工完成失败：操作审计记录未保存");
+        }
     }
 
     @Override
@@ -257,8 +280,8 @@ public class ProjectReworkServiceImpl implements ProjectReworkService {
         if (reqVO == null) {
             throw exception(REWORK_STATUS_INVALID).setMessage("返修完成参数不能为空");
         }
-        if (reqVO.getCostAmount() != null && reqVO.getCostAmount().signum() < 0) {
-            throw exception(REWORK_STATUS_INVALID).setMessage("返修成本金额不能小于 0");
+        if (reqVO.getCostAmount() != null) {
+            throw exception(REWORK_STATUS_INVALID).setMessage("返工完成失败：请先逐月上报工费，再完成返工");
         }
         if (reqVO.getRemark() == null) {
             return null;
@@ -284,6 +307,7 @@ public class ProjectReworkServiceImpl implements ProjectReworkService {
         snapshot.put("finishTime", rework.getFinishTime());
         snapshot.put("verifyAcceptanceId", rework.getVerifyAcceptanceId());
         snapshot.put("costAmount", rework.getCostAmount());
+        snapshot.put("feeDate", rework.getFeeDate());
         snapshot.put("attachmentUrls", rework.getAttachmentUrls() == null
                 ? null : new ArrayList<>(rework.getAttachmentUrls()));
         snapshot.put("customData", deepCopyCustomData(rework.getCustomData()));

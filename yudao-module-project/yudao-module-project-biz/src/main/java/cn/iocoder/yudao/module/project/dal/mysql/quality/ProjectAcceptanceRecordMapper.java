@@ -47,6 +47,18 @@ public interface ProjectAcceptanceRecordMapper extends BaseMapperX<ProjectAccept
                 .eq(ProjectAcceptanceRecordDO::getProjectId, projectId)) > 0;
     }
 
+    /** 仅对已授权项目汇总申请占量；写路径持有项目锁并使用当前读，避免RR快照漏掉刚提交批次。 */
+    default List<ProjectAcceptanceRecordDO> selectInitialForApplicationCapacity(Long projectId, boolean currentRead) {
+        return cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils.executeIgnore(() -> {
+            LambdaQueryWrapperX<ProjectAcceptanceRecordDO> query = new LambdaQueryWrapperX<ProjectAcceptanceRecordDO>()
+                    .eq(ProjectAcceptanceRecordDO::getProjectId, projectId)
+                    .eq(ProjectAcceptanceRecordDO::getAcceptanceType, ProjectAcceptanceTypeEnum.INITIAL.getType());
+            query.ne(ProjectAcceptanceRecordDO::getStatus, ProjectAcceptanceStatusEnum.VOIDED.getStatus());
+            if (currentRead) query.last("FOR UPDATE");
+            return selectList(query);
+        });
+    }
+
     default BigDecimal sumEffectiveInitialBatchQtyByProjectId(Long projectId) {
         QueryWrapper<ProjectAcceptanceRecordDO> query = new QueryWrapper<>();
         query.select("COALESCE(SUM(batch_qty), 0)")

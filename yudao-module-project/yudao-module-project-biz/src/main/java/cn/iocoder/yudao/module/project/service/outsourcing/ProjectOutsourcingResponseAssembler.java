@@ -63,6 +63,10 @@ public class ProjectOutsourcingResponseAssembler {
             if (response == null) continue;
             ProjectOutsourcingOrderDO order = orders.get(response.getOrderId());
             response.setOrderNo(order == null ? null : order.getOrderNo());
+            response.setVirtualFlow(order != null && Boolean.TRUE.equals(order.getVirtualFlow()));
+            response.setProductNameSnapshot(order == null ? null : order.getProductNameSnapshot());
+            response.setProductQtySnapshot(order == null ? null : order.getProductQtySnapshot());
+            response.setProductUnitSnapshot(order == null ? null : order.getProductUnitSnapshot());
             response.setConfirmedByName(userName(users, response.getConfirmedBy()));
             response.setReversedByName(userName(users, response.getReversedBy()));
             response.setConfirmReason(confirmationReason(confirmations.get(response.getId()), response.getProjectId()));
@@ -82,6 +86,10 @@ public class ProjectOutsourcingResponseAssembler {
             if (response == null) continue;
             ProjectOutsourcingOrderDO order = orders.get(response.getOrderId());
             response.setOrderNo(order == null ? null : order.getOrderNo());
+            response.setVirtualFlow(order != null && Boolean.TRUE.equals(order.getVirtualFlow()));
+            response.setProductNameSnapshot(order == null ? null : order.getProductNameSnapshot());
+            response.setProductQtySnapshot(order == null ? null : order.getProductQtySnapshot());
+            response.setProductUnitSnapshot(order == null ? null : order.getProductUnitSnapshot());
             if (order != null) {
                 // 收货原详情展示的订单快照，列表和详情使用同一来源，不查询实时供应商。
                 response.setPlanApprovalId(order.getPlanApprovalId());
@@ -116,6 +124,11 @@ public class ProjectOutsourcingResponseAssembler {
             if (response == null) continue;
             ProjectOutsourcingOrderDO order = orders.get(response.getOrderId());
             response.setOrderNo(order == null ? null : order.getOrderNo());
+            response.setVendorNameSnapshot(order == null ? null : order.getVendorNameSnapshot());
+            response.setVirtualFlow(order != null && Boolean.TRUE.equals(order.getVirtualFlow()));
+            response.setProductNameSnapshot(order == null ? null : order.getProductNameSnapshot());
+            response.setProductQtySnapshot(order == null ? null : order.getProductQtySnapshot());
+            response.setProductUnitSnapshot(order == null ? null : order.getProductUnitSnapshot());
             response.setConfirmedByName(userName(users, response.getConfirmedBy()));
             response.setReversedByName(userName(users, response.getReversedBy()));
             if (response.getOperationLogs() != null) {

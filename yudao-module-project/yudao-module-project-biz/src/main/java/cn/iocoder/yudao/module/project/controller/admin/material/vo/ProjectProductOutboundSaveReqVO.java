@@ -4,8 +4,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import javax.validation.Valid;
+import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.NotEmpty;
 import javax.validation.constraints.NotNull;
+import javax.validation.constraints.Positive;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -36,6 +38,10 @@ public class ProjectProductOutboundSaveReqVO {
     @Schema(description = "Vehicle number")
     private String vehicleNo;
 
+    @Schema(description = "当前仓库编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1024")
+    @NotBlank(message = "成品出库保存：请选择当前仓库")
+    private String warehouseId;
+
     @Schema(description = "Warehouse code", example = "A01")
     private String warehouseCode;
 
@@ -55,6 +61,10 @@ public class ProjectProductOutboundSaveReqVO {
 
     @Data
     public static class Item {
+
+        @NotNull(message = "成品出库明细：请选择仓库")
+        @Positive(message = "成品出库明细：仓库编号必须大于零")
+        private Long warehouseId;
 
         @Schema(description = "Item ID", example = "1024")
         private Long id;

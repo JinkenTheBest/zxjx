@@ -4,6 +4,8 @@ export type ProjectPlanApprovalType = string
 export type ProjectApplicationAction = 'EDIT' | 'SUBMIT' | 'DELETE' | 'WITHDRAW' | 'CHANGE'
 
 export interface ProjectPlanApprovalPageReqVO extends PageParam {
+  purchaseOnly?: boolean
+  excludeFullyInbound?: boolean
   planNo?: string
   projectId?: string
   planType?: ProjectPlanApprovalType
@@ -13,6 +15,8 @@ export interface ProjectPlanApprovalPageReqVO extends PageParam {
 }
 
 export interface ProjectPlanPurchaseItem {
+  ownerType?: 'PROJECT' | 'COMPANY'
+  specModel?: string
   projectId?: string
   projectName?: string
   id?: string
@@ -20,7 +24,7 @@ export interface ProjectPlanPurchaseItem {
   materialName?: string
   unit?: string
   qty: string
-  unitPrice: string
+  unitPrice?: string | null
 }
 
 export interface ProjectPlanApprovalVO {
@@ -74,6 +78,10 @@ export interface ProjectPlanApprovalSubmitReqVO {
 }
 
 export const ProjectPlanApprovalApi = {
+  isGeneralProcessConfigured: () => request.get<boolean>({ url: '/project/plan-approval/general-process-configured' }),
+  savePurchasePricing: (data: { taskId: string; items: { id: string; unitPrice: string }[] }) =>
+    request.put<boolean>({ url: '/project/plan-approval/purchase-pricing', data }),
+
   getPlanPage: async (params: ProjectPlanApprovalPageReqVO) => {
     return await request.get<PageResult<ProjectPlanApprovalVO[]>>({
       url: '/project/plan-approval/page',

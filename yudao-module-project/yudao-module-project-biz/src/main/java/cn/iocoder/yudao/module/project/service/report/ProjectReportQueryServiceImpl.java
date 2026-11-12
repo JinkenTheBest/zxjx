@@ -59,6 +59,7 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
     public ProjectReportQueryRespVO queryReport(ProjectReportQueryReqVO reqVO) {
         ProjectListViewDefDO reportDef = validateReportDef(reqVO.getReportCode());
         rejectDeferredCapabilities(reqVO);
+        ProjectReportMonthRange.of(reqVO.getReportCode(), reqVO.getStartMonth(), reqVO.getEndMonth());
 
         List<ProjectListColumnDefDO> visibleColumns = projectListColumnDefMapper.selectListByViewId(reportDef.getId())
                 .stream()
@@ -70,19 +71,31 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
         visibleColumns.forEach(column -> validateFieldSupported(column.getFieldCode()));
         List<String> groupBy = emptyFieldsIfNull(reqVO.getGroupBy());
         groupBy.forEach(this::validateFieldSupported);
-        List<ProjectListColumnDefDO> outputColumns = groupBy.isEmpty() ? visibleColumns
+        boolean detailReport = isDetailReport(reqVO.getReportCode());
+        List<ProjectListColumnDefDO> outputColumns = groupBy.isEmpty() || detailReport ? visibleColumns
                 : resolveGroupedColumns(visibleColumns, groupBy);
 
         ProjectReportExportResult exportResult = projectReportExportService.exportReport(
-                new ProjectReportExportReqVO().setReportCode(reqVO.getReportCode()).setAsOfDate(reqVO.getAsOfDate()));
+                new ProjectReportExportReqVO().setReportCode(reqVO.getReportCode()).setAsOfDate(reqVO.getAsOfDate())
+                        .setProjectId(reqVO.getProjectId())
+                        .setStartMonth(reqVO.getStartMonth()).setEndMonth(reqVO.getEndMonth()));
         List<ProjectReportExportRowRespVO> rows = new ArrayList<>(emptyIfNull(exportResult.getRows()));
         rows = applyFilters(rows, reqVO.getFilters());
 
         boolean includeItemDimensions = "cost_structure".equals(reqVO.getReportCode().trim()
                 .toLowerCase(Locale.ROOT).replace('-', '_'));
         List<Map<String, Object>> projectedRows;
-        if (groupBy.isEmpty()) {
+        if (groupBy.isEmpty() || detailReport) {
             applySorts(rows, reqVO.getSorts());
+            // 明细报表按所选字段排列，保留不同工序、项目及客户的原始粒度。
+            if (detailReport && !groupBy.isEmpty()) {
+                Comparator<ProjectReportExportRowRespVO> groupOrder = null;
+                for (String field : groupBy) {
+                    Comparator<ProjectReportExportRowRespVO> next = (left, right) -> compareValues(value(left, field), value(right, field));
+                    groupOrder = groupOrder == null ? next : groupOrder.thenComparing(next);
+                }
+                rows.sort(groupOrder);
+            }
             projectedRows = rows.stream()
                     .map(row -> projectRow(row, visibleColumns, includeItemDimensions))
                     .collect(Collectors.toList());
@@ -99,6 +112,11 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
                 .setTotal((long) projectedRows.size());
         projectReportPresentationRegistry.decorate(reqVO.getReportCode(), response, rows, !groupBy.isEmpty());
         return response;
+    }
+
+    private boolean isDetailReport(String reportCode) {
+        String code = reportCode.trim().toLowerCase(Locale.ROOT).replace('-', '_');
+        return "work_hours".equals(code) || "capacity_stats".equals(code) || "monthly_cutoff".equals(code);
     }
 
     private ProjectListViewDefDO validateReportDef(String reportCode) {
@@ -470,7 +488,8 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
                 "latest_status", "rework_cost_amount", "process_code", "process_name", "task_count",
                 "finished_task_count", "completion_rate", "customer_name", "period_start", "period_end",
                 "reconstruction_mode", "order_project_count", "order_amount", "approved_receipt_amount",
-                "approved_receipt_count");
+                "approved_receipt_count", "monthly_project_cost", "project_id", "process_task_id", "target_qty", "group_reported_qty",
+                "task_reported_qty", "task_progress_percent", "quantity_error");
         return names;
     }
 

@@ -114,10 +114,7 @@ public interface ProjectOutsourcingReceiptMapper extends BaseMapperX<ProjectOuts
 
     @Select("SELECT h.id FROM project_outsourcing_receipt h "
             + "WHERE h.order_id = #{orderId} AND h.tenant_id = #{tenantId} AND h.deleted = 0 "
-            + "AND h.status = 'CONFIRMED' ORDER BY (SELECT MAX(COALESCE(i.target_stock_ledger_id, "
-            + "i.source_stock_ledger_id)) FROM project_outsourcing_receipt_item i "
-            + "WHERE i.receipt_id = h.id AND i.tenant_id = #{tenantId} AND i.deleted = 0) DESC, "
-            + "h.id DESC FOR UPDATE")
+            + "AND h.status = 'CONFIRMED' ORDER BY h.confirmed_at DESC, h.id DESC FOR UPDATE")
     List<Long> selectConfirmedReceiptIdsByPostingOrderForUpdate(@Param("orderId") Long orderId,
                                                                  @Param("tenantId") Long tenantId);
 

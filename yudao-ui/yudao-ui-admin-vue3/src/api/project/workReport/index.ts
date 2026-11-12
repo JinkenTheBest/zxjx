@@ -17,9 +17,8 @@ export interface ProjectWorkReportSaveReqVO {
   reportUserId: string
   reportDeptId: string
   reportDate: string
-  workHours: string
-  progressPercent: string
-  reportContent: string
+  completedQty: string
+  reportContent?: string
   problemDesc?: string
   nextPlan?: string
   attachmentUrls?: string[]
@@ -39,6 +38,9 @@ export interface ProjectWorkReportVO {
   reportDeptId: string
   reportDate: string
   workHours?: string
+  completedQty?: string
+  processStatus?: string
+  currentProgressPercent?: string
   progressPercent?: string
   reportContent?: string
   problemDesc?: string

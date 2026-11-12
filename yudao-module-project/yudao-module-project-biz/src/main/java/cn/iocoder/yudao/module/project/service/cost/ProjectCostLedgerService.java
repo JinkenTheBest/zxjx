@@ -5,17 +5,19 @@ import cn.iocoder.yudao.module.project.controller.admin.ledger.vo.ProjectCostLed
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostApplyDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRequisitionDO;
-import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRequisitionItemDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectReworkRecordDO;
 
-import java.util.List;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 
 public interface ProjectCostLedgerService {
 
     Long createFromCostApply(ProjectCostApplyDO costApply);
 
-    Long createFromMaterialRequisition(ProjectMaterialRequisitionDO requisition,
-            List<ProjectMaterialRequisitionItemDO> items);
+    Long createForNewlyApprovedMaterialRequisition(ProjectMaterialRequisitionDO requisition,
+            BigDecimal bookingAmount, LocalDate occurDate, Long operatorUserId);
+
+    Long requireMaterialRequisitionCost(ProjectMaterialRequisitionDO requisition, LocalDate occurDate);
 
     Long createFromRework(ProjectReworkRecordDO rework);
 

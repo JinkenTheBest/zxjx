@@ -11,7 +11,7 @@ export type ProjectOperationLogObjectCode =
 export interface ProjectOperationLogObjectPageReqVO {
   pageNo: number
   pageSize: number
-  projectId: string | number
+  projectId?: string | number
   objectCode: ProjectOperationLogObjectCode
   bizId: string | number
 }

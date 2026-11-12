@@ -5,9 +5,8 @@ import { useAppStore } from '@/store/modules/app'
 import { ElScrollbar } from 'element-plus'
 import { Icon } from '@/components/Icon'
 import { Menu } from '@/layout/components/Menu'
-import { pathResolve } from '@/utils/routerHelper'
 import { cloneDeep } from 'lodash-es'
-import { filterMenusPath, initTabMap, tabPathMap } from './helper'
+import { findSidebarGroup } from '@/store/modules/sidebarNavigation'
 import { useDesign } from '@/hooks/web/useDesign'
 import { isUrl } from '@/utils/is'
 
@@ -30,7 +29,7 @@ export default defineComponent({
 
     const permissionStore = usePermissionStore()
 
-    const routers = computed(() => permissionStore.getRouters)
+    const routers = computed(() => permissionStore.getSidebarRouters)
 
     const tabRouters = computed(() => unref(routers).filter((v) => !v?.meta?.hidden))
 
@@ -40,36 +39,19 @@ export default defineComponent({
 
     onMounted(() => {
       if (unref(fixedMenu)) {
-        const path = `/${unref(currentRoute).path.split('/')[1]}`
-        const children = unref(tabRouters).find(
-          (v) =>
-            (v.meta?.alwaysShow || (v?.children?.length && v?.children?.length > 1)) &&
-            v.path === path
-        )?.children
+        const current = unref(currentRoute)
+        const group = findSidebarGroup(unref(tabRouters), (current.meta.activeMenu as string) || current.path)
+        const path = group?.path || ''
+        const children = group?.children
 
         tabActive.value = path
         if (children) {
           permissionStore.setMenuTabRouters(
-            cloneDeep(children).map((v) => {
-              v.path = pathResolve(unref(tabActive), v.path)
-              return v
-            })
+            cloneDeep(children)
           )
         }
       }
     })
-
-    watch(
-      () => routers.value,
-      (routers: AppRouteRecordRaw[]) => {
-        initTabMap(routers)
-        filterMenusPath(routers, routers)
-      },
-      {
-        immediate: true,
-        deep: true
-      }
-    )
 
     const showTitle = ref(true)
 
@@ -107,10 +89,7 @@ export default defineComponent({
         }
         if (unref(showMenu)) {
           permissionStore.setMenuTabRouters(
-            cloneDeep(item.children).map((v) => {
-              v.path = pathResolve(unref(tabActive), v.path)
-              return v
-            })
+            cloneDeep(item.children)
           )
         }
       } else {
@@ -122,11 +101,8 @@ export default defineComponent({
 
     // 设置高亮
     const isActive = (currentPath: string) => {
-      const { path } = unref(currentRoute)
-      if (tabPathMap[currentPath].includes(path)) {
-        return true
-      }
-      return false
+      const { path, meta } = unref(currentRoute)
+      return findSidebarGroup(unref(tabRouters), (meta.activeMenu as string) || path)?.path === currentPath
     }
 
     const mouseleave = () => {
@@ -155,8 +131,9 @@ export default defineComponent({
                   v.meta?.alwaysShow || (v?.children?.length && v?.children?.length > 1)
                     ? v
                     : {
+                        ...v,
                         ...(v?.children && v?.children[0]),
-                        path: pathResolve(v.path, (v?.children && v?.children[0])?.path as string)
+                        path: v.children?.[0]?.path || v.path
                       }
                 ) as AppRouteRecordRaw
                 return (

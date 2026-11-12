@@ -24,7 +24,6 @@ public class ProjectOutsourcingOrderItemReqVO {
     @Positive(message = "Return item ID must be positive")
     private Long returnOfItemId;
 
-    @NotNull(message = "Material ID cannot be empty")
     @Positive(message = "Material ID must be positive")
     private Long materialId;
 

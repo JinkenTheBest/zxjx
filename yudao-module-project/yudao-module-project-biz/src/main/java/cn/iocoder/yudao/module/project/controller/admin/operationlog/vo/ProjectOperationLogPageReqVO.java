@@ -16,7 +16,7 @@ import javax.validation.constraints.Positive;
 @ToString(callSuper = true)
 public class ProjectOperationLogPageReqVO extends PageParam {
 
-    @Schema(description = "项目 ID；多项目采购计划可不传", example = "100")
+    @Schema(description = "项目 ID；多项目采购计划、公司领料可不传，仍按原单可见范围授权", example = "100")
     @Positive(message = "项目 ID 必须大于 0")
     private Long projectId;
 

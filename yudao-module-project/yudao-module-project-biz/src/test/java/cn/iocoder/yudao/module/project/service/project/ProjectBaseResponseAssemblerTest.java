@@ -34,11 +34,33 @@ class ProjectBaseResponseAssemblerTest extends BaseMockitoUnitTest {
     @InjectMocks
     private ProjectBaseResponseAssembler assembler;
     @Mock
+    private cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTaskMapper projectProcessTaskMapper;
+    @Mock
     private AdminUserApi adminUserApi;
     @Mock
     private DeptApi deptApi;
     @Mock
     private ProjectContractMapper projectContractMapper;
+
+    @Mock
+    private cn.iocoder.yudao.module.project.service.customer.ProjectCustomerAssociationService customerAssociationService;
+    @Mock
+    private cn.iocoder.yudao.module.project.dal.mysql.report.ProjectWorkReportMapper projectWorkReportMapper;
+    @Mock
+    private ProjectAcceptanceProgressQuery projectAcceptanceProgressQuery;
+
+    @Test
+    void fill_batchesGeneratedQuantityLocksWithoutLockingOtherProjects() {
+        ProjectBaseRespVO first = new ProjectBaseRespVO(); first.setId(100L);
+        ProjectBaseRespVO second = new ProjectBaseRespVO(); second.setId(101L);
+        when(projectProcessTaskMapper.selectGeneratedProjectIds(Arrays.asList(100L, 101L)))
+                .thenReturn(Collections.singletonList(cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTaskDO.builder().projectId(100L).build()));
+        assembler.fill(Arrays.asList(first, second));
+        assertEquals(true, first.getProcessQuantityLocked());
+        assertEquals(false, second.getProcessQuantityLocked());
+        verify(projectProcessTaskMapper).selectGeneratedProjectIds(Arrays.asList(100L, 101L));
+        verifyNoMoreInteractions(projectProcessTaskMapper);
+    }
 
     @Test
     void fill_batchesReferencedNamesWithoutChangingRowsOrValues() {

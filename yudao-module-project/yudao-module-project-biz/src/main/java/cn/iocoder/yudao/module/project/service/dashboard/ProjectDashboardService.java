@@ -34,6 +34,10 @@ public interface ProjectDashboardService {
 
     ProjectDashboardCostStructureRespVO getCostStructure();
 
+    ProjectDashboardCostStructureRespVO getCostStructure(LocalDate start, LocalDate endExclusive);
+
+    ProjectDashboardCostStructureRespVO getCostStructure(LocalDate start, LocalDate endExclusive, Long projectId);
+
     ProjectDashboardReceiptTrendRespVO getReceiptTrend();
 
     ProjectDashboardWarningListRespVO getWarningList();
@@ -42,7 +46,13 @@ public interface ProjectDashboardService {
 
     ProjectDashboardMaterialRespVO getMaterial();
 
+    ProjectDashboardMaterialRespVO getMaterial(LocalDate start, LocalDate endExclusive);
+
     ProjectDashboardExpenseRespVO getExpense();
+
+    ProjectDashboardExpenseRespVO getExpense(LocalDate start, LocalDate endExclusive);
+
+    ProjectDashboardExpenseRespVO getExpense(LocalDate start, LocalDate endExclusive, Long projectId);
 
     ProjectDashboardOverdueRespVO getOverdueProjects();
 

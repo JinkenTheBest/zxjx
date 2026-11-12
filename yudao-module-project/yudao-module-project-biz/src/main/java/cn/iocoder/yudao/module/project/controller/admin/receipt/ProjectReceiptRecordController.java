@@ -35,7 +35,7 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 public class ProjectReceiptRecordController {
 
     @javax.annotation.Resource
-    private cn.iocoder.yudao.module.project.service.project.ProjectResponseNameAssembler projectNameAssembler;
+    private cn.iocoder.yudao.module.project.service.receipt.ProjectReceiptResponseAssembler projectNameAssembler;
 
     @Resource
     private ProjectReceiptRecordService projectReceiptRecordService;

@@ -34,7 +34,7 @@ class ProjectProcessProgressServiceTest extends BaseMockitoUnitTest {
 
     @Test
     void testRecalculateProjectProgress_usesTaskWeights() {
-        when(projectProcessTaskMapper.selectListByProjectIdForProgress(eq(10L))).thenReturn(Arrays.asList(
+        when(projectProcessTaskMapper.selectListByProjectIdForProgressCurrent(eq(10L))).thenReturn(Arrays.asList(
                 task("40.0000", "100.0000"),
                 task("60.0000", "50.0000")));
         when(projectBaseMapper.updateProgressForProcess(eq(10L), any(BigDecimal.class))).thenReturn(1);
@@ -46,7 +46,7 @@ class ProjectProcessProgressServiceTest extends BaseMockitoUnitTest {
 
     @Test
     void testRecalculateProjectProgress_fallsBackToAverageWhenTotalWeightIsZero() {
-        when(projectProcessTaskMapper.selectListByProjectIdForProgress(eq(10L))).thenReturn(Arrays.asList(
+        when(projectProcessTaskMapper.selectListByProjectIdForProgressCurrent(eq(10L))).thenReturn(Arrays.asList(
                 task("0.0000", "20.0000"),
                 task(null, "80.0000")));
         when(projectBaseMapper.updateProgressForProcess(eq(10L), any(BigDecimal.class))).thenReturn(1);
@@ -58,7 +58,7 @@ class ProjectProcessProgressServiceTest extends BaseMockitoUnitTest {
 
     @Test
     void testRecalculateProjectProgress_emptyTasksStoresZero() {
-        when(projectProcessTaskMapper.selectListByProjectIdForProgress(eq(10L))).thenReturn(Collections.emptyList());
+        when(projectProcessTaskMapper.selectListByProjectIdForProgressCurrent(eq(10L))).thenReturn(Collections.emptyList());
         when(projectBaseMapper.updateProgressForProcess(eq(10L), any(BigDecimal.class))).thenReturn(1);
 
         projectProcessProgressService.recalculateProjectProgress(10L);
@@ -69,7 +69,7 @@ class ProjectProcessProgressServiceTest extends BaseMockitoUnitTest {
     @ParameterizedTest
     @ValueSource(ints = {0, 2})
     void testRecalculateProjectProgress_nonSingleProjectUpdateFails(int actualRows) {
-        when(projectProcessTaskMapper.selectListByProjectIdForProgress(eq(10L))).thenReturn(Collections.emptyList());
+        when(projectProcessTaskMapper.selectListByProjectIdForProgressCurrent(eq(10L))).thenReturn(Collections.emptyList());
         when(projectBaseMapper.updateProgressForProcess(eq(10L), any(BigDecimal.class))).thenReturn(actualRows);
 
         IllegalStateException failure = assertThrows(IllegalStateException.class,

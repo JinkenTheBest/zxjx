@@ -19,12 +19,18 @@ const systemPageSegments = new Set([
 const projectPageComponents = new Set([
   'project/approval/index',
   'project/base/index',
+  'project/repairlabor/index',
+  'project/customer/index',
+  'project/freight/index',
+  'project/companycost/index',
+  'project/monthlyexpense/index',
   'project/contract/index',
   'project/costapply/index',
   'project/costledger/index',
   'project/deliverysignoff/index',
   'project/dispatchhistory/index',
   'project/material/index',
+  'project/warehouse/index',
   'project/material/inbound/index',
   'project/materialrequisition/index',
   'project/outsourcing/vendor/index',
@@ -33,6 +39,7 @@ const projectPageComponents = new Set([
   'project/outsourcing/receipt/index',
   'project/outsourcing/reconciliation/index',
   'project/planapproval/index',
+  'project/purchaseapproval/index',
   'project/processtemplate/index',
   'project/processtask/index',
   'project/process/handover/index',
@@ -43,6 +50,7 @@ const projectPageComponents = new Set([
   'project/receiptrecord/index',
   'project/reworkrecord/index',
   'project/stockledger/index',
+  'project/stockcostadjustment/index',
   'project/technicalprepare/index',
   'project/workreport/index',
   'project/ai/index',
@@ -63,7 +71,7 @@ const projectWorkflowGroupDefinitions = [
     componentName: 'ProjectBusinessGroup',
     name: '项目',
     icon: 'ep:folder-opened',
-    pages: new Set(['base', 'contract'])
+    pages: new Set(['base', 'contract', 'customer'])
   },
   {
     id: -9102,
@@ -74,8 +82,8 @@ const projectWorkflowGroupDefinitions = [
     pages: new Set([
       'cost-apply',
       'material-requisition',
-      'acceptance-application',
-      'plan-approval'
+      'plan-approval',
+      'purchase-approval'
     ])
   },
   {
@@ -96,6 +104,7 @@ const projectWorkflowGroupDefinitions = [
       'technical-prepare',
       'process-template',
       'process-task',
+      'repair-labor',
       'dispatch-history',
       'process-handover',
       'work-report'
@@ -107,7 +116,7 @@ const projectWorkflowGroupDefinitions = [
     componentName: 'ProjectWarehouseGroup',
     name: '仓库',
     icon: 'ep:box',
-    pages: new Set(['material', 'product-inbound', 'product-outbound', 'stock-ledger'])
+    pages: new Set(['warehouse', 'material', 'product-inbound', 'product-outbound', 'stock-ledger', 'stock-cost-adjustment'])
   },
   {
     id: -9106,
@@ -115,7 +124,7 @@ const projectWorkflowGroupDefinitions = [
     componentName: 'ProjectQualityGroup',
     name: '质量',
     icon: 'ep:checked',
-    pages: new Set(['acceptance-record', 'rework-record'])
+    pages: new Set(['acceptance-application', 'acceptance-record', 'rework-record'])
   },
   {
     id: -9107,
@@ -131,7 +140,14 @@ const projectWorkflowGroupDefinitions = [
     componentName: 'ProjectFinanceReportGroup',
     name: '财务报表',
     icon: 'ep:data-analysis',
-    pages: new Set(['receipt-record', 'cost-ledger', 'report'])
+    pages: new Set([
+      'receipt-record',
+      'cost-ledger',
+      'freight',
+      'company-cost',
+      'monthly-expense',
+      'report'
+    ])
   },
   {
     id: -9109,
@@ -214,6 +230,7 @@ const addAncestors = (record, recordsById, rootId, allowedIds) => {
 }
 
 const isAllowedSystemPage = (route) => {
+  if (normalizeComponent(route.component).startsWith('system/social/')) return false
   const signature = getRouteSignature(route)
   return [...systemPageSegments].some(
     (segment) =>
@@ -366,6 +383,80 @@ export const filterBusinessMenus = (routes = [], permissions = new Set()) =>
     }
     return []
   })
+
+/** 在已授权的业务分组中展示真实仓库，不生成菜单权限或单仓授权。 */
+export const withWarehouseNavigation = (groupedRoutes = [], warehouses = []) => {
+  const managementId = 'warehouse-management-directory'
+  const cloneRoute = (route) => ({
+    ...route,
+    ...(route.children ? { children: route.children.map(cloneRoute) } : {})
+  })
+  const hiddenPagePaths = new Set(['product-inbound', 'product-outbound', 'stock-ledger'])
+  return groupedRoutes.map((route) => {
+    const group = cloneRoute(route)
+    if (group.componentName !== 'ProjectWarehouseGroup') return group
+    const existingPages = (group.children || [])
+      .flatMap((page) => page.id === managementId ? page.children || [] : [page])
+      .filter((page) => page.id !== 'warehouse-detail-route' && !String(page.id).startsWith('warehouse-navigation-'))
+      .map((page) =>
+        hiddenPagePaths.has(normalizeProjectPath(page.path)) ? { ...page, visible: false } : page
+      )
+    const warehousePages = warehouses.map((warehouse) => {
+      const path = `/project/warehouse/view/${warehouse.id}`
+      return {
+        id: `warehouse-navigation-${warehouse.id}`,
+        parentId: group.id,
+        path,
+        menuPath: path,
+        name: warehouse.name,
+        status: warehouse.status,
+        component: `project/warehouse/detail?warehouseId=${warehouse.id}`,
+        componentName: `ProjectWarehouse_${warehouse.id}`,
+        visible: false,
+        keepAlive: true,
+        alwaysShow: false
+      }
+    })
+    const detailRoute = {
+      id: 'warehouse-detail-route',
+      parentId: group.id,
+      path: '/project/warehouse/view/:warehouseId',
+      name: '仓库详情',
+      component: 'project/warehouse/detail',
+      componentName: 'ProjectWarehouseDetail',
+      visible: false,
+      keepAlive: true,
+      alwaysShow: false
+    }
+    const catalog = existingPages.find((page) => normalizeProjectPath(page.path) === 'warehouse')
+    const management = catalog
+      ? { ...catalog, name: '仓库管理' }
+      : {
+          id: 'warehouse-navigation-list',
+          parentId: group.id,
+          path: '/project/warehouse',
+          menuPath: '/project/warehouse',
+          component: 'project/warehouse/index',
+          componentName: 'ProjectWarehouse',
+          name: '仓库管理',
+          icon: 'ep:box',
+          visible: true,
+          keepAlive: true,
+          alwaysShow: false
+        }
+    const pages = existingPages.map((page) => page === catalog ? management : page)
+    if (!catalog) pages.push(management)
+    return {
+      ...group,
+      children: [
+        ...pages.filter((page) => page.visible),
+        ...pages.filter((page) => !page.visible),
+        ...warehousePages,
+        detailRoute
+      ]
+    }
+  })
+}
 
 /**
  * 过滤菜单管理与授权页面使用的平面菜单记录。

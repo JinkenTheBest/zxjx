@@ -6,6 +6,9 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo.ProjectOutsourcingActionReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo.ProjectOutsourcingOrderPageReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo.ProjectOutsourcingOrderRespVO;
+import cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo.ProjectOutsourcingProjectProductRespVO;
+import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
+import cn.iocoder.yudao.module.project.service.outsourcing.ProjectOutsourcingProjectProductService;
 import cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo.ProjectOutsourcingOrderSaveReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingOrderDO;
 import cn.iocoder.yudao.module.project.service.outsourcing.ProjectOutsourcingOrderService;
@@ -49,6 +52,22 @@ public class ProjectOutsourcingOrderController {
 
     @Resource
     private ProjectOutsourcingResponseAssembler responseAssembler;
+
+    @Resource
+    private ProjectOutsourcingProjectProductService projectProductService;
+
+    @GetMapping("/project-product")
+    @Operation(summary = "读取有权项目的外协产品")
+    @PreAuthorize("@ss.hasAnyPermissions('project:outsourcing-order:create', 'project:outsourcing-order:update', 'project:outsourcing-order:query')")
+    public CommonResult<ProjectOutsourcingProjectProductRespVO> getProjectProduct(
+            @RequestParam("projectId") @Positive Long projectId) {
+        ProjectBaseDO project = projectProductService.getProjectProduct(projectId);
+        ProjectOutsourcingProjectProductRespVO response = new ProjectOutsourcingProjectProductRespVO();
+        response.setProductName(project.getProductName());
+        response.setProductQty(project.getProductQty() == null ? null : project.getProductQty().toPlainString());
+        response.setProductUnit(project.getProductUnit());
+        return success(response);
+    }
 
     @PostMapping("/create")
     @Operation(summary = "Create outsourcing order")

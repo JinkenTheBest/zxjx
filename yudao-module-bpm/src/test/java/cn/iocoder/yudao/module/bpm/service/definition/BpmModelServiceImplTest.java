@@ -39,6 +39,9 @@ class BpmModelServiceImplTest extends BaseMockitoUnitTest {
     private static final String TENANT_ID = "tenant-1";
     private static final Long MANAGER_ID = 30L;
 
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher applicationEventPublisher;
+
     @InjectMocks
     private BpmModelServiceImpl modelService;
 

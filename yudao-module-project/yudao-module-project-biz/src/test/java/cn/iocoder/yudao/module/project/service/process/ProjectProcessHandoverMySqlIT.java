@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogS
 import cn.iocoder.yudao.module.project.service.report.ProjectWorkReportService;
 import cn.iocoder.yudao.module.project.service.report.ProjectWorkReportServiceImpl;
 import cn.iocoder.yudao.module.project.service.technical.ProjectTechnicalPrepareService;
+import cn.iocoder.yudao.module.project.service.quality.ProjectAcceptanceApplicationService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -91,9 +92,15 @@ class ProjectProcessHandoverMySqlIT extends BaseDbUnitTest {
     private PlatformTransactionManager transactionManager;
 
     @MockBean
+    private cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseLockService monthlyExpenseLockService;
+    @MockBean
+    private cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseAllocationService monthlyExpenseAllocationService;
+    @MockBean
     private ProjectTechnicalPrepareService projectTechnicalPrepareService;
     @MockBean
     private ProjectDispatchHistoryService projectDispatchHistoryService;
+    @MockBean
+    private ProjectAcceptanceApplicationService projectAcceptanceApplicationService;
     @SpyBean
     private ProjectOperationLogService projectOperationLogService;
 

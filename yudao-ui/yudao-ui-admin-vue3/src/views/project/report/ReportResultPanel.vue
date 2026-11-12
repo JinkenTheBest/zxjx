@@ -14,7 +14,7 @@
     <el-alert v-if="exportErrorMessage" :closable="false" :title="exportErrorMessage" show-icon type="error" />
     <template v-if="result">
       <template v-if="result.sections?.length">
-        <section v-for="section in result.sections" :key="section.sectionCode" class="report-section">
+        <nav v-if="result.sections.length > 1" class="section-tabs" aria-label="查看维度"><el-button v-for="item in result.sections" :key="item.sectionCode" :type="activeSectionCode === item.sectionCode ? 'primary' : 'default'" @click="selectedSection = item.sectionCode">{{ item.title }}</el-button></nav><p v-if="normalizedCode === 'cost_structure'" class="scope-note">仅统计项目支出，不含公司成本。分类与来源是同一笔成本的两个查看方式，请勿重复相加。</p><section v-for="section in visibleSections" :key="section.sectionCode" class="report-section">
           <header><h3>{{ section.title }}</h3><span>{{ section.total }} {{ section.totalUnit }}</span></header>
           <div class="report-table-shell">
             <el-table v-loading="loading" class="report-table" :data="section.rows">
@@ -51,11 +51,15 @@ import ReportCharts from './ReportCharts.vue'
 const props = defineProps<{ result?: ProjectReportQueryRespVO; reportCode: string; reportName?: string; description?: string; loading?: boolean; errorMessage?: string; exportErrorMessage?: string }>()
 defineEmits<{ retry: [] }>()
 
+const selectedSection = ref('')
+const activeSectionCode = computed(() => props.result?.sections?.some(section => section.sectionCode === selectedSection.value) ? selectedSection.value : props.result?.sections?.find(section => section.columns.some(column => column.fieldCode === 'cost_type'))?.sectionCode || props.result?.sections?.[0]?.sectionCode)
+const visibleSections = computed(() => props.result?.sections?.filter(section => section.sectionCode === activeSectionCode.value) || [])
+watch(() => props.result, () => { selectedSection.value = '' })
 const normalizedCode = computed(() => normalizeDisplayReportCode(props.reportCode))
 const fallbackColumns = computed(() => getVisibleBusinessReportColumns(props.reportCode, props.result?.columns ?? []))
 const dateFields = new Set(['biz_date', 'receipt_date', 'plan_finish_date', 'period_start', 'period_end'])
 const moneyFields = new Set(['amount', 'contract_amount', 'received_amount', 'total_cost_amount', 'profit_amount', 'rework_cost_amount', 'receipt_amount', 'order_amount', 'approved_receipt_amount'])
-const percentFields = new Set(['progress_percent', 'profit_rate', 'rework_rate', 'completion_rate'])
+const percentFields = new Set(['progress_percent', 'task_progress_percent', 'profit_rate', 'rework_rate', 'completion_rate'])
 
 const formatSummary = (value: unknown) => {
   if (value == null || value === '') return '—'
@@ -65,7 +69,7 @@ const formatSummary = (value: unknown) => {
 const formatValue = (row: Record<string, unknown>, field: string) => {
   const value = row[field]
   if (value == null || value === '') return '—'
-  if (normalizedCode.value === 'cost_structure' && field === 'cost_type') return formatCostType(value)
+  if (['cost_structure', 'expense'].includes(normalizedCode.value) && field === 'cost_type') return formatCostType(value)
   if (normalizedCode.value === 'cost_structure' && field === 'source_type') return formatCostSource(value)
   if (dateFields.has(field)) return formatDisplayDate(value, '日期异常')
   if (moneyFields.has(field)) {
@@ -73,7 +77,6 @@ const formatValue = (row: Record<string, unknown>, field: string) => {
   }
   if (field === 'profit_rate') return `${formatDecimalDisplay(value, '—', 2)}%`
   if (percentFields.has(field)) return `${formatSummary(value)}%`
-  if (field === 'work_hours') return `${formatSummary(value)} 小时`
   if (field === 'item_name') return formatReportItem(props.reportCode, row.dimension ?? row.itemDimensions, value)
   return formatDecimalDisplay(formatBusinessReportValue(props.reportCode, field, value))
 }
@@ -88,4 +91,5 @@ const formatValue = (row: Record<string, unknown>, field: string) => {
 .report-table-shell { min-width: 0; overflow: hidden; } :deep(.report-table .el-table__header th.el-table__cell) { height: 36px; padding: 4px 0; color: var(--ui-navy-800); font-size: 12px; font-weight: 700; } :deep(.report-table .el-table__row td.el-table__cell) { height: 36px; padding: 4px 0; font-size: 12px; }
 .report-table-empty { display: flex; min-height: 210px; align-items: center; justify-content: center; flex-direction: column; gap: 7px; padding: 30px; color: var(--ui-blue-600); text-align: center; } .report-table-empty strong { color: var(--ui-text); } .report-table-empty--standalone { min-height: 300px; }
 @media (max-width: 860px) { .report-result-heading { align-items: flex-start; flex-direction: column; } .report-result-count { padding-left: 0; border-left: 0; } }
+.section-tabs{display:flex;flex-wrap:wrap;gap:8px;padding:18px 16px;border-bottom:1px solid var(--ui-border)}.section-tabs .el-button{margin-left:0}.scope-note{padding:10px 16px;margin:0;background:var(--ui-canvas)}
 </style>

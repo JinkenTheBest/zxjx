@@ -3,16 +3,24 @@
     <header class="plan-approval-page__header" aria-labelledby="plan-approval-title">
       <div>
         <p class="plan-approval-page__eyebrow">PROJECT CONTROL / APPROVAL</p>
-        <h1 id="plan-approval-title">计划审批</h1>
+        <h1 id="plan-approval-title">{{ pageTitle }}</h1>
         <p class="plan-approval-page__description">
-          管理各类项目计划，从草稿到审批流程保持可追溯。
+          {{ purchase ? '管理项目与公司采购，由采购节点填价后继续审批。' : '管理各类项目计划，从草稿到审批流程保持可追溯。' }}
         </p>
       </div>
       <div class="plan-approval-page__header-actions">
-        <el-button v-if="canConfigureProcess" plain @click="processSettingsRef?.open()">
-          <Icon class="mr-5px" icon="ep:setting" />审批流程设置
-        </el-button>
-        <el-button :loading="loading" plain @click="getList">
+        <div v-if="canConfigureProcess || !purchase" class="plan-approval-page__process-settings">
+          <el-button v-if="canConfigureProcess" plain @click="processSettingsRef?.open()">
+            <Icon class="mr-5px" icon="ep:setting" />审批流程设置
+          </el-button>
+          <p v-if="!purchase && (processLoading || processError || !processReady)"
+            class="plan-approval-page__process-notice"
+            :class="{ 'is-error': processError, 'is-loading': processLoading }"
+            role="status">
+            {{ processLoading ? '正在查询审批流程配置…' : processError || '审批流程未配置，无法发起审批。' }}
+          </p>
+        </div>
+        <el-button :loading="loading" plain @click="getList(); loadProcessStatus()">
           <Icon class="mr-5px" icon="ep:refresh" />刷新
         </el-button>
         <el-button
@@ -20,7 +28,7 @@
           v-hasPermi="['project:plan-approval:create']"
           @click="openForm('create')"
         >
-          <Icon class="mr-5px" icon="ep:plus" />新增计划审批
+          <Icon class="mr-5px" icon="ep:plus" />新增{{ pageTitle }}
         </el-button>
       </div>
     </header>
@@ -38,7 +46,7 @@
     </section>
 
     <ContentWrap class="plan-approval-filter-card" :body-style="{ padding: '20px 22px' }">
-      <div class="app-filter-heading"><div><span>FILTERS</span><h2>筛选计划审批</h2></div><p>按计划名称、项目、计划类型和审批状态定位记录</p></div>
+      <div class="app-filter-heading"><div><span>FILTERS</span><h2>筛选{{ pageTitle }}</h2></div><p>{{ purchase ? '按采购名称、项目和审批状态定位记录' : '按计划名称、项目、计划类型和审批状态定位记录' }}</p></div>
       <el-form
         ref="queryFormRef"
         class="-mb-15px"
@@ -46,12 +54,12 @@
         :model="queryParams"
         label-width="80px"
       >
-        <el-form-item label="计划名称" prop="planNo">
+        <el-form-item :label="purchase ? '采购名称' : '计划名称'" prop="planNo">
           <el-input
             v-model="queryParams.planNo"
             class="!w-220px"
             clearable
-            placeholder="请输入计划名称"
+            :placeholder="purchase ? '请输入采购名称' : '请输入计划名称'"
             @keyup.enter="handleQuery"
           />
         </el-form-item>
@@ -61,7 +69,7 @@
             class="!w-240px"
           />
         </el-form-item>
-        <el-form-item label="计划类型" prop="planType">
+        <el-form-item v-if="!purchase" label="计划类型" prop="planType">
           <el-input
             v-model="queryParams.planType"
             class="!w-180px"
@@ -93,7 +101,7 @@
       <div class="plan-approval-table-card__heading">
         <div>
           <span class="plan-approval-table-card__eyebrow">WORK QUEUE</span>
-          <h2>计划审批列表</h2>
+          <h2>{{ pageTitle }}列表</h2>
           <span class="plan-approval-table-card__count">共 {{ total }} 条记录</span>
         </div>
       </div>
@@ -102,17 +110,17 @@
         <el-button plain type="primary" @click="getList">重新加载</el-button>
       </div>
       <template v-else>
-        <el-table v-loading="loading" :data="list" empty-text="暂无计划审批">
-          <el-table-column fixed="left" label="计划名称" min-width="158" prop="planNo" show-overflow-tooltip />
+        <el-table v-loading="loading" :data="list" :empty-text="`暂无${pageTitle}`">
+          <el-table-column fixed="left" :label="purchase ? '采购名称' : '计划名称'" min-width="158" prop="planNo" show-overflow-tooltip />
           <el-table-column align="center" label="项目名称" prop="projectName" width="122"><template #default="{ row }">{{ formatBusinessName(row.projectName, row.projectId) }}</template></el-table-column>
-          <el-table-column label="计划类型" min-width="126" prop="planType">
+          <el-table-column v-if="!purchase" label="计划类型" min-width="126" prop="planType">
             <template #default="{ row }">{{ getPlanApprovalTypeLabel(row.planType) }}</template>
           </el-table-column>
           <el-table-column label="供应商" min-width="150" prop="supplier" show-overflow-tooltip>
             <template #default="{ row }">{{ row.supplier || '-' }}</template>
           </el-table-column>
           <el-table-column align="right" label="申请金额" prop="amount" width="126">
-            <template #default="{ row }">{{ formatDecimalDisplay(row.amount, '-') }}</template>
+            <template #default="{ row }">{{ isUnpricedPurchase(row) ? '待采购定价' : formatDecimalDisplay(row.amount, '-') }}</template>
           </el-table-column>
           <el-table-column align="right" label="预算金额" prop="budget" width="126">
             <template #default="{ row }">{{ row.budget || '-' }}</template>
@@ -148,7 +156,7 @@
               </el-button>
               <el-button
                 v-if="isPlanActionAllowed(row, 'submit')"
-                :disabled="isActionLoading(row.id)"
+                :disabled="isActionLoading(row.id) || !processReady"
                 :loading="isActionLoading(row.id)"
                 link
                 type="primary"
@@ -201,14 +209,14 @@
       v-model="withdrawDialogVisible"
       :before-close="handleWithdrawBeforeClose"
       :close-on-press-escape="!withdrawLoading"
-      title="撤回计划审批"
+      :title="`撤回${pageTitle}`"
       width="560px"
     >
       <el-alert
         class="mb-16px"
         :closable="false"
         show-icon
-        :title="`正在撤回计划 ${withdrawTarget?.planNo ?? '-'}`"
+        :title="`正在撤回${pageTitle} ${withdrawTarget?.planNo ?? '-'}`"
         type="warning"
       />
       <el-form label-width="90px">
@@ -238,14 +246,16 @@
 
     <ApprovalProcessSettings
       ref="processSettingsRef"
-      object-code="project_plan_approval"
-      object-name="计划审批"
+      :object-code="purchase ? 'project_plan_approval' : 'project_general_plan_approval'"
+      :object-name="purchase ? '采购' : '计划'"
+      @saved="loadProcessStatus"
     />
-    <PlanApprovalForm ref="formRef" @success="getList" />
+    <PlanApprovalForm :purchase="purchase" ref="formRef" @success="getList" />
   </main>
 </template>
 
 <script lang="ts" setup>
+import { isUnpricedPurchase } from './purchaseItems'
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
 import type { FormInstance } from 'element-plus'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
@@ -270,6 +280,37 @@ import {
 import { getPlanApprovalTypeLabel } from './planApprovalTypes'
 
 defineOptions({ name: 'ProjectPlanApproval' })
+const props = withDefaults(defineProps<{ purchase?: boolean }>(), { purchase: false })
+const pageTitle = computed(() => props.purchase ? '采购审批' : '计划审批')
+const processReady = ref(props.purchase)
+const processError = ref('')
+const processLoading = ref(!props.purchase)
+let processRequestVersion = 0
+let processStatusChecked = false
+const loadProcessStatus = async () => {
+  if (props.purchase) return
+  const version = ++processRequestVersion
+  processReady.value = false
+  processError.value = ''
+  processLoading.value = true
+  try {
+    const configured = await ProjectPlanApprovalApi.isGeneralProcessConfigured()
+    if (version === processRequestVersion) processReady.value = configured
+  } catch (error) {
+    if (version === processRequestVersion) {
+      console.error('计划审批流程配置读取失败', error)
+      processError.value = '审批流程配置读取失败，请刷新重试。'
+    }
+  } finally {
+    if (version === processRequestVersion) {
+      processLoading.value = false
+      processStatusChecked = true
+    }
+  }
+}
+onMounted(loadProcessStatus)
+onActivated(() => { if (processStatusChecked) void loadProcessStatus() })
+onBeforeUnmount(() => { processRequestVersion++ })
 
 type StatusTagType = 'success' | 'warning' | 'danger' | 'info' | 'primary'
 const statusOptions = [
@@ -341,7 +382,7 @@ const isPositiveLong = (value: string) => {
 const getList = async () => {
   await runLatestListRequest({
     request: ProjectPlanApprovalApi.getPlanPage,
-    args: [queryParams],
+    args: [{ ...queryParams, purchaseOnly: props.purchase }],
     onStart: () => {
       loading.value = true
       listError.value = ''
@@ -351,7 +392,7 @@ const getList = async () => {
       total.value = data.total
     },
     onError: () => {
-      listError.value = '计划审批列表加载失败，请重试'
+      listError.value = `${pageTitle.value}列表加载失败，请重试`
     },
     onFinish: () => {
       loading.value = false
@@ -400,18 +441,19 @@ const finishActionLoading = (id: string, token: number) => {
 }
 
 const handleSubmit = async (row: ProjectPlanApprovalVO) => {
+  if (!processReady.value) { message.warning(processError.value || `请先配置${pageTitle.value}流程`); return }
   if (!isPlanActionAllowed(row, 'submit') || isActionLoading(row.id)) return
   const actionToken = startActionLoading(row.id)
   try {
     // only dialog cancel/close is a no-op; request and unknown dialog failures propagate
     const submitted = await runConfirmedPlanAction({
       confirm: (content: string) => message.confirm(content),
-      content: `确认提交计划 ${row.planNo} 吗？提交后将进入审批流程，草稿内容不可再编辑。`,
+      content: `确认提交${pageTitle.value} ${row.planNo} 吗？提交后将进入审批流程，草稿内容不可再编辑。`,
       request: () => ProjectPlanApprovalApi.submitPlan({ id: row.id }),
-      onUnsuccessful: () => message.error('计划审批提交未成功，请重试')
+      onUnsuccessful: () => message.error(`${pageTitle.value}提交未成功，请重试`)
     })
     if (!submitted) return
-    message.success('计划审批已提交')
+    message.success(`${pageTitle.value}已提交`)
     await Promise.all([getList(), detailRef.value?.reloadIfOpen(row.id)])
   } finally {
     finishActionLoading(row.id, actionToken)
@@ -468,6 +510,7 @@ const submitWithdraw = async () => {
       request: () =>
         withdrawPlanWithConfirmation({
           plan: row,
+          objectName: pageTitle.value,
           reason: normalizedReason,
           warn: (content: string) => message.warning(content),
           confirm: (content: string) => message.confirm(content),
@@ -477,7 +520,7 @@ const submitWithdraw = async () => {
           },
           onUnsuccessful: () => {
             if (withdrawSessions.isActive(sessionId)) {
-              message.error('计划审批撤回未成功，请重试')
+              message.error(`${pageTitle.value}撤回未成功，请重试`)
             }
           }
         }),
@@ -486,7 +529,7 @@ const submitWithdraw = async () => {
       onFinish: () => undefined,
       onSuccess: async () => {
         withdrawDialogVisible.value = false
-        message.success('计划审批已撤回')
+        message.success(`${pageTitle.value}已撤回`)
         await getList()
         await detailRef.value?.reloadIfOpen(row.id)
       }
@@ -500,10 +543,10 @@ const handleDelete = async (row: ProjectPlanApprovalVO) => {
   if (!isPlanActionAllowed(row, 'delete') || isActionLoading(row.id)) return
   const actionToken = startActionLoading(row.id)
   try {
-    await message.confirm(`确认删除计划草稿 ${row.planNo} 吗？删除后不可恢复。`)
+    await message.confirm(`确认删除${pageTitle.value}草稿 ${row.planNo} 吗？删除后不可恢复。`)
     const result = await ProjectPlanApprovalApi.deletePlan(row.id)
-    if (result !== true) throw new Error('计划草稿删除未成功')
-    message.success('计划草稿已删除')
+    if (result !== true) throw new Error(`${pageTitle.value}草稿删除未成功`)
+    message.success(`${pageTitle.value}草稿已删除`)
     await getList()
   } catch (error) {
     if (error !== 'cancel' && error !== 'close') throw error
@@ -573,9 +616,27 @@ onMounted(getList)
 .plan-approval-page__header-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: flex-end;
   gap: 10px;
 }
+
+.plan-approval-page__process-settings {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.plan-approval-page__process-notice {
+  margin: 0;
+  max-width: 260px;
+  color: var(--ui-gold-700);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.plan-approval-page__process-notice.is-error { color: var(--ui-danger); }
+.plan-approval-page__process-notice.is-loading { color: var(--ui-text-secondary); }
 
 .plan-approval-page__status-strip {
   display: grid;

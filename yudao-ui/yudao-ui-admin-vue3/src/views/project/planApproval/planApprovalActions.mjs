@@ -68,6 +68,7 @@ export const runConfirmedPlanAction = async ({ confirm, content, request, onUnsu
 
 const runReasonedPlanAction = async ({
   plan,
+  objectName = '计划审批',
   reason,
   warn,
   confirm,
@@ -82,7 +83,7 @@ const runReasonedPlanAction = async ({
 
   return runConfirmedPlanAction({
     confirm,
-    content: `确认撤回计划 ${plan.planNo} 吗？撤回后当前审批流程将终止。`,
+    content: `确认撤回${objectName} ${plan.planNo} 吗？撤回后当前审批流程将终止。`,
     request: () => request(plan.id, normalizedReason),
     onUnsuccessful
   })

@@ -3,6 +3,8 @@ package cn.iocoder.yudao.module.project.dal.dataobject.material;
 import cn.iocoder.yudao.module.project.dal.dataobject.ProjectCreateOnlyDO;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -67,8 +69,10 @@ public class ProjectStockLedgerDO extends ProjectCreateOnlyDO {
     private String scopeChanges;
 
 
+    @TableField(insertStrategy = FieldStrategy.ALWAYS)
     private BigDecimal unitPrice;
 
+    @TableField(insertStrategy = FieldStrategy.ALWAYS)
     private BigDecimal amount;
 
     private String idempotencyKey;

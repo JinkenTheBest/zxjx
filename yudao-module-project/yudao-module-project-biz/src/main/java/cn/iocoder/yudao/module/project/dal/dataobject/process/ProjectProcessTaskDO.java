@@ -48,6 +48,10 @@ public class ProjectProcessTaskDO extends TenantBaseDO {
 
     private BigDecimal weightPercent;
 
+    private BigDecimal initialLaborAmount;
+
+    private BigDecimal targetQty;
+
     private Long ownerDeptId;
 
     private Long ownerUserId;

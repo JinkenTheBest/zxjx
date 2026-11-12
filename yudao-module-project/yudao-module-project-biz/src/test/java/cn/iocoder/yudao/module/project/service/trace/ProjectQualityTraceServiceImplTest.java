@@ -79,6 +79,39 @@ class ProjectQualityTraceServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private ProjectDeliverySignoffMapper projectDeliverySignoffMapper;
 
+    @Mock
+    private cn.iocoder.yudao.module.project.service.customer.ProjectCustomerAssociationService customerAssociationService;
+
+    @Test
+    void shouldFilterAndDisplayCurrentCustomerNameAfterRename() {
+        ProjectBaseDO project = project();
+        project.setCustomerId(90L);
+        project.setCustomerName("旧项目文本");
+        when(projectBaseMapper.selectListByIds(Collections.singleton(10L)))
+                .thenReturn(Collections.singletonList(project));
+        cn.iocoder.yudao.module.project.service.customer.ProjectCustomerAssociationService actual =
+                new cn.iocoder.yudao.module.project.service.customer.ProjectCustomerAssociationService();
+        cn.iocoder.yudao.module.project.dal.mysql.customer.ProjectCustomerMapper customers =
+                org.mockito.Mockito.mock(cn.iocoder.yudao.module.project.dal.mysql.customer.ProjectCustomerMapper.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(actual, "customerMapper", customers);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "customerAssociationService", actual);
+        when(customers.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(Collections.singletonList(cn.iocoder.yudao.module.project.dal.dataobject.customer.ProjectCustomerDO
+                        .builder().id(90L).customerName("客户新名称").build()));
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
+        try {
+            ProjectQualityTraceQueryDTO query = ProjectQualityTraceQueryDTO.builder()
+                    .projectId(10L).customerName("客户新名称").build();
+            PageResult<ProjectQualityTraceResultDTO> result = service.queryQualityTrace(query);
+            assertEquals(1L, result.getTotal());
+            assertEquals("客户新名称", result.getList().get(0).getCustomerName());
+            query.setCustomerName("旧项目文本");
+            assertEquals(0L, service.queryQualityTrace(query).getTotal());
+        } finally {
+            cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
+        }
+    }
+
     @Test
     void shouldBuildChronologicalTraceFromExistingFacts() {
         ProjectQualityTraceQueryDTO query = ProjectQualityTraceQueryDTO.builder().projectId(10L).build();

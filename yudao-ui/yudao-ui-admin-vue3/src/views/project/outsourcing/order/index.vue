@@ -139,7 +139,7 @@
               详情
             </el-button>
             <el-button
-              v-if="getOrderActions(row.status).edit"
+              v-if="getOrderActions(row.status, row.virtualFlow).edit"
               :disabled="actionLoading"
               link
               type="primary"
@@ -149,7 +149,7 @@
               编辑
             </el-button>
             <el-button
-              v-if="getOrderActions(row.status).release"
+              v-if="getOrderActions(row.status, row.virtualFlow).release"
               :disabled="actionLoading"
               link
               type="success"
@@ -159,7 +159,7 @@
               发布
             </el-button>
             <el-button
-              v-if="getOrderActions(row.status).cancel"
+              v-if="getOrderActions(row.status, row.virtualFlow).cancel"
               :disabled="actionLoading"
               link
               type="warning"
@@ -169,7 +169,7 @@
               取消
             </el-button>
             <el-button
-              v-if="getOrderActions(row.status).delete"
+              v-if="getOrderActions(row.status, row.virtualFlow).delete"
               :disabled="actionLoading"
               link
               type="danger"
@@ -249,16 +249,17 @@
         <section class="outsourcing-detail__section outsourcing-detail__section--table">
           <header><Icon icon="ep:list" /><h3>订单明细</h3></header>
           <div class="outsourcing-wide-table">
-          <el-table :data="detail.items ?? []" border max-height="360" size="small">
+          <el-table :data="detail.virtualFlow ? (detail.items ?? []).filter(item => item.itemRole === 'INPUT') : (detail.items ?? [])" border max-height="360" size="small">
           <el-table-column type="index" label="序号" width="70" />
-          <el-table-column align="center" label="角色" width="80">
+          <el-table-column v-if="!detail.virtualFlow" align="center" label="角色" width="80">
             <template #default="{ row }">{{ itemRoleLabel(row.itemRole) }}</template>
           </el-table-column>
-          <el-table-column label="物料编码" min-width="130" prop="materialCodeSnapshot" show-overflow-tooltip />
-          <el-table-column label="物料名称" min-width="160" prop="materialNameSnapshot" />
-          <el-table-column label="规格" min-width="120" prop="specModelSnapshot" />
-          <el-table-column align="center" label="单位" width="80" prop="unitSnapshot" />
-          <el-table-column align="right" label="计划数量" width="120" prop="plannedQuantity" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
+          <el-table-column v-if="!detail.virtualFlow" label="物料编码" min-width="130" prop="materialCodeSnapshot" show-overflow-tooltip />
+          <el-table-column label="产品名称" min-width="160" show-overflow-tooltip><template #default="{ row }">{{ detail.virtualFlow ? (detail.productNameSnapshot || '未命名产品') : row.materialNameSnapshot }}</template></el-table-column>
+          <el-table-column v-if="!detail.virtualFlow" label="规格" min-width="120" prop="specModelSnapshot" />
+          <el-table-column align="center" label="单位" width="80"><template #default="{ row }">{{ (detail.virtualFlow ? detail.productUnitSnapshot : row.unitSnapshot) || '—' }}</template></el-table-column>
+          <el-table-column v-if="detail.virtualFlow" label="项目数量" min-width="110" show-overflow-tooltip><template #default>{{ detail.productQtySnapshot ?? '—' }}</template></el-table-column>
+          <el-table-column align="right" :label="detail.virtualFlow ? '送修数量' : '计划数量'" width="120" prop="plannedQuantity" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
           <el-table-column align="right" label="含税单价" width="120" prop="taxIncludedUnitPrice" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
           <el-table-column align="right" label="税率" width="100">
             <template #default="{ row }">{{ formatDecimalDisplay(row.taxRate) }}%</template>
@@ -280,7 +281,7 @@
         <div class="outsourcing-drawer-footer">
           <el-button @click="detailVisible = false">关闭</el-button>
           <el-button
-            v-if="detail && getOrderActions(detail.status).edit"
+            v-if="detail && getOrderActions(detail.status, detail.virtualFlow).edit"
             type="primary"
             v-hasPermi="['project:outsourcing-order:update']"
             @click="editDetail"
@@ -569,10 +570,10 @@ const actionTitle = computed(() => {
 const actionHint = computed(() => {
   if (actionType.value === 'delete') return '仅草稿可删除，删除后不可恢复。'
   if (actionType.value === 'cancel') return '仅尚未发生确认子单据的已发布订单可取消。'
-  return '发布会冻结供应商、物料、价格与税率快照，发布后不可编辑。'
+  return '发布会冻结供应商、项目产品、价格与税率快照，发布后不可编辑。'
 })
 const openActionDialog = (action: OrderAction, row: ProjectOutsourcingOrderVO) => {
-  const visibility = getOrderActions(row.status)
+  const visibility = getOrderActions(row.status, row.virtualFlow)
   if (!visibility[action]) throw new Error(`订单状态 ${row.status} 不允许执行 ${action}`)
   orderActionRequest.begin()
   actionType.value = action

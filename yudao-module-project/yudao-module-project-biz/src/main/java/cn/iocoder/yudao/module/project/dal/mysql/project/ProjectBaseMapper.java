@@ -32,7 +32,7 @@ public interface ProjectBaseMapper extends BaseMapperX<ProjectBaseDO> {
         if (projectIds == null || projectIds.isEmpty()) return Collections.emptyList();
         return DataPermissionUtils.executeIgnore(
                 () -> selectList(new LambdaQueryWrapperX<ProjectBaseDO>()
-                        .select(ProjectBaseDO::getId, ProjectBaseDO::getProjectName, ProjectBaseDO::getProjectCode)
+                        .select(ProjectBaseDO::getId, ProjectBaseDO::getProjectName, ProjectBaseDO::getProjectCode, ProjectBaseDO::getProjectType)
                         .in(ProjectBaseDO::getId, projectIds)));
     }
 
@@ -42,6 +42,7 @@ public interface ProjectBaseMapper extends BaseMapperX<ProjectBaseDO> {
         return DataPermissionUtils.executeIgnore(
                 () -> selectPage(reqVO, new LambdaQueryWrapperX<ProjectBaseDO>()
                         .eqIfPresent(ProjectBaseDO::getId, reqVO.getId())
+                        .eqIfPresent(ProjectBaseDO::getProjectType, reqVO.getProjectType())
                         .likeIfPresent(ProjectBaseDO::getProjectCode, reqVO.getProjectCode())
                         .likeIfPresent(ProjectBaseDO::getProjectName, reqVO.getProjectName())
                         .and(StrUtil.isNotBlank(reqVO.getKeyword()), query -> query
@@ -49,7 +50,7 @@ public interface ProjectBaseMapper extends BaseMapperX<ProjectBaseDO> {
                                 .like(ProjectBaseDO::getProjectName, reqVO.getKeyword()))
                         .orderByDesc(ProjectBaseDO::getId)
                         .in(ProjectBaseDO::getId, projectIds)
-                        .select(ProjectBaseDO::getId, ProjectBaseDO::getProjectName, ProjectBaseDO::getProjectCode)));
+                        .select(ProjectBaseDO::getId, ProjectBaseDO::getProjectName, ProjectBaseDO::getProjectCode, ProjectBaseDO::getProjectType)));
     }
 
     /** 当前租户的精简项目选项，不查询客户、金额等业务字段。 */
@@ -57,25 +58,31 @@ public interface ProjectBaseMapper extends BaseMapperX<ProjectBaseDO> {
         return selectPage(reqVO, new LambdaQueryWrapperX<ProjectBaseDO>()
                 .eq(ProjectBaseDO::getTenantId, tenantId)
                 .eqIfPresent(ProjectBaseDO::getId, reqVO.getId())
+                .eqIfPresent(ProjectBaseDO::getProjectType, reqVO.getProjectType())
                 .likeIfPresent(ProjectBaseDO::getProjectCode, reqVO.getProjectCode())
                 .likeIfPresent(ProjectBaseDO::getProjectName, reqVO.getProjectName())
                 .and(StrUtil.isNotBlank(reqVO.getKeyword()), query -> query
                         .like(ProjectBaseDO::getProjectCode, reqVO.getKeyword()).or()
                         .like(ProjectBaseDO::getProjectName, reqVO.getKeyword()))
                 .orderByDesc(ProjectBaseDO::getId)
-                .select(ProjectBaseDO::getId, ProjectBaseDO::getProjectName, ProjectBaseDO::getProjectCode));
+                .select(ProjectBaseDO::getId, ProjectBaseDO::getProjectName, ProjectBaseDO::getProjectCode, ProjectBaseDO::getProjectType));
     }
 
     default PageResult<ProjectBaseDO> selectPage(ProjectBasePageReqVO reqVO) {
         return selectPage(reqVO, new LambdaQueryWrapperX<ProjectBaseDO>()
                 .eqIfPresent(ProjectBaseDO::getId, reqVO.getId())
+                .eqIfPresent(ProjectBaseDO::getProjectType, reqVO.getProjectType())
                 .likeIfPresent(ProjectBaseDO::getProjectCode, reqVO.getProjectCode())
                 .likeIfPresent(ProjectBaseDO::getProjectName, reqVO.getProjectName())
-                .likeIfPresent(ProjectBaseDO::getCustomerName, reqVO.getCustomerName())
+                .eqIfPresent(ProjectBaseDO::getCustomerId, reqVO.getCustomerId())
                 .eqIfPresent(ProjectBaseDO::getContractId, reqVO.getContractId())
                 .eqIfPresent(ProjectBaseDO::getOwnerUserId, reqVO.getOwnerUserId())
                 .eqIfPresent(ProjectBaseDO::getOwnerDeptId, reqVO.getOwnerDeptId())
                 .eqIfPresent(ProjectBaseDO::getStatus, reqVO.getStatus())
+                .apply(StrUtil.isNotBlank(reqVO.getCustomerName()),
+                        "EXISTS (SELECT 1 FROM project_customer c WHERE c.id = project_base.customer_id"
+                        + " AND c.tenant_id = project_base.tenant_id AND c.deleted = 0 AND c.customer_name LIKE {0})",
+                        "%" + reqVO.getCustomerName() + "%")
                 .and(StrUtil.isNotBlank(reqVO.getKeyword()), query -> query
                         .like(ProjectBaseDO::getProjectCode, reqVO.getKeyword())
                         .or()
@@ -87,7 +94,10 @@ public interface ProjectBaseMapper extends BaseMapperX<ProjectBaseDO> {
             String customerName) {
         return selectPage(pageParam, new LambdaQueryWrapperX<ProjectBaseDO>()
                 .likeIfPresent(ProjectBaseDO::getProductName, productName)
-                .likeIfPresent(ProjectBaseDO::getCustomerName, customerName)
+                .apply(StrUtil.isNotBlank(customerName),
+                        "EXISTS (SELECT 1 FROM project_customer c WHERE c.id = project_base.customer_id"
+                        + " AND c.tenant_id = project_base.tenant_id AND c.deleted = 0 AND c.customer_name LIKE {0})",
+                        "%" + customerName + "%")
                 .orderByDesc(ProjectBaseDO::getId));
     }
 
@@ -104,7 +114,7 @@ public interface ProjectBaseMapper extends BaseMapperX<ProjectBaseDO> {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         return DataPermissionUtils.executeIgnore(() -> selectOne(new LambdaQueryWrapperX<ProjectBaseDO>()
                 .select(ProjectBaseDO::getId, ProjectBaseDO::getStatus,
-                        ProjectBaseDO::getAcceptanceStatus, ProjectBaseDO::getProductQty)
+                        ProjectBaseDO::getAcceptanceStatus, ProjectBaseDO::getProductQty, ProjectBaseDO::getProjectType)
                 .eq(ProjectBaseDO::getId, id)
                 .eq(ProjectBaseDO::getTenantId, tenantId)));
     }
@@ -114,7 +124,7 @@ public interface ProjectBaseMapper extends BaseMapperX<ProjectBaseDO> {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         return DataPermissionUtils.executeIgnore(() -> selectOne(new LambdaQueryWrapperX<ProjectBaseDO>()
                 .select(ProjectBaseDO::getId, ProjectBaseDO::getStatus,
-                        ProjectBaseDO::getAcceptanceStatus, ProjectBaseDO::getProductQty)
+                        ProjectBaseDO::getAcceptanceStatus, ProjectBaseDO::getProductQty, ProjectBaseDO::getProjectType)
                 .eq(ProjectBaseDO::getId, id)
                 .eq(ProjectBaseDO::getTenantId, tenantId)
                 .last("FOR UPDATE")));

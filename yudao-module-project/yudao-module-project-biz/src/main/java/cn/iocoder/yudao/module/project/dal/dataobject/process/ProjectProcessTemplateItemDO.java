@@ -39,6 +39,14 @@ public class ProjectProcessTemplateItemDO extends TenantBaseDO {
 
     private BigDecimal weightPercent;
 
+    /** 整道工序固定总费用，不是单价。 */
+    private BigDecimal initialLaborAmount;
+    private BigDecimal targetQty;
+    @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
+    private java.time.LocalDate planStartDate;
+    @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
+    private java.time.LocalDate planFinishDate;
+
     private Long defaultOwnerDeptId;
 
     private Long defaultOwnerUserId;

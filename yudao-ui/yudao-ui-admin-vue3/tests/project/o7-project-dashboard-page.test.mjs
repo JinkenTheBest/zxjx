@@ -22,6 +22,7 @@ const pageFile = path.join(appRoot, 'src/views/project/dashboard/index.vue')
 const pageId = '\0pc-dashboard-page:' + pageFile
 const warningHintFile = path.join(appRoot, 'src/views/project/shared/InventoryWarningRuleHint.vue')
 const warningHintId = '\0pc-dashboard-warning-hint:' + warningHintFile
+const companyOverviewId = '\0pc-dashboard-company-overview'
 const ids = { vue: '@pc-dashboard-vue', api: '@pc-dashboard-api', user: '@pc-dashboard-user', router: '@pc-dashboard-router', panel: '@pc-dashboard-panel', metric: '@pc-dashboard-metric', chart: '@pc-dashboard-chart', format: '@pc-dashboard-format' }
 
 const deferred = () => {
@@ -85,7 +86,9 @@ const virtualPlugin = {
   name: 'pc-dashboard-page-test-virtuals',
   resolveId(id) {
     if (id === pageId || Object.values(ids).includes(id)) return id
+    if (id === '../companyCost/CompanyCostOverview.vue') return companyOverviewId
     if (id === '@/utils/dateDisplay') return path.join(appRoot, 'src/utils/dateDisplay.ts').replaceAll('\\', '/')
+    if (id === '@/utils/numberDisplay') return path.join(appRoot, 'src/utils/numberDisplay.ts').replaceAll('\\', '/')
     if (id === '@/views/project/shared/businessDisplay') return path.join(appRoot, 'src/views/project/shared/businessDisplay.ts').replaceAll('\\', '/')
     if (id === warningHintId || id === '@/views/project/shared/InventoryWarningRuleHint.vue') return warningHintId
     if (id.endsWith('/project/dashboard/index.vue')) return pageId
@@ -93,6 +96,7 @@ const virtualPlugin = {
   },
   async load(id) {
     if (id === ids.vue) return vueBridge
+    if (id === companyOverviewId) return 'export default { render: () => null, methods: { refresh() {} } }'
     if (id === ids.api) return [
       'export const ProjectDashboardApi = {',
       'getSummary: () => { globalThis.__pcDashboard.summaryCalls += 1; return globalThis.__pcDashboard.summary() },',
@@ -105,7 +109,7 @@ const virtualPlugin = {
       '}'
     ].join('\n')
     if (id === ids.user) return 'export const useUserStore = () => ({ getPermissions: globalThis.__pcDashboard.permissions, getRoles: [] })'
-    if (id === ids.router) return 'export const useRouter = () => ({ push: (target) => { globalThis.__pcDashboard.lastRoute = target } })'
+    if (id === ids.router) return "export const useRouter = () => ({ hasRoute: name => name === 'ProjectMaterial', push: (target) => { globalThis.__pcDashboard.lastRoute = target } })"
     if (id === ids.panel) return [
       'import { defineComponent, h } from ' + JSON.stringify(ids.vue),
       "export default defineComponent({ props: ['title', 'loading', 'empty', 'emptyText'], setup(props, context) {",
@@ -178,13 +182,17 @@ before(async () => {
 after(async () => { await server.close() })
 beforeEach(() => resetState())
 
-test('dashboard renders the real inventory warning rule through the panel extra slot', async () => {
+test('dashboard renders the inventory warning rule and safety stock entry when there are no warnings', async () => {
   const root = mount()
   await flush()
   const hint = findNodes(root, (node) => node.type === 'button' && node.props.class === 'inventory-rule-hint')[0]
   assert.ok(hint)
   assert.match(hint.props['aria-label'], /可用库存 ≤ 安全库存 × 1\.3 时预警/)
   assert.match(hint.props['aria-label'], /高于 78 解除预警/)
+  const settings = findNodes(root, (node) => node.type === 'button' && text(node) === '设置安全库存')[0]
+  assert.ok(settings)
+  settings.props.onClick()
+  assert.equal(state.lastRoute.path, '/project/material')
 })
 
 test('dashboard real SFC keeps chart data and successful sections when summary fails', async () => {

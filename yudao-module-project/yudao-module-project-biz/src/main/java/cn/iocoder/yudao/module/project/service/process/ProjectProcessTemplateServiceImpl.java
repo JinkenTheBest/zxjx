@@ -135,12 +135,15 @@ public class ProjectProcessTemplateServiceImpl implements ProjectProcessTemplate
     }
 
     private void validateItemWeights(List<ProjectProcessTemplateSaveReqVO.Item> items) {
+        int index = 0;
         for (ProjectProcessTemplateSaveReqVO.Item item : items) {
             BigDecimal weightPercent = item.getWeightPercent();
             if (weightPercent == null || weightPercent.compareTo(MIN_WEIGHT) < 0
                     || weightPercent.compareTo(MAX_WEIGHT) > 0) {
                 throw exception(PROCESS_TEMPLATE_WEIGHT_INVALID);
             }
+            ProjectProcessPlanPolicy.validate(item.getInitialLaborAmount(), item.getTargetQty(),
+                    item.getPlanStartDate(), item.getPlanFinishDate(), "工序模板第" + (++index) + "行保存");
         }
     }
 
@@ -174,6 +177,10 @@ public class ProjectProcessTemplateServiceImpl implements ProjectProcessTemplate
         snapshot.put("processName", item.getProcessName());
         snapshot.put("sortNo", item.getSortNo());
         snapshot.put("weightPercent", item.getWeightPercent());
+        snapshot.put("initialLaborAmount", item.getInitialLaborAmount());
+        snapshot.put("targetQty", item.getTargetQty());
+        snapshot.put("planStartDate", item.getPlanStartDate());
+        snapshot.put("planFinishDate", item.getPlanFinishDate());
         snapshot.put("defaultOwnerDeptId", item.getDefaultOwnerDeptId());
         snapshot.put("defaultOwnerUserId", item.getDefaultOwnerUserId());
         snapshot.put("remark", item.getRemark());

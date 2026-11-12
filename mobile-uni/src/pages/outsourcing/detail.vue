@@ -1,0 +1,52 @@
+<script setup lang="ts">
+import { onLoad } from '@dcloudio/uni-app'
+import BusinessState from '@/components/BusinessState.vue'
+import ReconciliationAmounts from './ReconciliationAmounts.vue'
+import ReconciliationPreview from './ReconciliationPreview.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import { normalizeLongId } from '@/domain/longId'
+import { useBusinessDetail } from '@/platform/useBusinessDetail'
+import { ref } from 'vue'
+import { getOutsourcingDetail, type OutsourcingRow, type OutsourcingType } from '@/api/outsourcing'
+import { formatDate, formatNumber } from '@/domain/businessDisplay'
+const definitions = {
+  vendor: { title: '外协供应商', permission: 'project:outsourcing-vendor' }, order: { title: '外协订单', permission: 'project:outsourcing-order' },
+  issue: { title: '外协发出', permission: 'project:outsourcing-issue' }, receipt: { title: '外协返回', permission: 'project:outsourcing-receipt' },
+  reconciliation: { title: '外协对账', permission: 'project:outsourcing-reconciliation' }
+} as const
+const type = ref<OutsourcingType>('order'), invalidType = ref(false)
+const { id, detail, loading, error, load } = useBusinessDetail('外协详情读取', () => `${definitions[type.value].permission}:query`, value => {
+  if (invalidType.value) throw new Error('外协详情读取：业务类型无效')
+  return getOutsourcingDetail(type.value, value)
+})
+onLoad(query => {
+  id.value = normalizeLongId(query?.id) || ''
+  const value = String(query?.type || 'order')
+  invalidType.value = !Object.prototype.hasOwnProperty.call(definitions, value)
+  if (!invalidType.value) type.value = value as OutsourcingType
+})
+const numberOf = (row: OutsourcingRow) => ({vendor:row.vendorCode,order:row.orderNo,issue:row.issueNo,receipt:row.receiptNo,reconciliation:row.reconciliationNo}[type.value] || '单号不可用')
+const itemLabel = (value?: string) => ({INPUT:'送修产品',OUTPUT:'维修返回产品',REPAIRED_RETURN:'修好返回',UNUSED_INPUT_RETURN:'未修好返回'}[value||''] || '维修产品')
+const statusLabel = (value?: string) => ({ ACTIVE: '启用', DISABLED: '停用', DRAFT: '草稿', RELEASED: '已发布', IN_PROGRESS: '进行中', PARTIALLY_RECEIVED: '部分返回', PENDING_RECONCILIATION: '待对账', RECONCILED: '已对账', CANCELLED: '已取消', CONFIRMED: '已确认', REVERSED: '已冲销' }[value || ''] || '未知状态')
+const isHistorical = (row: OutsourcingRow) => type.value !== 'vendor' && row.virtualFlow !== true
+</script>
+<template>
+<view class="business-page secondary-page">
+<PageHeader title="外协详情" back />
+<BusinessState v-if="loading" type="loading" title="正在读取外协详情" />
+<BusinessState v-else-if="error" type="error" title="外协详情加载失败" :description="error" @click="load" />
+<template v-else-if="detail">
+<view v-if="isHistorical(detail)" class="history-tag">历史实仓单据 · 只读</view>
+    <view class="form-card zx-card info-section"><text class="info-section-title">{{ numberOf(detail) }}</text><view class="detail-list"><view v-for="item in [['项目',detail.projectName||'—'],['供应商',detail.vendorName||detail.vendorNameSnapshot||'—'],['状态',statusLabel(detail.status)],['创建时间',formatDate(detail.createTime,true)]]" :key="String(item[0])" class="detail-row"><text>{{ item[0] }}</text><text>{{ item[1] }}</text></view></view></view>
+    <view class="form-card zx-card info-section"><text class="info-section-title">产品与费用</text><view class="detail-list"><view v-for="item in [['产品',detail.productNameSnapshot||'产品未命名'],['项目数量',`${formatNumber(detail.productQtySnapshot)} ${detail.productUnitSnapshot||''}`],['应付/服务费',`${formatNumber(detail.payableAmount ?? detail.serviceGrossAmount)} 元`]]" :key="String(item[0])" class="detail-row"><text>{{ item[0] }}</text><text>{{ item[1] }}</text></view></view></view>
+    <ReconciliationPreview v-if="type === 'reconciliation' && detail.virtualFlow === true && detail.status === 'DRAFT'" :key="detail.id" :id="detail.id" />
+    <ReconciliationAmounts v-if="type === 'reconciliation' && (detail.status === 'CONFIRMED' || detail.status === 'REVERSED')" :detail="detail" />
+    <view class="form-card zx-card info-section"><text class="info-section-title">计划与说明</text><view class="detail-list"><view v-for="item in [['计划开始',formatDate(detail.plannedStartDate)],['计划结束',formatDate(detail.plannedEndDate)],['备注',detail.remark||'—']]" :key="String(item[0])" class="detail-row"><text>{{ item[0] }}</text><text>{{ item[1] }}</text></view></view></view>
+    <view v-if="detail.items?.length" class="form-card zx-card info-section"><text class="info-section-title">产品明细</text><view v-for="(item,index) in detail.items" :key="item.id||index" class="item-card"><text>明细 {{ index+1 }} · {{ itemLabel(item.itemType||item.itemRole) }}</text><text>数量 {{ formatNumber(item.quantity||item.plannedQuantity) }} {{ item.unitSnapshot||'' }}</text><text v-if="item.taxIncludedUnitPrice">服务单价 {{ formatNumber(item.taxIncludedUnitPrice) }} 元</text></view></view>
+</template><view class="empty-gap" /></view>
+</template>
+<style scoped>
+.history-tag{display:inline-flex;margin-bottom:14rpx;padding:7rpx 12rpx;border-radius:999rpx;background:#f1f3f5;color:#68727d;font-size:18rpx}
+.detail-card{margin-top:20rpx}.detail-head{display:flex;align-items:center;justify-content:space-between}
+.item-card{display:flex;flex-direction:column;gap:7rpx;margin-top:14rpx;padding:17rpx;border-radius:15rpx;background:var(--zx-color-primary-soft);font-size:21rpx}.item-card text:first-child{font-weight:800}
+</style>

@@ -26,6 +26,11 @@ public interface ProjectProductOutboundMapper extends BaseMapperX<ProjectProduct
                 .eqIfPresent(ProjectProductOutboundDO::getProjectId, reqVO.getProjectId())
                 .likeIfPresent(ProjectProductOutboundDO::getCustomerName, reqVO.getCustomerName())
                 .eqIfPresent(ProjectProductOutboundDO::getStatus, reqVO.getStatus())
+                .apply(reqVO.getWarehouseId() != null, "EXISTS (SELECT 1 FROM project_product_outbound_item wi"
+                        + " WHERE wi.outbound_id = project_product_outbound.id"
+                        + " AND wi.tenant_id = project_product_outbound.tenant_id"
+                        + " AND wi.deleted = 0 AND wi.warehouse_id = {0})",
+                        reqVO.getWarehouseId() == null ? null : Long.valueOf(reqVO.getWarehouseId()))
                 .orderByDesc(ProjectProductOutboundDO::getId));
     }
 

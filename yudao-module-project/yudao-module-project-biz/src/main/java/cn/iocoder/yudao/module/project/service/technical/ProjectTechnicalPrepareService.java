@@ -10,6 +10,8 @@ import java.util.List;
 
 public interface ProjectTechnicalPrepareService {
 
+    ProjectTechnicalPrepareDO getLatestByProject(Long projectId);
+
     List<Long> getUploadedProjectIds(List<Long> projectIds);
 
     Long createTechnicalPrepare(Long operatorUserId, @Valid ProjectTechnicalPrepareSaveReqVO createReqVO);

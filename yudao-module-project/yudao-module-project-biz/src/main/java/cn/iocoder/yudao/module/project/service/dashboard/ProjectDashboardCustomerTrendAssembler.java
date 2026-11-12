@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 final class ProjectDashboardCustomerTrendAssembler {
 
@@ -59,8 +60,8 @@ final class ProjectDashboardCustomerTrendAssembler {
         if (project == null) {
             return;
         }
-        String customerName = ProjectDashboardCommon.defaultText(project.getCustomerName(), UNKNOWN_CUSTOMER);
-        TrendKey key = new TrendKey(receipt.getReceiptDate(), customerName);
+        String customerName = project.getCustomerId() == null ? UNKNOWN_CUSTOMER : project.getCustomerName();
+        TrendKey key = new TrendKey(receipt.getReceiptDate(), project.getCustomerId(), customerName);
         aggregateMap.computeIfAbsent(key, ignored -> new ReceiptAggregate())
                 .add(ProjectDashboardCommon.defaultDecimal(receipt.getReceiptAmount()));
     }
@@ -80,6 +81,7 @@ final class ProjectDashboardCustomerTrendAssembler {
         entries.forEach(entry -> trendList.add(
                 new ProjectDashboardCustomerTrendRespVO.CustomerTrendItemRespVO()
                         .setReceiptDate(entry.getKey().getReceiptDate())
+                        .setCustomerId(entry.getKey().customerId)
                         .setCustomerName(entry.getKey().getCustomerName())
                         .setReceiptAmount(entry.getValue().getAmount())
                         .setReceiptCount(entry.getValue().getCount())));
@@ -100,9 +102,11 @@ final class ProjectDashboardCustomerTrendAssembler {
 
         private final LocalDate receiptDate;
         private final String customerName;
+        private final Long customerId;
 
-        private TrendKey(LocalDate receiptDate, String customerName) {
+        private TrendKey(LocalDate receiptDate, Long customerId, String customerName) {
             this.receiptDate = receiptDate;
+            this.customerId = customerId;
             this.customerName = customerName;
         }
 
@@ -123,13 +127,13 @@ final class ProjectDashboardCustomerTrendAssembler {
                 return false;
             }
             TrendKey that = (TrendKey) object;
-            return receiptDate.equals(that.receiptDate) && customerName.equals(that.customerName);
+            return receiptDate.equals(that.receiptDate) && Objects.equals(customerId, that.customerId);
         }
 
         @Override
         public int hashCode() {
             int result = receiptDate.hashCode();
-            result = 31 * result + customerName.hashCode();
+            result = 31 * result + Objects.hashCode(customerId);
             return result;
         }
 

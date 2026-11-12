@@ -119,11 +119,11 @@
             empty-text="暂无工序任务"
           >
             <el-table-column align="center" label="序号" type="index" width="70" />
-            <el-table-column align="center" label="项目" prop="projectName" min-width="150">
+            <el-table-column align="center" label="项目" prop="projectName" min-width="150" show-overflow-tooltip>
               <template #default="{ row }">{{ row.projectName?.trim() || (row.projectId ? '名称不可用' : '—') }}</template>
             </el-table-column>
           <el-table-column align="center" label="工序编号" prop="processCode" width="120" show-overflow-tooltip />
-            <el-table-column label="工序名称" min-width="150" prop="processName">
+            <el-table-column label="工序名称" min-width="150" prop="processName" show-overflow-tooltip>
               <template #default="{ row }"><strong class="process-task-name">{{ row.processName }}</strong></template>
             </el-table-column>
             <el-table-column align="center" label="排序" prop="sortNo" width="72" />
@@ -156,11 +156,21 @@
             <el-table-column align="center" label="实际完成时间" prop="finishTime" width="178">
               <template #default="{ row }">{{ displayTime(row.finishTime) }}</template>
             </el-table-column>
+            <el-table-column align="right" label="初始总工费" width="132"><template #default="{ row }">{{ row.initialLaborAmount ?? '—' }}</template></el-table-column>
+            <el-table-column align="right" label="累计追加工费" width="132"><template #default="{ row }">{{ row.additionalLaborAmount ?? '—' }}</template></el-table-column>
+            <el-table-column align="right" label="工序总工费" width="132"><template #default="{ row }">{{ row.totalLaborAmount ?? '—' }}</template></el-table-column>
+            <el-table-column align="right" label="目标产出数量" width="132"><template #default="{ row }">{{ row.targetQty ?? '—' }}</template></el-table-column>
             <el-table-column align="center" label="计划开始日期" prop="planStartDate" width="132">
               <template #default="{ row }">{{ displayDate(row.planStartDate) }}</template>
             </el-table-column>
             <el-table-column align="center" label="计划完成日期" prop="planFinishDate" width="132">
               <template #default="{ row }">{{ displayDate(row.planFinishDate) }}</template>
+            </el-table-column>
+            <el-table-column align="center" label="是否逾期" width="112">
+              <template #default="{ row }"><el-tag :type="row.overdue ? 'danger' : 'info'">{{ row.overdue == null ? '日期缺失' : row.overdue ? '已逾期' : '未逾期' }}</el-tag></template>
+            </el-table-column>
+            <el-table-column align="right" label="逾期天数" width="100">
+              <template #default="{ row }">{{ row.overdueDays == null ? '—' : `${row.overdueDays} 天` }}</template>
             </el-table-column>
             <el-table-column align="center" fixed="right" label="操作" width="260">
               <template #default="{ row }">
@@ -239,6 +249,7 @@
       <el-form-item label="项目" required>
         <ProjectSelect
           v-model="generateForm.projectId"
+          project-type="PROCESS"
           data-field="projectId"
           class="w-full"
         />
@@ -255,7 +266,7 @@
             v-for="template in templateOptions"
             :key="template.id"
             :label="`${template.templateCode} - ${template.templateName}`"
-            :value="template.id"
+            :value="String(template.id)"
           />
         </el-select>
       </el-form-item>
@@ -323,9 +334,11 @@
           <section class="process-task-detail__section">
             <header><Icon icon="ep:tickets" /><h3>任务基础信息</h3></header>
             <dl class="process-task-detail-grid">
-              <div><dt>项目名称</dt><dd>{{ detail.projectName?.trim() || (detail.projectId ? '名称不可用' : '—') }}</dd></div>
-              <div><dt>工序编号</dt><dd>{{ detail.processCode }}</dd></div>
-              <div><dt>工序名称</dt><dd>{{ detail.processName }}</dd></div>
+              <div><dt>项目名称</dt><dd :title="detail.projectName || ''">{{ detail.projectName?.trim() || (detail.projectId ? '名称不可用' : '—') }}</dd></div>
+              <div><dt>工序编号</dt><dd :title="detail.processCode">{{ detail.processCode }}</dd></div>
+              <div><dt>工序名称</dt><dd :title="detail.processName">{{ detail.processName }}</dd></div>
+              <div><dt>初始总工费</dt><dd>{{ detail.initialLaborAmount ?? '—' }}</dd></div><div><dt>累计追加工费</dt><dd>{{ detail.additionalLaborAmount ?? '—' }}</dd></div><div><dt>工序总工费</dt><dd>{{ detail.totalLaborAmount ?? '—' }}</dd></div>
+              <div><dt>目标产出数量</dt><dd>{{ detail.targetQty ?? '—' }}</dd></div>
               <div><dt>工序模板</dt><dd>{{ detail.templateName?.trim() || (detail.templateId ? '名称不可用' : '—') }}</dd></div>
               <div><dt>责任部门</dt><dd>{{ detail.ownerDeptName?.trim() || (detail.ownerDeptId ? '名称不可用' : '未分配') }}</dd></div>
               <div><dt>责任人</dt><dd>{{ detail.ownerUserName?.trim() || (detail.ownerUserId ? '名称不可用' : '未分配') }}</dd></div>
@@ -334,6 +347,10 @@
 
           <section class="process-task-detail__section">
             <header><Icon icon="ep:calendar" /><h3>计划与实际进度</h3></header>
+            <dl class="process-task-detail-grid">
+              <div><dt>是否逾期</dt><dd><el-tag :type="detail.overdue ? 'danger' : 'info'">{{ detail.overdue == null ? '日期缺失' : detail.overdue ? '已逾期' : '未逾期' }}</el-tag></dd></div>
+              <div><dt>逾期天数</dt><dd>{{ detail.overdueDays == null ? '—' : `${detail.overdueDays} 天` }}</dd></div>
+            </dl>
             <div class="process-task-schedule" aria-label="工序时间轨迹">
               <article>
                 <i></i><span>计划开始</span><strong>{{ displayDate(detail.planStartDate) }}</strong>
@@ -405,6 +422,15 @@
           />
         </el-select>
       </el-form-item>
+      <template v-if="assignmentMode !== 'withdraw'">
+        <el-form-item label="追加工费">
+          <el-input v-model="assignmentForm.additionalLaborAmount" data-field="additionalLaborAmount" maxlength="19" inputmode="decimal" placeholder="选填，不填表示本次不追加工费"><template #append>元</template></el-input>
+        </el-form-item>
+        <el-form-item v-if="assignmentForm.additionalLaborAmount.trim()" label="工费日期" required>
+          <el-date-picker v-model="assignmentForm.feeDate" data-field="feeDate" type="date" value-format="YYYY-MM-DD" :disabled-date="date => formatDisplayDate(date) < laborToday()" placeholder="请选择当天或未来日期" />
+        </el-form-item>
+        <el-alert :title="laborTimingNote(assignmentTarget?.startTime)" type="info" :closable="false" class="mb-4" />
+      </template>
       <el-form-item :label="assignmentMode === 'withdraw' ? '撤回原因' : '派工原因'" :required="assignmentMode === 'withdraw'">
         <el-input
           v-model="assignmentForm.reason"
@@ -439,13 +465,16 @@
 </template>
 
 <script lang="ts" setup>
+import { createLaborSubmission, laborTimingNote, validateLabor } from './assignmentLabor'
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
 import type { ProjectProcessTaskAssignmentReqVO, ProjectProcessTaskVO } from '@/api/project/processTask'
 import { ProjectProcessTaskApi } from '@/api/project/processTask'
+import { ProjectBaseApi } from '@/api/project/base'
 import { ProjectProcessTemplateApi, type ProjectProcessTemplateVO } from '@/api/project/processTemplate'
 import * as DeptApi from '@/api/system/dept'
 import * as UserApi from '@/api/system/user'
 import { checkPermi } from '@/utils/permission'
+import { getBusinessErrorMessage } from '@/config/axios/businessError.mjs'
 import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
 
 defineOptions({ name: 'ProjectProcessTask' })
@@ -612,6 +641,11 @@ const submitGenerate = async () => {
   generateLoading.value = true
   generateErrorMessage.value = ''
   try {
+    const project = await ProjectBaseApi.getProject(projectId)
+    if (project.projectType !== 'PROCESS') {
+      generateErrorMessage.value = '工序生成失败：仅加工项目可以生成工序，请重新选择项目'
+      return
+    }
     const result = await ProjectProcessTaskApi.generateFromTemplate({ projectId, templateId })
     if (result === false) throw new Error('从模板生成工序失败')
     message.success('工序任务生成成功')
@@ -626,9 +660,11 @@ const submitGenerate = async () => {
 }
 
 const canAssign = (row: ProjectProcessTaskVO) =>
+  !loading.value && !errorMessage.value && row.projectType === 'PROCESS' &&
   ['pending', 'in_progress', 'paused'].includes(row.status)
 
 const canWithdraw = (row: ProjectProcessTaskVO) =>
+  !loading.value && !errorMessage.value && row.projectType === 'PROCESS' &&
   row.status === 'pending' && row.ownerDeptId != null && row.ownerUserId != null
 
 const detailDialogVisible = ref(false)
@@ -648,18 +684,19 @@ const loadDetail = async (id: string) => {
     if (requestId === detailRequestId) detail.value = data
   } catch (error) {
     if (requestId === detailRequestId) {
-      detailErrorMessage.value = error instanceof Error ? error.message : '工序任务详情加载失败，请重试'
+      detailErrorMessage.value = getBusinessErrorMessage(error, '工序任务详情加载')
     }
   } finally {
     if (requestId === detailRequestId) detailLoading.value = false
   }
 }
 
-const openDetail = async (row: ProjectProcessTaskVO) => {
-  detailId.value = row.id
+const openDetailById = async (id: string) => {
+  detailId.value = id
   detailDialogVisible.value = true
-  await loadDetail(row.id)
+  await loadDetail(id)
 }
+const openDetail = (row: ProjectProcessTaskVO) => openDetailById(row.id)
 
 const retryDetail = () => {
   if (detailId.value) void loadDetail(detailId.value)
@@ -683,8 +720,12 @@ const assignmentTarget = ref<ProjectProcessTaskVO>()
 const assignmentForm = reactive({
   ownerDeptId: undefined as string | undefined,
   ownerUserId: undefined as string | undefined,
-  reason: ''
+  reason: '',
+  additionalLaborAmount: '',
+  feeDate: ''
 })
+const laborSubmission = createLaborSubmission(() => crypto.randomUUID())
+const laborToday = () => formatDisplayDate(new Date())
 interface DeptOption {
   id: string
   name: string
@@ -716,6 +757,7 @@ const loadOwnerOptions = async () => {
 }
 
 const openAssignment = async (row: ProjectProcessTaskVO, mode: AssignmentMode) => {
+  if (!canUpdate.value || !(mode === 'withdraw' ? canWithdraw(row) : canAssign(row))) return
   assignmentTarget.value = row
   assignmentMode.value = mode
   actionErrorMessage.value = ''
@@ -724,6 +766,9 @@ const openAssignment = async (row: ProjectProcessTaskVO, mode: AssignmentMode) =
   assignmentForm.ownerUserId = mode === 'assign' && row.ownerUserId != null
     ? String(row.ownerUserId) : undefined
   assignmentForm.reason = ''
+  assignmentForm.additionalLaborAmount = ''
+  assignmentForm.feeDate = laborToday()
+  laborSubmission.reset()
   assignmentDialogVisible.value = true
   if (mode !== 'withdraw') await loadOwnerOptions()
 }
@@ -745,6 +790,7 @@ const submitAssignment = async () => {
   if (assignmentLoading.value) return
   const target = assignmentTarget.value
   if (!target) throw new Error('未选择工序任务')
+  if (!canUpdate.value || !(assignmentMode.value === 'withdraw' ? canWithdraw(target) : canAssign(target))) return
   const reason = assignmentForm.reason.trim()
   if (assignmentMode.value === 'withdraw') {
     if (!reason) {
@@ -756,6 +802,10 @@ const submitAssignment = async () => {
     return
   }
 
+  if (assignmentMode.value !== 'withdraw') {
+    const issue = validateLabor(assignmentForm.additionalLaborAmount, assignmentForm.feeDate, laborToday())
+    if (issue) { actionErrorMessage.value = `工序派工：${issue}`; return }
+  }
   assignmentLoading.value = true
   actionErrorMessage.value = ''
   try {
@@ -773,7 +823,8 @@ const submitAssignment = async () => {
         id: target.id,
         ownerDeptId,
         ownerUserId,
-        reason: reason || undefined
+        reason: reason || undefined,
+        ...laborSubmission.prepare({ id: target.id, action: assignmentMode.value, ownerDeptId, ownerUserId, reason: reason || undefined, additionalLaborAmount: assignmentForm.additionalLaborAmount, feeDate: assignmentForm.feeDate })
       }
       if (assignmentMode.value === 'supplement') {
         await ProjectProcessTaskApi.supplementProcessTask(params)
@@ -793,7 +844,24 @@ const submitAssignment = async () => {
   }
 }
 
-onMounted(getList)
+onMounted(() => {
+  const route = useRoute(), sourcePath = route.fullPath
+  let stop: (() => void) | undefined
+  const activate = () => {
+    if (stop || route.fullPath !== sourcePath) return
+    stop = watch(() => route.query.sourceTaskId, value => {
+      if (route.fullPath !== sourcePath || value == null) return
+      closeDetail(); detailDialogVisible.value = true
+      if (!checkPermi(['project:process-task:query'])) { detailErrorMessage.value = '工序来源查询失败：没有查看权限'; return }
+      const id = typeof value === 'string' ? normalizePositiveLong(value) : null
+      if (!id) { detailErrorMessage.value = '工序来源查询失败：来源标识无效'; return }
+      void openDetailById(id)
+    }, { immediate: true })
+  }
+  const deactivate = () => { stop?.(); stop = undefined; closeDetail() }
+  onActivated(activate); onDeactivated(deactivate); onBeforeUnmount(deactivate); activate()
+  void getList()
+})
 </script>
 
 <style scoped>
@@ -858,7 +926,7 @@ onMounted(getList)
 .process-task-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin: 0; }
 .process-task-detail-grid > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; padding: 11px 0; border-bottom: 1px dashed var(--ui-border); }
 .process-task-detail-grid dt, .process-task-detail-grid dd { margin: 0; overflow-wrap: anywhere; }
-.process-task-detail-grid dd { color: var(--ui-text); font-size: 13px; font-weight: 600; }
+.process-task-detail-grid dd { color: var(--ui-text); font-size: 13px; font-weight: 600; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .process-task-schedule { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .process-task-schedule::before { position: absolute; top: 5px; right: 12%; left: 12%; height: 1px; background: var(--ui-border); content: ''; }
 .process-task-schedule article { position: relative; z-index: 1; display: grid; justify-items: center; gap: 7px; text-align: center; }

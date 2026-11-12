@@ -1,8 +1,12 @@
 package cn.iocoder.yudao.module.project.service.dashboard;
 
 import cn.iocoder.yudao.module.project.service.project.ProjectProfitCalculator;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialRequisitionOutboundQueryMapper;
+import cn.iocoder.yudao.module.project.service.customer.ProjectCustomerAssociationService;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.project.controller.admin.approval.vo.ProjectApprovalTaskPageReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.approval.vo.ProjectApprovalTaskRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardAiInsightsRespVO;
@@ -22,7 +26,6 @@ import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDash
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardSummaryRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardWarningListRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardWorkHoursRespVO;
-import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostApplyDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRequisitionDO;
@@ -31,7 +34,6 @@ import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTask
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.report.ProjectWorkReportDO;
 import cn.iocoder.yudao.module.project.dal.mysql.ai.ProjectAiAnalysisResultMapper;
-import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostApplyMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostLedgerMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialRequisitionItemMapper;
@@ -47,7 +49,11 @@ import cn.iocoder.yudao.module.project.enums.ProjectProcessStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectWorkReportStatusEnum;
 import cn.iocoder.yudao.module.project.service.approval.ProjectApprovalCenterService;
 import cn.iocoder.yudao.module.project.service.project.ProjectAcceptanceProgressQuery;
+import cn.iocoder.yudao.module.project.service.report.ProjectWorkReportQuantityService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import javax.annotation.Resource;
@@ -57,19 +63,24 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 
 @Service
 @Validated
+@Slf4j
 public class ProjectDashboardServiceImpl implements ProjectDashboardService {
 
     private static final int AI_INSIGHT_LIMIT = 20;
 
     private final ProjectDashboardProjectAssembler projectAssembler = new ProjectDashboardProjectAssembler();
     private final ProjectDashboardFinanceAssembler financeAssembler = new ProjectDashboardFinanceAssembler();
-    private final ProjectDashboardOutsourcingExpenseAssembler outsourcingExpenseAssembler =
-            new ProjectDashboardOutsourcingExpenseAssembler();
+    private final ProjectDashboardExpenseCostAssembler expenseCostAssembler = new ProjectDashboardExpenseCostAssembler();
     private final ProjectDashboardMaterialAssembler materialAssembler = new ProjectDashboardMaterialAssembler();
+    @Resource
+    private ProjectDashboardMaterialCostService materialCostService;
     private final ProjectDashboardWorkHoursAssembler workHoursAssembler = new ProjectDashboardWorkHoursAssembler();
     private final ProjectDashboardWarningAssembler warningAssembler = new ProjectDashboardWarningAssembler();
     private final ProjectDashboardAiInsightsAssembler aiInsightsAssembler = new ProjectDashboardAiInsightsAssembler();
@@ -79,19 +90,24 @@ public class ProjectDashboardServiceImpl implements ProjectDashboardService {
             new ProjectDashboardCustomerTrendAssembler();
     private final ProjectDashboardMonthlyCutoffAssembler monthlyCutoffAssembler =
             new ProjectDashboardMonthlyCutoffAssembler();
+    private final ProjectDashboardMonthlyCostAssembler monthlyCostAssembler = new ProjectDashboardMonthlyCostAssembler();
 
     @Resource
     private ProjectBaseMapper projectBaseMapper;
+    @Resource
+    private ProjectCustomerAssociationService customerAssociationService;
     @Resource
     private ProjectProcessTaskMapper projectProcessTaskMapper;
     @Resource
     private ProjectWorkReportMapper projectWorkReportMapper;
     @Resource
-    private ProjectCostApplyMapper projectCostApplyMapper;
+    private ProjectWorkReportQuantityService quantityService;
     @Resource
     private ProjectCostLedgerMapper projectCostLedgerMapper;
     @Resource
     private ProjectMaterialRequisitionMapper projectMaterialRequisitionMapper;
+    @Resource
+    private ProjectMaterialRequisitionOutboundQueryMapper materialOutboundQueryMapper;
     @Resource
     private ProjectMaterialRequisitionItemMapper projectMaterialRequisitionItemMapper;
     @Resource
@@ -174,8 +190,17 @@ public class ProjectDashboardServiceImpl implements ProjectDashboardService {
 
     @Override
     public ProjectDashboardCostStructureRespVO getCostStructure() {
-        return financeAssembler.buildCostStructure(ProjectDashboardCommon.emptyIfNull(
-                projectCostLedgerMapper.selectListForDashboardCostStructure()));
+        return getCostStructure(null, null);
+    }
+
+    @Override
+    public ProjectDashboardCostStructureRespVO getCostStructure(LocalDate start, LocalDate endExclusive) {
+        return getCostStructure(start, endExclusive, null);
+    }
+
+    @Override
+    public ProjectDashboardCostStructureRespVO getCostStructure(LocalDate start, LocalDate endExclusive, Long projectId) {
+        return financeAssembler.buildCostStructure(selectProjectCosts(start, endExclusive, projectId));
     }
 
     @Override
@@ -192,23 +217,47 @@ public class ProjectDashboardServiceImpl implements ProjectDashboardService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ProjectDashboardWorkHoursRespVO getWorkHours() {
-        List<ProjectWorkReportDO> workReports = ProjectDashboardCommon.emptyIfNull(
-                projectWorkReportMapper.selectListForDashboardWorkHours(
-                        ProjectWorkReportStatusEnum.NORMAL.getStatus()));
-        Map<Long, ProjectBaseDO> projectMap = selectProjectMap(workHoursAssembler.collectProjectIds(workReports),
-                projectBaseMapper::selectListForDashboardWorkHourProjects);
-        return workHoursAssembler.buildWorkHours(workReports, projectMap);
+        return quantityQuery("报工数量统计查询", () -> {
+            List<ProjectWorkReportDO> workReports = ProjectDashboardCommon.emptyIfNull(
+                    projectWorkReportMapper.selectListForDashboardWorkHours(
+                            ProjectWorkReportStatusEnum.NORMAL.getStatus()));
+            List<Long> taskIds = workReports.stream().map(ProjectWorkReportDO::getProcessTaskId)
+                    .filter(java.util.Objects::nonNull).distinct().sorted().collect(Collectors.toList());
+            List<ProjectProcessTaskDO> tasks = projectProcessTaskMapper
+                    .selectQuantityFactsByAuthorizedReportTaskIds(taskIds);
+            Map<Long, ProjectBaseDO> projects = selectProjectMap(workHoursAssembler.collectProjectIds(workReports),
+                    projectBaseMapper::selectListForDashboardWorkHourProjects);
+            return workHoursAssembler.buildWorkHours(workReports, tasks,
+                    quantityService.summarizeAuthorizedTasks(tasks), projects);
+        });
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, rollbackFor = Exception.class)
     public ProjectDashboardMaterialRespVO getMaterial() {
+        return getMaterial(null, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, rollbackFor = Exception.class)
+    public ProjectDashboardMaterialRespVO getMaterial(LocalDate start, LocalDate endExclusive) {
         List<ProjectMaterialRequisitionDO> requisitions = ProjectDashboardCommon.emptyIfNull(
                 projectMaterialRequisitionMapper.selectListForDashboardMaterial(
                         ProjectApprovalStatusEnum.CONFIRMED.getStatus()));
+        if (start != null && !requisitions.isEmpty()) {
+            // 先确定原权限内的单据，再按同租户实际出库时间筛选，保留公司领料。
+            List<Long> matchedIds = materialOutboundQueryMapper.selectAuthorizedIdsInOutboundPeriod(
+                    TenantContextHolder.getRequiredTenantId(), materialAssembler.collectRequisitionIds(requisitions),
+                    start.atStartOfDay(), endExclusive.atStartOfDay());
+            java.util.Set<Long> matched = new java.util.HashSet<>(matchedIds);
+            requisitions = requisitions.stream().filter(row -> matched.contains(row.getId())).collect(Collectors.toList());
+        }
         List<Long> requisitionIds = materialAssembler.collectRequisitionIds(requisitions);
         List<ProjectMaterialRequisitionItemDO> items = ProjectDashboardCommon.emptyIfNull(
                 projectMaterialRequisitionItemMapper.selectListByRequisitionIds(requisitionIds));
+        materialCostService.fillAmounts(requisitionIds, items);
         Map<Long, ProjectMaterialRequisitionDO> requisitionMap = requisitions.stream()
                 .filter(requisition -> requisition.getId() != null)
                 .collect(Collectors.toMap(ProjectMaterialRequisitionDO::getId, Function.identity(),
@@ -222,18 +271,32 @@ public class ProjectDashboardServiceImpl implements ProjectDashboardService {
 
     @Override
     public ProjectDashboardExpenseRespVO getExpense() {
-        List<ProjectCostApplyDO> costApplies = ProjectDashboardCommon.emptyIfNull(
-                projectCostApplyMapper.selectListForDashboardExpense(
-                        ProjectApprovalStatusEnum.CONFIRMED.getStatus()));
-        List<ProjectCostLedgerDO> outsourcingExpenses = outsourcingExpenseAssembler.selectExpenses(
-                ProjectDashboardCommon.emptyIfNull(projectCostLedgerMapper.selectListForDashboardCostStructure()));
-        List<Long> projectIds = financeAssembler.collectExpenseProjectIds(costApplies);
-        outsourcingExpenses.stream().map(ProjectCostLedgerDO::getProjectId).filter(java.util.Objects::nonNull)
-                .forEach(projectIds::add);
+        return getExpense(null, null);
+    }
+
+    @Override
+    public ProjectDashboardExpenseRespVO getExpense(LocalDate start, LocalDate endExclusive) {
+        return getExpense(start, endExclusive, null);
+    }
+
+    @Override
+    public ProjectDashboardExpenseRespVO getExpense(LocalDate start, LocalDate endExclusive, Long projectId) {
+        List<ProjectCostLedgerDO> ledgers = selectProjectCosts(start, endExclusive, projectId);
+        List<Long> projectIds = ledgers.stream().filter(ProjectDashboardExpenseCostAssembler::includes)
+                .map(ProjectCostLedgerDO::getProjectId).filter(java.util.Objects::nonNull)
+                .distinct().collect(Collectors.toList());
         Map<Long, ProjectBaseDO> projectMap = selectProjectMap(projectIds,
                 projectBaseMapper::selectListForDashboardExpenseProjects);
-        return outsourcingExpenseAssembler.append(financeAssembler.buildExpense(costApplies, projectMap),
-                outsourcingExpenses, projectMap);
+        return expenseCostAssembler.build(ledgers, projectMap);
+    }
+
+    // 保留原台账查询的数据权限，在分类和汇总之前按项目精确筛选。
+    private List<ProjectCostLedgerDO> selectProjectCosts(LocalDate start, LocalDate endExclusive, Long projectId) {
+        List<ProjectCostLedgerDO> rows = ProjectDashboardCommon.emptyIfNull(start == null
+                ? projectCostLedgerMapper.selectListForDashboardCostStructure()
+                : projectCostLedgerMapper.selectListForDashboardCostPeriod(start, endExclusive));
+        return projectId == null ? rows : rows.stream()
+                .filter(row -> projectId.equals(row.getProjectId())).collect(Collectors.toList());
     }
 
     @Override
@@ -258,29 +321,57 @@ public class ProjectDashboardServiceImpl implements ProjectDashboardService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ProjectDashboardCapacityRespVO getCapacityStats() {
-        return capacityAssembler.buildCapacity(
-                ProjectDashboardCommon.emptyIfNull(projectProcessTaskMapper.selectListForDashboardSummary()),
-                ProjectDashboardCommon.emptyIfNull(projectWorkReportMapper.selectListForDashboardWorkHours(
-                        ProjectWorkReportStatusEnum.NORMAL.getStatus())));
+        return quantityQuery("工序数量统计查询", () -> {
+            List<ProjectProcessTaskDO> tasks = ProjectDashboardCommon.emptyIfNull(
+                    projectProcessTaskMapper.selectListForDashboardSummary());
+            List<ProjectWorkReportDO> reports = ProjectDashboardCommon.emptyIfNull(
+                    projectWorkReportMapper.selectListForDashboardWorkHours(
+                            ProjectWorkReportStatusEnum.NORMAL.getStatus()));
+            Map<Long, ProjectBaseDO> projects = selectProjectMap(tasks.stream()
+                    .map(ProjectProcessTaskDO::getProjectId).distinct().collect(Collectors.toList()),
+                    projectBaseMapper::selectListForDashboardWorkHourProjects);
+            return capacityAssembler.buildCapacity(tasks, reports,
+                    quantityService.summarizeAuthorizedTasks(tasks), projects);
+        });
+    }
+
+    private <T> T quantityQuery(String node, Supplier<T> query) {
+        try {
+            return query.get();
+        } catch (ServiceException ex) {
+            log.warn("{}失败：{}", node, ex.getMessage());
+            throw ex;
+        } catch (RuntimeException ex) {
+            log.error("{}失败：数量事实读取异常", node, ex);
+            throw invalidParamException(node + "失败，请重试或联系管理员核对");
+        }
     }
 
     @Override
     public ProjectDashboardCustomerTrendRespVO getCustomerTrend() {
+        List<ProjectBaseDO> projects = projectBaseMapper.selectListForDashboardSummary();
+        customerAssociationService.fillProjectNames(projects);
         return customerTrendAssembler.buildCustomerTrend(
-                ProjectDashboardCommon.emptyIfNull(projectBaseMapper.selectListForDashboardSummary()),
+                projects,
                 ProjectDashboardCommon.emptyIfNull(projectReceiptRecordMapper.selectListForDashboardReceiptTrend(
                         ProjectApprovalStatusEnum.APPROVED.getStatus())));
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ProjectDashboardMonthlyCutoffRespVO getMonthlyCutoff(LocalDate asOfDate) {
         LocalDate effectiveAsOfDate = asOfDate == null
                 ? monthlyCutoffAssembler.resolveDefaultAsOfDate(LocalDate.now()) : asOfDate;
-        return monthlyCutoffAssembler.buildMonthlyCutoff(
-                ProjectDashboardCommon.emptyIfNull(projectBaseMapper.selectListForDashboardSummary()),
+        List<ProjectBaseDO> projects = ProjectDashboardCommon.emptyIfNull(projectBaseMapper.selectListForDashboardSummary());
+        customerAssociationService.fillProjectNames(projects);
+        ProjectDashboardMonthlyCutoffRespVO cutoff = monthlyCutoffAssembler.buildMonthlyCutoff(projects,
                 ProjectDashboardCommon.emptyIfNull(projectReceiptRecordMapper.selectListForDashboardReceiptTrend(
                         ProjectApprovalStatusEnum.APPROVED.getStatus())), effectiveAsOfDate);
+        LocalDate monthStart = effectiveAsOfDate.withDayOfMonth(1);
+        return monthlyCostAssembler.append(cutoff, projects, ProjectDashboardCommon.emptyIfNull(
+                projectCostLedgerMapper.selectListForDashboardCostPeriod(monthStart, monthStart.plusMonths(1))));
     }
 
     /** 只转换本次查询对象的展示进度，不写回数据库中的生产进度。 */

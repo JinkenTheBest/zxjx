@@ -3,6 +3,10 @@ import { readFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import ts from 'typescript'
+import * as vue from 'vue'
+import { parse, compileScript, compileTemplate } from 'vue/compiler-sfc'
+import { renderToString } from 'vue/server-renderer'
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
 const pcRoot = resolve(projectRoot, 'yudao-ui/yudao-ui-admin-vue3')
@@ -69,7 +73,7 @@ test('seed and typed material API use the canonical route and real backend contr
   )
   assert.match(
     apiSource,
-    /createMaterial:[\s\S]*?request\.post<number>\(\{ url: '\/project\/material\/create', data \}\)/
+    /createMaterial:[\s\S]*?request\.post<string>\(\{ url: '\/project\/material\/create', data \}\)/
   )
   assert.match(
     apiSource,
@@ -118,7 +122,7 @@ test('material page provides filters, pagination, persistent recovery, detail an
     'queryParams.warningLevel',
     'queryParams.status',
     'ProjectMaterialApi.getMaterialPage',
-    'onSuccess: (data: PageResult<ProjectMaterialVO[]>)',
+    'onSuccess: (data: PageResult<MaterialRow[]>)',
     'ProjectMaterialApi.getMaterial',
     'createLatestRequest',
     'const runLatestListRequest = createLatestRequest()',
@@ -139,7 +143,7 @@ test('material page provides filters, pagination, persistent recovery, detail an
   const listBlock = readBlock(source, 'const getList = async () => {', '\nconst handleQuery')
   assertTokens(listBlock, [
     'await runLatestListRequest({',
-    'request: ProjectMaterialApi.getMaterialPage',
+    'await ProjectMaterialApi.getMaterialPage(params)',
     'args: [queryParams]',
     'onStart: () =>',
     'onSuccess:',
@@ -150,10 +154,10 @@ test('material page provides filters, pagination, persistent recovery, detail an
     'onFinish: () =>'
   ])
 
-  const detailBlock = readBlock(source, 'const loadDetail = async (id: number) => {', '\nconst openDetail')
+  const detailBlock = readBlock(source, 'const loadDetail = async (id: string) => {', '\nconst openDetail')
   assertTokens(detailBlock, [
     'await runLatestDetailRequest({',
-    'request: ProjectMaterialApi.getMaterial',
+    'await ProjectMaterialApi.getMaterial(materialId)',
     'args: [id]',
     'onStart: () =>',
     'onSuccess:',
@@ -193,7 +197,7 @@ test('material form loads edits, validates backend fields and cannot double-subm
     '状态不能为空',
     'v-loading="detailLoading"',
     ':loading="submitLoading"',
-    ':disabled="detailLoading || submitLoading"',
+    ':disabled="detailLoading || submitLoading || !!formLoadErrorMessage"',
     'if (detailLoading.value || submitLoading.value) return',
     'const detailLoading = ref(false)',
     'const submitLoading = ref(false)',
@@ -207,7 +211,7 @@ test('material form loads edits, validates backend fields and cannot double-subm
     'runMaterialSaveForSession',
     'const openSessionId = formSession.startSession()',
     'const submitSessionId = formSession.currentSession()',
-    'formSession.isCurrent(openSessionId)',
+    'formSession.isCurrent(sessionId)',
     'formSession.isCurrent(submitSessionId)'
   ])
 
@@ -229,7 +233,7 @@ test('material form loads edits, validates backend fields and cannot double-subm
       submitBlock.indexOf('await formRef.value?.validate()'),
     'the submit UI lock must be occupied before validation starts'
   )
-  assert.doesNotMatch(submitBlock, /catch\s*\(/, 'request failures must remain visible to the caller')
+  assertTokens(submitBlock, ['catch (error)', 'formSubmitErrorMessage.value =', '物料档案保存失败，当前输入已保留。'])
   assert.doesNotMatch(source, /<el-input-number/, 'decimal fields must not coerce values to Number')
   assert.doesNotMatch(source, /\b(?:Number|parseFloat|parseInt)\s*\(/)
   assert.doesNotMatch(source, /formLoading/, 'detail loading and submission must not share a lock')
@@ -261,7 +265,7 @@ test('material decimal validation preserves exact DECIMAL boundaries as strings'
   }
 })
 
-test('material save payload preserves validated decimal strings without Number conversion', async () => {
+test('material save payload excludes stock balances while preserving writable decimal strings', async () => {
   const { buildMaterialSavePayload } = await importDeleteMaterial()
   const formData = {
     id: 9,
@@ -284,16 +288,14 @@ test('material save payload preserves validated decimal strings without Number c
   assert.equal(payload.materialName, '精密轴承')
   assert.equal(payload.specModel, 'P4')
   assert.equal(payload.unit, '件')
-  for (const field of [
-    'safeStock',
-    'maxStock',
-    'currentStock',
-    'availableStock',
-    'referencePrice'
-  ]) {
+  for (const field of ['safeStock', 'maxStock', 'referencePrice']) {
     assert.equal(payload[field], formData[field])
     assert.equal(typeof payload[field], 'string')
   }
+  assert.equal(Object.hasOwn(payload, 'currentStock'), false)
+  assert.equal(Object.hasOwn(payload, 'availableStock'), false)
+  assert.equal(formData.currentStock, '99999999999999.9999')
+  assert.equal(formData.availableStock, '99999999999999.9999')
 })
 
 test('material submit lock is occupied synchronously and permits only one deferred request', async () => {
@@ -566,4 +568,101 @@ test('reasoned deletion blocks blank reasons and propagates API failures without
     )
     assert.equal(successCalled, false)
   })
+})
+
+
+const evaluateMaterialModule = (source, bindings) => {
+  const stripped = source.replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '')
+  const code = ts.transpileModule(stripped, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  const module = { exports: {} }
+  new Function('module', 'exports', ...Object.keys(bindings), code)(module, module.exports, ...Object.values(bindings))
+  return module.exports
+}
+
+const compileMaterialForm = async (api) => {
+  const source = await readPcFile('src/views/project/material/MaterialForm.vue')
+  const { descriptor } = parse(source)
+  const script = compileScript(descriptor, { id: 'material-stock-readonly' })
+  const template = compileTemplate({ source: descriptor.template.content, filename: 'MaterialForm.vue', id: 'material-stock-readonly', compilerOptions: { bindingMetadata: script.bindings } })
+  assert.deepEqual(template.errors, [])
+  const successes = [], events = []
+  const component = evaluateMaterialModule(script.content, {
+    ...Object.fromEntries(Object.entries(vue).filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key) && key !== 'default')),
+    _defineComponent: vue.defineComponent,
+    ...await importDeleteMaterial(),
+    ProjectMaterialApi: api,
+    useMessage: () => ({ success: value => successes.push(value), warning: () => {} })
+  }).default
+  const state = component.setup({}, { expose() {}, emit: (...args) => events.push(args) })
+  state.formRef.value = { validate: async () => true, resetFields() {} }
+  const templateModule = { exports: {} }
+  const renderCode = ts.transpileModule(template.code, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  new Function('module', 'exports', 'require', renderCode)(templateModule, templateModule.exports, () => vue)
+  const render = async () => {
+    const app = vue.createSSRApp({ setup: () => state, render: templateModule.exports.render })
+    const passthrough = vue.defineComponent({ setup: (_, ctx) => () => vue.h('section', ctx.slots.default?.()) })
+    for (const name of ['ElForm', 'ElRow', 'ElCol', 'ElSelect', 'ElOption', 'ElRadioGroup', 'ElRadio', 'ElButton']) app.component(name, passthrough)
+    app.component('Dialog', passthrough)
+    app.component('ElFormItem', vue.defineComponent({ props: ['label'], setup: (props, ctx) => () => vue.h('label', { 'data-label': props.label }, ctx.slots.default?.()) }))
+    app.component('ElInput', vue.defineComponent({ props: ['modelValue', 'readonly'], setup: props => () => vue.h('input', { value: props.modelValue, readonly: props.readonly === '' || props.readonly === true }) }))
+    for (const name of ['Icon', 'CustomFieldsEditor']) app.component(name, vue.defineComponent({ setup: () => () => null }))
+    app.directive('loading', {})
+    return renderToString(app)
+  }
+  return { state, successes, events, render }
+}
+
+const materialRecord = {
+  id: '9223372036854775806', materialCode: 'MAT-035', materialName: '物料档案', specModel: 'P4', unit: '件',
+  safeStock: '10.0000', maxStock: '100.0000', currentStock: '25.1234', availableStock: '20.0001',
+  referencePrice: '12.34', warningLevel: 'high', status: 0, customData: { 品牌: '甲' }
+}
+
+const withoutStock = ({ currentStock, availableStock, ...data }) => data
+
+test('PH2-035真实物料表单展示库存只读，安全库存和最大库存仍可维护', async () => {
+  const view = await compileMaterialForm({ getMaterial: async () => materialRecord })
+  await view.state.open('update', materialRecord.id)
+  const html = await view.render()
+  for (const [label, value] of [['当前库存', '25.1234'], ['可用库存', '20.0001']]) {
+    const field = html.match(new RegExp(`<label data-label="${label}"[^>]*>([\\s\\S]*?)<\\/label>`))?.[1]
+    assert.ok(field, `${label}需要展示`)
+    assert.match(field, new RegExp(`value="${value}"`))
+    assert.match(field, /readonly/)
+  }
+  for (const label of ['安全库存', '最大库存']) {
+    const field = html.match(new RegExp(`<label data-label="${label}"[^>]*>([\\s\\S]*?)<\\/label>`))?.[1]
+    assert.doesNotMatch(field, /readonly/)
+  }
+})
+
+test('PH2-035真实物料表单新增编辑及停用均不提交库存，普通字段和长ID保留', async () => {
+  for (const [type, status] of [['create', 0], ['update', 0], ['update', 1]]) {
+    const calls = []
+    const view = await compileMaterialForm({
+      getMaterial: async () => ({ ...materialRecord }),
+      createMaterial: async data => { calls.push(data); return materialRecord.id },
+      updateMaterial: async data => { calls.push(data); return true }
+    })
+    await view.state.open(type, type === 'update' ? materialRecord.id : undefined)
+    Object.assign(view.state.formData.value, materialRecord, { id: type === 'update' ? materialRecord.id : undefined, status, currentStock: '999.0000', availableStock: '888.0000' })
+    await view.state.submitForm()
+    assert.deepEqual(calls, [{ ...withoutStock(materialRecord), id: type === 'update' ? materialRecord.id : undefined, status }])
+    assert.equal(view.state.dialogVisible.value, false)
+    assert.deepEqual(view.events, [['success']])
+    assert.equal(view.successes.length, 1)
+  }
+})
+
+test('物料表单保存失败保留输入并中文显示错误，不关闭或发出成功', async () => {
+  const view = await compileMaterialForm({ createMaterial: async () => { throw new Error('物料档案保存失败：名称重复') } })
+  await view.state.open('create')
+  Object.assign(view.state.formData.value, withoutStock(materialRecord), { id: undefined })
+  await view.state.submitForm()
+  assert.match(view.state.formSubmitErrorMessage.value, /物料档案保存失败.*名称重复/)
+  assert.match(await view.render(), /物料档案未保存.*物料档案保存失败/s)
+  assert.equal(view.state.formData.value.materialName, materialRecord.materialName)
+  assert.equal(view.state.dialogVisible.value, true)
+  assert.deepEqual(view.successes, [])
+  assert.deepEqual(view.events, [])
 })

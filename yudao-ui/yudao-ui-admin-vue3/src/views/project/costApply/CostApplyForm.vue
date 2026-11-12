@@ -163,8 +163,13 @@ const validateAmount = (_rule: unknown, value: string | undefined, callback: (er
   callback(isValidCostAmount(value) ? undefined : new Error('费用金额必须大于 0，且最多 16 位整数和 2 位小数'))
 }
 
-const validateRequiredLong = (_rule: unknown, value: string | undefined, callback: (error?: Error) => void) => {
-  callback(normalizePositiveLong(value) ? undefined : new Error('请输入有效的正整数 ID'))
+const validateRequiredLong = (rule: { field?: string }, value: string | undefined, callback: (error?: Error) => void) => {
+  const messages: Record<string, string> = {
+    projectId: '请选择有效项目',
+    applicantUserId: '申请人信息无效，请重新登录后重试',
+    applicantDeptId: '申请人未配置有效的所属部门，请联系管理员完善人员部门信息后重试'
+  }
+  callback(normalizePositiveLong(value) ? undefined : new Error(messages[rule.field ?? ''] || '请选择有效记录'))
 }
 
 const validateOptionalLong = (_rule: unknown, value: string | undefined, callback: (error?: Error) => void) => {

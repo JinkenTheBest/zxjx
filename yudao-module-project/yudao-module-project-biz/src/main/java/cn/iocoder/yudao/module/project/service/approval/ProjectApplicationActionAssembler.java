@@ -54,7 +54,7 @@ public class ProjectApplicationActionAssembler {
         if (responses != null) {
             responses.stream().filter(Objects::nonNull).forEach(response -> response.setAvailableActions(
                     actionPolicy.availableActions(loginUserId, response.getCreator(), response.getApprovalStatus(),
-                            response.getLatestFlag(), completed.contains(response.getProcessInstanceId()), true)));
+                            response.getLatestFlag(), completed.contains(response.getProcessInstanceId()), false)));
         }
         return responses;
     }

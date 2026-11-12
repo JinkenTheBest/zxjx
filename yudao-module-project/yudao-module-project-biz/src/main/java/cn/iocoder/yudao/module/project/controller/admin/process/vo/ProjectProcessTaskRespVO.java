@@ -24,6 +24,9 @@ public class ProjectProcessTaskRespVO implements cn.iocoder.yudao.module.project
     @Schema(description = "项目名称")
     private String projectName;
 
+    @Schema(description = "项目类型", allowableValues = {"REPAIR", "PROCESS"})
+    private String projectType;
+
     @Schema(description = "Template ID", example = "3001")
     private Long templateId;
 
@@ -44,6 +47,25 @@ public class ProjectProcessTaskRespVO implements cn.iocoder.yudao.module.project
 
     @Schema(description = "Weight percent", example = "40.0000")
     private BigDecimal weightPercent;
+
+    @Schema(description = "生成时整道工序初始总工费")
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+    private BigDecimal initialLaborAmount;
+
+    @Schema(description = "生成时目标产出数量")
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+    private BigDecimal targetQty;
+
+    @Schema(description = "累计有效报工数量，历史数据不完整时为空")
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+    private BigDecimal reportedQty;
+
+    @Schema(description = "剩余可报数量，历史数据不完整时为空")
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+    private BigDecimal remainingQty;
+
+    @Schema(description = "数量汇总失败的中文原因；存在时禁止报工")
+    private String quantitySummaryError;
 
     @Schema(description = "Owner department ID", example = "5001")
     private Long ownerDeptId;
@@ -75,10 +97,18 @@ public class ProjectProcessTaskRespVO implements cn.iocoder.yudao.module.project
     @Schema(description = "Planned finish date", example = "2026-08-29")
     private LocalDate planFinishDate;
 
+    @Schema(description = "是否逾期；历史日期缺失时为空")
+    private Boolean overdue;
+
+    @Schema(description = "逾期自然日天数，完工后截至实际完成日；历史日期缺失时为空")
+    private Long overdueDays;
+
     @Schema(description = "Custom field data")
     private Map<String, Object> customData;
 
     @Schema(description = "Remark")
     private String remark;
 
+    private BigDecimal additionalLaborAmount;
+    private BigDecimal totalLaborAmount;
 }

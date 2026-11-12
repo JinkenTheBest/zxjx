@@ -58,6 +58,18 @@ public interface ProjectProductInboundItemMapper extends BaseMapperX<ProjectProd
         return toBigDecimal(selectObjs(query));
     }
 
+    /** 与入库容量同口径：已确认原单和红冲负数量净额，草稿不计；沿用租户和数据权限拦截。 */
+    default List<ProjectProductInboundItemDO> selectConfirmedQtyByAcceptanceRecordIds(Collection<Long> recordIds) {
+        if (recordIds == null || recordIds.isEmpty()) return Collections.emptyList();
+        QueryWrapper<ProjectProductInboundItemDO> query = new QueryWrapper<>();
+        query.select("acceptance_record_id", "SUM(qty) AS qty")
+                .in("acceptance_record_id", recordIds)
+                .inSql("inbound_id", "SELECT id FROM project_product_inbound WHERE status = '"
+                        + ProjectInboundStatusEnum.CONFIRMED.getStatus() + "' AND deleted = 0")
+                .groupBy("acceptance_record_id");
+        return selectList(query);
+    }
+
     static BigDecimal toBigDecimal(List<Object> aggregateValues) {
         if (aggregateValues == null || aggregateValues.isEmpty() || aggregateValues.get(0) == null) {
             return BigDecimal.ZERO;

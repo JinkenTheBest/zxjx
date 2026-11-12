@@ -1,21 +1,19 @@
 package cn.iocoder.yudao.module.project.service.outsourcing;
 
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.project.service.outsourcing.policy.ProjectOutsourcingVirtualFlowPolicy;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
-import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingCommandDedupDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingIssueDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingIssueItemDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingOrderDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingOrderItemDO;
-import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingChildFactGuardMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingIssueItemMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingIssueMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingOrderItemMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingOrderMapper;
-import cn.iocoder.yudao.module.project.service.material.ProjectStockBatchPostResultDTO;
-import cn.iocoder.yudao.module.project.service.material.ProjectStockBatchPostingService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingActionDTO;
@@ -40,7 +38,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.TreeSet;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -76,14 +73,11 @@ public class ProjectOutsourcingIssueServiceImpl implements ProjectOutsourcingIss
     @Resource private ProjectOutsourcingOrderMapper orderMapper;
     @Resource private ProjectOutsourcingOrderItemMapper orderItemMapper;
     @Resource private ProjectOutsourcingChildFactGuardMapper childFactGuardMapper;
-    @Resource private ProjectMaterialMapper materialMapper;
-    @Resource private ProjectStockBatchPostingService stockPostingService;
     @Resource private ProjectOutsourcingQuantityPolicy quantityPolicy;
     @Resource private ProjectOutsourcingStatePolicy statePolicy;
     @Resource private ProjectOperationLogService operationLogService;
     @Resource private ProjectOutsourcingIssueCommandValidator commandValidator;
     @Resource private ProjectOutsourcingIssueSnapshotAssembler snapshotAssembler;
-    @Resource private ProjectOutsourcingIssuePostingFactory postingFactory;
     @Resource private ProjectOutsourcingIssueDedupCoordinator dedupCoordinator;
 
     @Override
@@ -118,7 +112,7 @@ public class ProjectOutsourcingIssueServiceImpl implements ProjectOutsourcingIss
         } catch (DuplicateKeyException ex) {
             throw exception(OUTSOURCING_ISSUE_NO_DUPLICATE);
         }
-        createLog(issue, "outsourcing_issue_create", "Create outsourcing issue", null,
+        createLog(issue, "outsourcing_issue_create", "创建外协发出", null,
                 operatorUserId, Collections.emptyMap(),
                 snapshotAssembler.snapshot(issue, issueItemMapper.selectListByIssueId(issue.getId())));
         dedupCoordinator.completeDraftCommand(command, issue.getId());
@@ -153,7 +147,7 @@ public class ProjectOutsourcingIssueServiceImpl implements ProjectOutsourcingIss
         issue.setRemark(request.getRemark());
         requireSingleRow(issueMapper.updateById(issue));
         List<ProjectOutsourcingIssueItemDO> newItems = replaceItems(issue.getId(), oldItems, preparedItems);
-        createLog(issue, "outsourcing_issue_update", "Update outsourcing issue", null,
+        createLog(issue, "outsourcing_issue_update", "修改外协发出", null,
                 operatorUserId, before, snapshotAssembler.snapshot(issue, newItems));
         dedupCoordinator.completeDraftCommand(command, issue.getId());
     }
@@ -179,7 +173,7 @@ public class ProjectOutsourcingIssueServiceImpl implements ProjectOutsourcingIss
         Map<String, Object> before = snapshotAssembler.snapshot(issue, items);
         requireExactRows(issueItemMapper.deleteByIssueId(issueId), items.size());
         requireSingleRow(issueMapper.deleteById(issueId));
-        createLog(issue, "outsourcing_issue_delete", "Delete outsourcing issue", reason,
+        createLog(issue, "outsourcing_issue_delete", "删除外协发出", reason,
                 operatorUserId, before, Collections.emptyMap());
         dedupCoordinator.completeCommand(command, issueId, DELETED);
     }
@@ -206,19 +200,8 @@ public class ProjectOutsourcingIssueServiceImpl implements ProjectOutsourcingIss
         List<ProjectOutsourcingIssueItemDO> items = issueItemMapper.selectListByIssueIdForUpdate(issueId);
         Map<Long, ProjectOutsourcingOrderItemDO> orderItemById = indexOrderItems(orderItems);
         validatePersistedItems(items, orderItemById, order);
-        validateConfirmedQuantities(items, orderItemById);
-        Map<Long, ProjectMaterialDO> materials = lockMaterials(items);
+        validateConfirmedQuantities(items, orderItemById, order.getProductNameSnapshot());
         Map<String, Object> before = snapshotAssembler.snapshot(issue, items);
-        for (ProjectOutsourcingIssueItemDO item : items) {
-            item.setSourceWarehouseCode("default");
-            item.setSourceWarehouseName("默认仓库");
-            item.setTargetWarehouseCode(null);
-            item.setTargetWarehouseName(null);
-        }
-        postingFactory.freezeValuationFacts(items, materials);
-        ProjectStockBatchPostResultDTO result = stockPostingService.postBatch(
-                postingFactory.buildPostingBatch(issue, items, false));
-        persistConfirmationFacts(items, result);
         LocalDateTime confirmedAt = LocalDateTime.now();
         requireSingleRow(issueMapper.markConfirmed(issueId, action.getRequestId(), operatorUserId, confirmedAt));
         issue.setStatus(CONFIRMED);
@@ -231,7 +214,7 @@ public class ProjectOutsourcingIssueServiceImpl implements ProjectOutsourcingIss
             order.setStatus(IN_PROGRESS);
         }
         dedupCoordinator.completeCommand(command, issueId, CONFIRMED);
-        createLog(issue, "outsourcing_issue_confirm", "Confirm outsourcing issue", reason,
+        createLog(issue, "outsourcing_issue_confirm", "确认外协发出", reason,
                 operatorUserId, before, snapshotAssembler.snapshot(issue, items));
     }
 
@@ -258,7 +241,6 @@ public class ProjectOutsourcingIssueServiceImpl implements ProjectOutsourcingIss
             throw exception(OUTSOURCING_REVERSAL_ORDER_INVALID);
         }
         Map<String, Object> before = snapshotAssembler.snapshot(issue, items);
-        stockPostingService.postBatch(postingFactory.buildPostingBatch(issue, items, true));
         LocalDateTime reversedAt = LocalDateTime.now();
         requireSingleRow(issueMapper.markReversed(
                 issueId, action.getRequestId(), operatorUserId, reversedAt, reason));
@@ -274,7 +256,7 @@ public class ProjectOutsourcingIssueServiceImpl implements ProjectOutsourcingIss
             order.setStatus(RELEASED);
         }
         dedupCoordinator.completeCommand(command, issueId, REVERSED);
-        createLog(issue, "outsourcing_issue_reverse", "Reverse outsourcing issue", reason,
+        createLog(issue, "outsourcing_issue_reverse", "冲销外协发出", reason,
                 operatorUserId, before, snapshotAssembler.snapshot(issue, items));
     }
 
@@ -375,8 +357,7 @@ public class ProjectOutsourcingIssueServiceImpl implements ProjectOutsourcingIss
                     .materialCodeSnapshot(source.getMaterialCodeSnapshot())
                     .materialNameSnapshot(source.getMaterialNameSnapshot())
                     .specModelSnapshot(source.getSpecModelSnapshot()).unitSnapshot(source.getUnitSnapshot())
-                    .quantity(request.getQuantity()).sourceWarehouseCode("default")
-                    .sourceWarehouseName("默认仓库").build();
+                    .quantity(request.getQuantity()).build();
             item.setTenantId(TenantContextHolder.getRequiredTenantId());
             values.add(item);
         }
@@ -415,77 +396,29 @@ public class ProjectOutsourcingIssueServiceImpl implements ProjectOutsourcingIss
     }
 
     private void validateConfirmedQuantities(List<ProjectOutsourcingIssueItemDO> items,
-            Map<Long, ProjectOutsourcingOrderItemDO> orderItems) {
-        Set<Long> ids = new TreeSet<>();
-        Map<Long, BigDecimal> candidates = new LinkedHashMap<>();
-        for (ProjectOutsourcingIssueItemDO item : items) {
-            ids.add(item.getOrderItemId());
-            candidates.put(item.getOrderItemId(), candidates.getOrDefault(
-                    item.getOrderItemId(), BigDecimal.ZERO).add(item.getQuantity()));
+            Map<Long, ProjectOutsourcingOrderItemDO> orderItems, String productName) {
+        // 上一步已拒绝重复的订单明细。锁定明细与详情页顺序一致，保留各行的位置。
+        Map<Long, Integer> rowIndexes = new LinkedHashMap<>();
+        for (int index = 0; index < items.size(); index++) {
+            rowIndexes.put(items.get(index).getOrderItemId(), index);
         }
+        List<Long> ids = new ArrayList<>(new TreeSet<>(rowIndexes.keySet()));
         Map<Long, BigDecimal> confirmed = issueItemMapper.sumConfirmedNetQuantityByOrderItemIdsForUpdate(
-                new ArrayList<>(ids));
+                ids);
+        String displayName = StrUtil.blankToDefault(productName, "未命名产品");
         for (Long id : ids) {
+            int index = rowIndexes.get(id);
+            String rowLabel = "发出明细第 " + (index + 1) + " 行（" + displayName + "）";
             quantityPolicy.validateIssueCandidate(orderItems.get(id),
-                    confirmed.getOrDefault(id, BigDecimal.ZERO), candidates.get(id));
+                    confirmed.getOrDefault(id, BigDecimal.ZERO), items.get(index).getQuantity(), rowLabel);
         }
-    }
-
-    private Map<Long, ProjectMaterialDO> lockMaterials(List<ProjectOutsourcingIssueItemDO> items) {
-        Set<Long> ids = new TreeSet<>();
-        for (ProjectOutsourcingIssueItemDO item : items) {
-            ids.add(item.getMaterialId());
-        }
-        Map<Long, ProjectMaterialDO> materials = new LinkedHashMap<>();
-        for (Long id : ids) {
-            ProjectMaterialDO material = materialMapper.selectByIdForUpdate(id);
-            if (material == null) {
-                throw exception(OUTSOURCING_ORDER_ITEM_INVALID);
-            }
-            materials.put(id, material);
-        }
-        return materials;
-    }
-
-    private void persistConfirmationFacts(List<ProjectOutsourcingIssueItemDO> items,
-                                          ProjectStockBatchPostResultDTO result) {
-        Map<String, Long> ids = result == null ? null : result.getLedgerIdByIdempotencyKey();
-        Map<String, String> names = result == null ? null : result.getWarehouseNameByIdempotencyKey();
-        if (ids == null || names == null) {
-            throw exception(OUTSOURCING_PERSISTENCE_FAILED);
-        }
-        for (ProjectOutsourcingIssueItemDO item : items) {
-            String sourceKey = key(item.getIssueId(), item.getId(), "SRC", false);
-            Long sourceId = ids.get(sourceKey);
-            Long targetId = null;
-            String sourceWarehouseName = names.get(sourceKey);
-            if (sourceId == null || sourceWarehouseName == null) {
-                throw exception(OUTSOURCING_PERSISTENCE_FAILED);
-            }
-            requireSingleRow(issueItemMapper.updateConfirmationFacts(item.getId(), item.getInventoryUnitCost(),
-                    sourceWarehouseName, sourceId, targetId));
-            item.setSourceWarehouseName(sourceWarehouseName);
-            item.setSourceStockLedgerId(sourceId);
-            item.setTargetStockLedgerId(targetId);
-        }
-    }
-
-    private String key(Long issueId, Long itemId, String leg, boolean reverse) {
-        return "OSI:" + issueId + ":" + itemId + ":" + leg + (reverse ? ":R" : ":P");
     }
 
     private void requireReversible(List<ProjectOutsourcingIssueItemDO> items) {
         if (items == null || items.isEmpty()) {
             throw exception(OUTSOURCING_REVERSAL_ORDER_INVALID);
         }
-        for (ProjectOutsourcingIssueItemDO item : items) {
-            if (item.getSourceStockLedgerId() == null
-                    || item.getInventoryUnitCost() == null) {
-                throw exception(OUTSOURCING_REVERSAL_ORDER_INVALID);
-            }
-        }
     }
-
     private ProjectOutsourcingIssueDO requireVisibleIssue(Long id) {
         ProjectOutsourcingIssueDO issue = issueMapper.selectVisibleById(id);
         if (issue == null) {
@@ -518,6 +451,7 @@ public class ProjectOutsourcingIssueServiceImpl implements ProjectOutsourcingIss
         if (order == null) {
             throw exception(OUTSOURCING_ORDER_NOT_EXISTS);
         }
+        ProjectOutsourcingVirtualFlowPolicy.requireWritable(order);
         return order;
     }
 

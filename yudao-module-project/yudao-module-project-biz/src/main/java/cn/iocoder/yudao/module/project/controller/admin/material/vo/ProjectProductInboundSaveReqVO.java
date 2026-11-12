@@ -7,7 +7,9 @@ import javax.validation.Valid;
 import javax.validation.constraints.DecimalMin;
 import javax.validation.constraints.Digits;
 import javax.validation.constraints.NotEmpty;
+import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.NotNull;
+import javax.validation.constraints.Positive;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -35,6 +37,10 @@ public class ProjectProductInboundSaveReqVO {
     @NotNull(message = "Inbound date cannot be empty")
     private LocalDate inboundDate;
 
+    @Schema(description = "当前仓库编号", requiredMode = Schema.RequiredMode.REQUIRED)
+    @NotBlank(message = "验收入库：请选择当前仓库")
+    private String warehouseId;
+
     @Schema(description = "Warehouse code", example = "A01")
     private String warehouseCode;
 
@@ -54,6 +60,10 @@ public class ProjectProductInboundSaveReqVO {
 
     @Data
     public static class Item {
+
+        @NotNull(message = "验收入库明细：请选择仓库")
+        @Positive(message = "验收入库明细：仓库编号必须大于零")
+        private Long warehouseId;
 
         @Schema(description = "Item ID", example = "1024")
         private Long id;
@@ -83,6 +93,8 @@ public class ProjectProductInboundSaveReqVO {
         private BigDecimal qty;
 
         @Schema(description = "Unit price", example = "5.00")
+        @DecimalMin(value = "0", message = "验收入库单价不能为负数")
+        @Digits(integer = 16, fraction = 8, message = "验收入库单价最多16位整数和8位小数")
         private BigDecimal unitPrice;
 
         @Schema(description = "Remark")

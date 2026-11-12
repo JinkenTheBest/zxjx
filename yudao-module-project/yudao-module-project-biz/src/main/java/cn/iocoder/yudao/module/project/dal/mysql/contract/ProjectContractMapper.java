@@ -7,6 +7,7 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.project.controller.admin.contract.vo.ProjectContractPageReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.contract.ProjectContractDO;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -33,6 +34,7 @@ public interface ProjectContractMapper extends BaseMapperX<ProjectContractDO> {
         return selectPage(reqVO, new LambdaQueryWrapperX<ProjectContractDO>()
                 .likeIfPresent(ProjectContractDO::getContractNo, reqVO.getContractNo())
                 .eqIfPresent(ProjectContractDO::getStatus, reqVO.getStatus())
+                .eqIfPresent(ProjectContractDO::getCustomerId, reqVO.getCustomerId())
                 .orderByDesc(ProjectContractDO::getId));
     }
 
@@ -47,10 +49,10 @@ public interface ProjectContractMapper extends BaseMapperX<ProjectContractDO> {
         long requestedRows = (long) pageNo * pageSize;
         int queryPageSize = requestedRows >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) requestedRows;
 
-        List<Long> visibleIds = selectVisibleContractIds(reqVO.getContractNo(), reqVO.getStatus(),
+        List<Long> visibleIds = selectVisibleContractIds(reqVO.getContractNo(), reqVO.getStatus(), reqVO.getCustomerId(),
                 0, queryPageSize);
         List<Long> unboundIds = DataPermissionUtils.executeIgnore(
-                () -> selectUnboundContractIds(reqVO.getContractNo(), reqVO.getStatus(), 0, queryPageSize));
+                () -> selectUnboundContractIds(reqVO.getContractNo(), reqVO.getStatus(), reqVO.getCustomerId(), 0, queryPageSize));
         List<Long> merged = new ArrayList<>(visibleIds.size() + unboundIds.size());
         merged.addAll(visibleIds);
         merged.addAll(unboundIds);
@@ -62,9 +64,9 @@ public interface ProjectContractMapper extends BaseMapperX<ProjectContractDO> {
         List<ProjectContractDO> contracts = pageIds.isEmpty() ? new ArrayList<>()
                 : selectList(new QueryWrapper<ProjectContractDO>().in("id", pageIds).orderByDesc("id"));
         return new PageResult<>(contracts,
-                selectVisibleContractCount(reqVO.getContractNo(), reqVO.getStatus())
+                selectVisibleContractCount(reqVO.getContractNo(), reqVO.getStatus(), reqVO.getCustomerId())
                         + DataPermissionUtils.executeIgnore(
-                        () -> selectUnboundContractCount(reqVO.getContractNo(), reqVO.getStatus())));
+                        () -> selectUnboundContractCount(reqVO.getContractNo(), reqVO.getStatus(), reqVO.getCustomerId())));
     }
 
     @Select("<script>"
@@ -74,9 +76,10 @@ public interface ProjectContractMapper extends BaseMapperX<ProjectContractDO> {
             + "WHERE pc.deleted = false "
             + "<if test='contractNo != null and contractNo != \"\"'>AND pc.contract_no LIKE CONCAT('%', #{contractNo}, '%')</if> "
             + "<if test='status != null and status != \"\"'>AND pc.status = #{status}</if> "
+            + "<if test='customerId != null'>AND pc.customer_id = #{customerId}</if> "
             + "ORDER BY pc.id DESC LIMIT #{offset}, #{limit}"
             + "</script>")
-    List<Long> selectVisibleContractIds(@Param("contractNo") String contractNo, @Param("status") String status,
+    List<Long> selectVisibleContractIds(@Param("contractNo") String contractNo, @Param("status") String status, @Param("customerId") Long customerId,
                                         @Param("offset") long offset, @Param("limit") int limit);
 
     @Select("<script>"
@@ -86,9 +89,10 @@ public interface ProjectContractMapper extends BaseMapperX<ProjectContractDO> {
             + "WHERE pc.deleted = false AND associated_project.id IS NULL "
             + "<if test='contractNo != null and contractNo != \"\"'>AND pc.contract_no LIKE CONCAT('%', #{contractNo}, '%')</if> "
             + "<if test='status != null and status != \"\"'>AND pc.status = #{status}</if> "
+            + "<if test='customerId != null'>AND pc.customer_id = #{customerId}</if> "
             + "ORDER BY pc.id DESC LIMIT #{offset}, #{limit}"
             + "</script>")
-    List<Long> selectUnboundContractIds(@Param("contractNo") String contractNo, @Param("status") String status,
+    List<Long> selectUnboundContractIds(@Param("contractNo") String contractNo, @Param("status") String status, @Param("customerId") Long customerId,
                                         @Param("offset") long offset, @Param("limit") int limit);
 
     @Select("<script>"
@@ -97,9 +101,10 @@ public interface ProjectContractMapper extends BaseMapperX<ProjectContractDO> {
             + "AND visible_project.deleted = false "
             + "WHERE pc.deleted = false "
             + "<if test='contractNo != null and contractNo != \"\"'>AND pc.contract_no LIKE CONCAT('%', #{contractNo}, '%')</if> "
-            + "<if test='status != null and status != \"\"'>AND pc.status = #{status}</if>"
+            + "<if test='status != null and status != \"\"'>AND pc.status = #{status}</if> "
+            + "<if test='customerId != null'>AND pc.customer_id = #{customerId}</if> "
             + "</script>")
-    long selectVisibleContractCount(@Param("contractNo") String contractNo, @Param("status") String status);
+    long selectVisibleContractCount(@Param("contractNo") String contractNo, @Param("status") String status, @Param("customerId") Long customerId);
 
     @Select("<script>"
             + "SELECT COUNT(DISTINCT pc.id) FROM project_contract pc "
@@ -107,8 +112,14 @@ public interface ProjectContractMapper extends BaseMapperX<ProjectContractDO> {
             + "AND associated_project.deleted = false "
             + "WHERE pc.deleted = false AND associated_project.id IS NULL "
             + "<if test='contractNo != null and contractNo != \"\"'>AND pc.contract_no LIKE CONCAT('%', #{contractNo}, '%')</if> "
-            + "<if test='status != null and status != \"\"'>AND pc.status = #{status}</if>"
+            + "<if test='status != null and status != \"\"'>AND pc.status = #{status}</if> "
+            + "<if test='customerId != null'>AND pc.customer_id = #{customerId}</if> "
             + "</script>")
-    long selectUnboundContractCount(@Param("contractNo") String contractNo, @Param("status") String status);
+    long selectUnboundContractCount(@Param("contractNo") String contractNo, @Param("status") String status, @Param("customerId") Long customerId);
+
+    default int clearCustomerId(Long id) {
+        return update(null, new LambdaUpdateWrapper<ProjectContractDO>()
+                .eq(ProjectContractDO::getId, id).set(ProjectContractDO::getCustomerId, null));
+    }
 
 }

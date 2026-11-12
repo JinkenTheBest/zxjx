@@ -6,6 +6,9 @@ import lombok.experimental.Accessors;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 
 @Schema(description = "Admin - Project dashboard monthly cutoff response")
 @Data
@@ -35,5 +38,32 @@ public class ProjectDashboardMonthlyCutoffRespVO {
 
     @Schema(description = "Approved receipt amount", example = "800000.00")
     private BigDecimal approvedReceiptAmount;
+
+    @Schema(description = "自然月成本统计开始日期")
+    private LocalDate costPeriodStart;
+    @Schema(description = "自然月成本统计结束日期")
+    private LocalDate costPeriodEnd;
+    @JsonSerialize(using = ToStringSerializer.class)
+    private BigDecimal monthlyProjectCostAmount;
+    private List<MonthlyProjectCost> monthlyProjectCosts;
+    private List<MonthlyCustomerCost> monthlyCustomerCosts;
+
+    @Data
+    @Accessors(chain = true)
+    public static class MonthlyProjectCost {
+        @JsonSerialize(using = ToStringSerializer.class) private Long projectId;
+        private String projectCode;
+        private String projectName;
+        @JsonSerialize(using = ToStringSerializer.class) private Long customerId;
+        private String customerName;
+        @JsonSerialize(using = ToStringSerializer.class) private BigDecimal amount;
+    }
+    @Data
+    @Accessors(chain = true)
+    public static class MonthlyCustomerCost {
+        @JsonSerialize(using = ToStringSerializer.class) private Long customerId;
+        private String customerName;
+        @JsonSerialize(using = ToStringSerializer.class) private BigDecimal amount;
+    }
 
 }

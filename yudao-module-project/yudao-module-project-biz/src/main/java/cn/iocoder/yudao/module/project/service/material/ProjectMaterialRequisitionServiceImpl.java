@@ -4,6 +4,7 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
 import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
@@ -13,13 +14,10 @@ import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMater
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRequisitionDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRequisitionItemDO;
-import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectStockLedgerDO;
-import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.warehouse.ProjectWarehouseDO;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialRequisitionItemMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialRequisitionMapper;
-import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectStockLedgerMapper;
-import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectApprovalStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
 import cn.iocoder.yudao.module.project.service.ai.ProjectApplicationSubmittedEvent;
@@ -29,8 +27,10 @@ import cn.iocoder.yudao.module.project.service.approval.ProjectApplicationApprov
 import cn.iocoder.yudao.module.project.service.config.ProjectCustomIndexService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
-import cn.iocoder.yudao.module.project.service.plan.ProjectPlanApprovalGateService;
+import lombok.extern.slf4j.Slf4j;
+import cn.iocoder.yudao.module.project.service.warehouse.ProjectWarehouseService;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -40,11 +40,9 @@ import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -56,19 +54,21 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_REQUISITION_ITEM_EMPTY;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_REQUISITION_NO_DUPLICATE;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_REQUISITION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_REQUISITION_STATUS_INVALID;
-import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_STOCK_NOT_ENOUGH;
-import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_NOT_EXISTS;
 
 @Service
 @Validated
+@Slf4j
 public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialRequisitionService {
 
-    @Resource private ProjectUnifiedStockService unifiedStockService;
+    @Resource private ProjectMaterialRequisitionStockService requisitionStockService;
+    @Resource private ProjectMaterialRequisitionPostingService postingService;
+    @Resource private ProjectWarehouseService warehouseService;
 
     public static final String PROCESS_KEY = "project_material_requisition";
     private static final int MAX_BUSINESS_REASON_LENGTH = 1000;
@@ -81,9 +81,7 @@ public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialReq
     @Resource
     private ProjectMaterialMapper projectMaterialMapper;
     @Resource
-    private ProjectStockLedgerMapper projectStockLedgerMapper;
-    @Resource
-    private ProjectBaseMapper projectBaseMapper;
+    private ProjectMaterialRequisitionOwnershipPolicy ownershipPolicy;
     @Resource
     private BpmProcessInstanceApi processInstanceApi;
     @Resource
@@ -92,8 +90,6 @@ public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialReq
     private ApplicationEventPublisher applicationEventPublisher;
     @Resource
     private ProjectCustomIndexService projectCustomIndexService;
-    @Resource
-    private ProjectPlanApprovalGateService projectPlanApprovalGateService;
     @Resource
     private ProjectOperationLogService projectOperationLogService;
     @Resource
@@ -108,16 +104,22 @@ public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialReq
         validateOperatorUserId(loginUserId);
         createReqVO.setApplicantUserId(loginUserId);
         createReqVO.setApplicantDeptId(loginDeptId);
-        validateProjectExistsForWrite(createReqVO.getProjectId());
+        ownershipPolicy.validate(createReqVO);
         validateRequisitionNoUnique(null, createReqVO.getRequisitionNo());
         validateItemNotEmpty(createReqVO.getItems());
+        List<ProjectMaterialRequisitionItemDO> items = buildItemList(null, createReqVO.getItems());
+        requisitionStockService.validateAvailableStock(items, "领料申请保存");
         ProjectMaterialRequisitionDO requisition = BeanUtils.toBean(createReqVO, ProjectMaterialRequisitionDO.class);
         requisition.setApprovalStatus(ProjectApprovalStatusEnum.DRAFT.getStatus());
         requisition.setVersionNo(1);
         requisition.setLatestFlag(true);
-        requireSingleRowWrite("createMaterialRequisition.insertRequisition",
-                projectMaterialRequisitionMapper.insert(requisition));
-        List<ProjectMaterialRequisitionItemDO> items = buildItemList(requisition.getId(), createReqVO.getItems());
+        try {
+            requireSingleRowWrite("createMaterialRequisition.insertRequisition",
+                    projectMaterialRequisitionMapper.insert(requisition));
+        } catch (DuplicateKeyException error) {
+            throw headerDuplicateFailure(error);
+        }
+        items.forEach(item -> item.setRequisitionId(requisition.getId()));
         insertItemsOrThrow("createMaterialRequisition.insertItems", items);
         projectCustomIndexService.refreshIndex(PROCESS_KEY, requisition.getId(), createReqVO.getCustomData());
         return requisition.getId();
@@ -146,19 +148,18 @@ public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialReq
         validateOperatorUserId(loginUserId);
         ProjectMaterialRequisitionDO dbRequisition =
                 getMyMaterialRequisitionForUpdate(loginUserId, updateReqVO.getId());
-        if (updateReqVO.getPlanApprovalId() == null) {
-            updateReqVO.setPlanApprovalId(dbRequisition.getPlanApprovalId());
-        }
         updateMaterialRequisition(updateReqVO, dbRequisition);
     }
 
     private void updateMaterialRequisition(ProjectMaterialRequisitionSaveReqVO updateReqVO,
             ProjectMaterialRequisitionDO dbRequisition) {
-        validateProjectExistsForWrite(updateReqVO.getProjectId());
+        ownershipPolicy.validate(updateReqVO);
         validateDraft(dbRequisition);
         validateLatest(dbRequisition);
         validateRequisitionNoUnique(updateReqVO.getId(), updateReqVO.getRequisitionNo());
         validateItemNotEmpty(updateReqVO.getItems());
+        List<ProjectMaterialRequisitionItemDO> newItems = buildItemList(updateReqVO.getId(), updateReqVO.getItems());
+        requisitionStockService.validateAvailableStock(newItems, "领料申请保存");
         ProjectMaterialRequisitionDO updateObj = BeanUtils.toBean(updateReqVO, ProjectMaterialRequisitionDO.class);
         updateObj.setAiRiskLevel(dbRequisition.getAiRiskLevel());
         updateObj.setApprovalStatus(dbRequisition.getApprovalStatus());
@@ -169,13 +170,17 @@ public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialReq
         updateObj.setLatestFlag(dbRequisition.getLatestFlag());
         updateObj.setApplicantUserId(dbRequisition.getApplicantUserId());
         updateObj.setApplicantDeptId(dbRequisition.getApplicantDeptId());
-        requireSingleRowWrite("updateMaterialRequisition.updateRequisition",
-                projectMaterialRequisitionMapper.updateById(updateObj));
+        updateObj.setPlanApprovalId(dbRequisition.getPlanApprovalId());
+        try {
+            requireSingleRowWrite("updateMaterialRequisition.updateRequisition",
+                    projectMaterialRequisitionMapper.updateDraft(updateObj));
+        } catch (DuplicateKeyException error) {
+            throw headerDuplicateFailure(error);
+        }
         List<ProjectMaterialRequisitionItemDO> oldItems =
                 projectMaterialRequisitionItemMapper.selectListByRequisitionId(updateReqVO.getId());
         requireAffectedRows("updateMaterialRequisition.deleteItems",
                 projectMaterialRequisitionItemMapper.deleteByRequisitionId(updateReqVO.getId()), oldItems.size());
-        List<ProjectMaterialRequisitionItemDO> newItems = buildItemList(updateReqVO.getId(), updateReqVO.getItems());
         insertItemsOrThrow("updateMaterialRequisition.insertItems", newItems);
         projectCustomIndexService.refreshIndex(PROCESS_KEY, updateReqVO.getId(), updateReqVO.getCustomData());
     }
@@ -263,7 +268,7 @@ public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialReq
         if (isAlreadySubmitted(requisition)) {
             return;
         }
-        submitMaterialRequisition(userId, requisition, startUserSelectAssignees, true);
+        submitMaterialRequisition(userId, requisition, startUserSelectAssignees);
     }
 
     @Override
@@ -276,31 +281,29 @@ public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialReq
         if (isAlreadySubmitted(requisition)) {
             return;
         }
-        submitMaterialRequisition(loginUserId, requisition, startUserSelectAssignees, true);
+        submitMaterialRequisition(loginUserId, requisition, startUserSelectAssignees);
     }
 
     private String submitMaterialRequisition(Long userId, ProjectMaterialRequisitionDO requisition,
-            Map<String, List<Long>> startUserSelectAssignees, boolean writeSubmitLog) {
+            Map<String, List<Long>> startUserSelectAssignees) {
         validateDraft(requisition);
         validateTextLength(requisition.getReason(), "reason", MAX_BUSINESS_REASON_LENGTH);
         Long id = requisition.getId();
         List<ProjectMaterialRequisitionItemDO> items =
                 projectMaterialRequisitionItemMapper.selectListByRequisitionId(id);
-        return submitMaterialRequisition(userId, requisition, items, startUserSelectAssignees, writeSubmitLog);
+        return submitMaterialRequisition(userId, requisition, items, startUserSelectAssignees);
     }
 
     private String submitMaterialRequisition(Long userId, ProjectMaterialRequisitionDO requisition,
-            List<ProjectMaterialRequisitionItemDO> items, Map<String, List<Long>> startUserSelectAssignees,
-            boolean writeSubmitLog) {
+            List<ProjectMaterialRequisitionItemDO> items, Map<String, List<Long>> startUserSelectAssignees) {
         validateDraft(requisition);
-        projectPlanApprovalGateService.validateApprovedPlan(requisition.getProjectId(), requisition.getPlanApprovalId());
         Long id = requisition.getId();
         validateItemNotEmpty(items);
+        requisitionStockService.validateAvailableStock(items, "领料提交");
         Map<String, Object> beforeSnapshot = buildRequisitionSnapshot(requisition, items);
         String processInstanceId = processInstanceApi.createProcessInstance(userId,
                 buildProcessReqDTO(requisition, items, startUserSelectAssignees));
-        updateRequisitionOrThrow(writeSubmitLog ? "submitMaterialRequisition.updateStatus"
-                        : "changeMaterialRequisition.updateSuccessorStatus",
+        updateRequisitionOrThrow("submitMaterialRequisition.updateStatus",
                 ProjectMaterialRequisitionDO.builder()
                 .id(id)
                 .approvalStatus(ProjectApprovalStatusEnum.PROCESSING.getStatus())
@@ -308,21 +311,19 @@ public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialReq
                 .build());
         applicationEventPublisher.publishEvent(new ProjectApplicationSubmittedEvent(
                 ProjectBizTypeConstants.MATERIAL_REQUISITION, id));
-        if (writeSubmitLog) {
-            Map<String, Object> afterSnapshot = buildRequisitionSnapshot(requisition, items);
-            afterSnapshot.put("approvalStatus", ProjectApprovalStatusEnum.PROCESSING.getStatus());
-            afterSnapshot.put("processInstanceId", processInstanceId);
-            projectOperationLogService.createOperationLog(ProjectOperationLogCreateReqDTO.builder()
-                    .objectCode(PROCESS_KEY)
-                    .bizId(id)
-                    .projectId(requisition.getProjectId())
-                    .actionType("material_requisition_submit")
-                    .actionName("提交领料申请审批")
-                    .operatorUserId(userId)
-                    .beforeSnapshot(beforeSnapshot)
-                    .afterSnapshot(afterSnapshot)
-                    .build());
-        }
+        Map<String, Object> afterSnapshot = buildRequisitionSnapshot(requisition, items);
+        afterSnapshot.put("approvalStatus", ProjectApprovalStatusEnum.PROCESSING.getStatus());
+        afterSnapshot.put("processInstanceId", processInstanceId);
+        projectOperationLogService.createOperationLog(ProjectOperationLogCreateReqDTO.builder()
+                .objectCode(PROCESS_KEY)
+                .bizId(id)
+                .projectId(requisition.getProjectId())
+                .actionType("material_requisition_submit")
+                .actionName("提交领料申请审批")
+                .operatorUserId(userId)
+                .beforeSnapshot(beforeSnapshot)
+                .afterSnapshot(afterSnapshot)
+                .build());
         return processInstanceId;
     }
 
@@ -330,62 +331,11 @@ public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialReq
     @Transactional(rollbackFor = Exception.class)
     public Long changeMaterialRequisition(Long userId, ProjectMaterialRequisitionChangeReqVO changeReqVO) {
         validateOperatorUserId(userId);
-        validateTextLength(changeReqVO.getReason(), "reason", MAX_BUSINESS_REASON_LENGTH);
-        if (changeReqVO.getItems() != null) {
-            changeReqVO.getItems().forEach(item ->
-                    validateTextLength(item.getRemark(), "remark", MAX_AUDIT_TEXT_LENGTH));
-        }
-        ProjectMaterialRequisitionDO oldRequisition = validateMaterialRequisitionExistsForUpdate(changeReqVO.getId());
-        applicationActionPolicy.assertOwner(userId, oldRequisition.getCreator());
-        validateLatest(oldRequisition);
-        validateApprovedForChange(oldRequisition);
-        validateRequisitionNoUnique(null, changeReqVO.getRequisitionNo());
-        validateItemNotEmpty(changeReqVO.getItems());
-        List<ProjectMaterialRequisitionItemDO> oldItems =
-                projectMaterialRequisitionItemMapper.selectListByRequisitionId(oldRequisition.getId());
-        List<ProjectMaterialRequisitionItemDO> newItems = buildItemList(null, changeReqVO.getItems());
-        Map<String, Object> beforeSnapshot = buildVersionChangeBeforeSnapshot(oldRequisition, oldItems);
-
-        updateRequisitionOrThrow("changeMaterialRequisition.supersedeSource",
-                ProjectMaterialRequisitionDO.builder()
-                .id(oldRequisition.getId())
-                .approvalStatus(ProjectApprovalStatusEnum.SUPERSEDED.getStatus())
-                .processInstanceId(oldRequisition.getProcessInstanceId())
-                .latestFlag(false)
-                .build());
-
-        ProjectMaterialRequisitionDO newRequisition = BeanUtils.toBean(changeReqVO,
-                ProjectMaterialRequisitionDO.class);
-        newRequisition.setId(null);
-        newRequisition.setProjectId(oldRequisition.getProjectId());
-        newRequisition.setApplicantUserId(oldRequisition.getApplicantUserId());
-        newRequisition.setApplicantDeptId(oldRequisition.getApplicantDeptId());
-        newRequisition.setRootApplyId(resolveRootApplyId(oldRequisition));
-        newRequisition.setParentApplyId(oldRequisition.getId());
-        newRequisition.setVersionNo(resolveNextVersionNo(oldRequisition));
-        newRequisition.setLatestFlag(true);
-        newRequisition.setApprovalStatus(ProjectApprovalStatusEnum.DRAFT.getStatus());
-        newRequisition.setProcessInstanceId(null);
-        requireSingleRowWrite("changeMaterialRequisition.insertSuccessor",
-                projectMaterialRequisitionMapper.insert(newRequisition));
-        newItems.forEach(item -> item.setRequisitionId(newRequisition.getId()));
-        insertItemsOrThrow("changeMaterialRequisition.insertItems", newItems);
-        projectCustomIndexService.refreshIndex(PROCESS_KEY, newRequisition.getId(), changeReqVO.getCustomData());
-        String successorProcessInstanceId = submitMaterialRequisition(userId, newRequisition, newItems,
-                changeReqVO.getStartUserSelectAssignees(), false);
-        Map<String, Object> afterSnapshot = buildVersionChangeAfterSnapshot(oldRequisition, oldItems,
-                newRequisition, newItems, successorProcessInstanceId);
-        projectOperationLogService.createOperationLog(ProjectOperationLogCreateReqDTO.builder()
-                .objectCode(PROCESS_KEY)
-                .bizId(oldRequisition.getId())
-                .projectId(oldRequisition.getProjectId())
-                .actionType("material_requisition_change")
-                .actionName("变更领料申请")
-                .operatorUserId(userId)
-                .beforeSnapshot(beforeSnapshot)
-                .afterSnapshot(afterSnapshot)
-                .build());
-        return newRequisition.getId();
+        ProjectMaterialRequisitionDO requisition = validateMaterialRequisitionExistsForUpdate(changeReqVO.getId());
+        applicationActionPolicy.assertOwner(userId, requisition.getCreator());
+        String message = "领料申请变更：已关闭生效单变更，追加领料请另建申请";
+        log.warn("{}，单据编号={}", message, requisition.getId());
+        throw new ServiceException(BAD_REQUEST.getCode(), message);
     }
 
     @Override
@@ -398,136 +348,26 @@ public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialReq
     @Transactional(rollbackFor = Exception.class)
     public void approveMaterialRequisition(Long id, Long operatorUserId) {
         ProjectMaterialRequisitionDO requisition = validateMaterialRequisitionExistsForUpdate(id);
-        List<ProjectStockLedgerDO> existingLedgers = projectStockLedgerMapper.selectListByBiz(
-                ProjectBizTypeConstants.MATERIAL_REQUISITION, id);
-        if (CollUtil.isNotEmpty(existingLedgers)) {
-            List<ProjectMaterialRequisitionItemDO> items =
-                    projectMaterialRequisitionItemMapper.selectListByRequisitionId(id);
-            validateExistingApprovalLedgersComplete(id, items, existingLedgers);
-            if (ObjectUtil.notEqual(ProjectApprovalStatusEnum.CONFIRMED.getStatus(),
-                    requisition.getApprovalStatus())) {
-                updateRequisitionOrThrow("approveMaterialRequisition.repairStatus",
-                        ProjectMaterialRequisitionDO.builder()
-                        .id(id)
-                        .approvalStatus(ProjectApprovalStatusEnum.CONFIRMED.getStatus())
-                        .processInstanceId(requisition.getProcessInstanceId())
-                        .build());
-            }
-            return;
-        }
-        if (ObjectUtil.notEqual(ProjectApprovalStatusEnum.PROCESSING.getStatus(), requisition.getApprovalStatus())
-                && ObjectUtil.notEqual(ProjectApprovalStatusEnum.APPROVED.getStatus(),
-                requisition.getApprovalStatus())) {
-            throw exception(MATERIAL_REQUISITION_STATUS_INVALID);
-        }
         List<ProjectMaterialRequisitionItemDO> items =
                 projectMaterialRequisitionItemMapper.selectListByRequisitionId(id);
-        validateItemNotEmpty(items);
-        List<ProjectMaterialRequisitionItemDO> orderedItems = new ArrayList<>(items);
-        orderedItems.sort(Comparator.comparing(ProjectMaterialRequisitionItemDO::getMaterialId)
-                .thenComparing(item -> item.getId() == null ? Long.MIN_VALUE : item.getId()));
-        for (ProjectMaterialRequisitionItemDO item : orderedItems) {
-            outboundMaterial(requisition, item, operatorUserId);
-        }
-        ProjectMaterialRequisitionDO updateObj = ProjectMaterialRequisitionDO.builder()
-                .id(id)
-                .approvalStatus(ProjectApprovalStatusEnum.CONFIRMED.getStatus())
-                .processInstanceId(requisition.getProcessInstanceId())
-                .build();
-        updateRequisitionOrThrow("approveMaterialRequisition.confirmStatus", updateObj);
-    }
-
-    private void outboundMaterial(ProjectMaterialRequisitionDO requisition, ProjectMaterialRequisitionItemDO item,
-            Long operatorUserId) {
-        if (item.getId() == null) {
-            throw new IllegalStateException("approveMaterialRequisition item id cannot be null: requisitionId="
-                    + requisition.getId());
-        }
-        ProjectMaterialDO material = projectMaterialMapper.selectByIdForUpdate(item.getMaterialId());
-        if (material == null) {
-            throw exception(MATERIAL_NOT_EXISTS);
-        }
-        BigDecimal qty = defaultDecimal(item.getQty());
-        BigDecimal beforeQty = defaultDecimal(material.getCurrentStock());
-        BigDecimal beforeAvailableQty = defaultDecimal(material.getAvailableStock());
-        if (beforeQty.compareTo(qty) < 0 || beforeAvailableQty.compareTo(qty) < 0) {
-            throw exception(MATERIAL_STOCK_NOT_ENOUGH);
-        }
-        BigDecimal afterQty = beforeQty.subtract(qty);
-        BigDecimal unitPrice = defaultUnitPrice(item.getUnitPrice(), material.getReferencePrice());
-        material.setCurrentStock(afterQty);
-        material.setAvailableStock(beforeAvailableQty.subtract(qty));
-        requireSingleRowWrite("approveMaterialRequisition.updateMaterial",
-                projectMaterialMapper.updateById(material));
-        ProjectStockLedgerDO ledger = ProjectStockLedgerDO.builder()
-                .materialId(item.getMaterialId())
-                .projectId(requisition.getProjectId())
-                .bizType(ProjectBizTypeConstants.MATERIAL_REQUISITION)
-                .bizNo(requisition.getRequisitionNo())
-                .bizId(requisition.getId())
-                .bizItemId(item.getId())
-                .direction("out")
-                .changeQty(qty.negate())
-                .beforeQty(beforeQty)
-                .afterQty(afterQty)
-                .beforeAvailableQty(beforeAvailableQty)
-                .afterAvailableQty(beforeAvailableQty.subtract(qty))
-                .unitPrice(unitPrice)
-                .amount(defaultAmount(item.getAmount(), item.getQty(), unitPrice))
-                .idempotencyKey(PROCESS_KEY + ":" + requisition.getId() + ":" + item.getId())
-                .build();
-        ProjectMaterialDO beforeStock = ProjectMaterialDO.builder()
-                .currentStock(beforeQty).availableStock(beforeAvailableQty).build();
-        unifiedStockService.recordMaterialChange(beforeStock, material, ledger);
-        ProjectStockLedgerAudit.fillOperator(ledger, operatorUserId);
-        ledger.setCreateTime(LocalDateTime.now());
-        requireSingleRowWrite("approveMaterialRequisition.insertStockLedger",
-                projectStockLedgerMapper.insert(ledger));
-    }
-
-    private void validateExistingApprovalLedgersComplete(Long requisitionId,
-            List<ProjectMaterialRequisitionItemDO> items, List<ProjectStockLedgerDO> ledgers) {
-        if (CollUtil.isEmpty(items)) {
-            throwIncompleteApprovalLedgers(requisitionId, 0, ledgers.size());
-        }
-        if (items.size() == 1 && ledgers.size() == 1 && ledgers.get(0).getBizItemId() == null) {
-            return;
-        }
-        Map<Long, Long> expectedMaterialByItemId = new HashMap<>();
-        for (ProjectMaterialRequisitionItemDO item : items) {
-            if (item.getId() == null || item.getMaterialId() == null
-                    || expectedMaterialByItemId.containsKey(item.getId())) {
-                throwIncompleteApprovalLedgers(requisitionId, items.size(), ledgers.size());
-            }
-            expectedMaterialByItemId.put(item.getId(), item.getMaterialId());
-        }
-        Set<Long> ledgerItemIds = new LinkedHashSet<>();
-        for (ProjectStockLedgerDO ledger : ledgers) {
-            Long bizItemId = ledger.getBizItemId();
-            if (bizItemId == null || !ledgerItemIds.add(bizItemId)
-                    || !expectedMaterialByItemId.containsKey(bizItemId)
-                    || ObjectUtil.notEqual(expectedMaterialByItemId.get(bizItemId), ledger.getMaterialId())) {
-                throwIncompleteApprovalLedgers(requisitionId, items.size(), ledgers.size());
-            }
-        }
-        if (ledgerItemIds.size() != expectedMaterialByItemId.size()) {
-            throwIncompleteApprovalLedgers(requisitionId, items.size(), ledgers.size());
-        }
-    }
-
-    private void throwIncompleteApprovalLedgers(Long requisitionId, int itemCount, int ledgerCount) {
-        throw new IllegalStateException("approveMaterialRequisition found incomplete or inconsistent stock ledgers: "
-                + "requisitionId=" + requisitionId + ", itemCount=" + itemCount + ", ledgerCount=" + ledgerCount);
+        postingService.post(requisition, items, operatorUserId);
     }
 
     private List<ProjectMaterialRequisitionItemDO> buildItemList(Long requisitionId,
             List<ProjectMaterialRequisitionSaveReqVO.Item> items) {
+        Map<Long, ProjectWarehouseDO> warehouses = warehouseService.requireAvailableInOrder(
+                items.stream().map(ProjectMaterialRequisitionSaveReqVO.Item::getWarehouseId)
+                        .collect(Collectors.toList()), "领料申请明细");
         return items.stream().map(item -> {
+            ProjectWarehouseDO warehouse = warehouses.get(item.getWarehouseId());
             ProjectMaterialDO material = validateMaterialExists(item.getMaterialId());
             BigDecimal unitPrice = defaultUnitPrice(item.getUnitPrice(), material.getReferencePrice());
             ProjectMaterialRequisitionItemDO itemDO = BeanUtils.toBean(item, ProjectMaterialRequisitionItemDO.class);
             itemDO.setId(null);
             itemDO.setRequisitionId(requisitionId);
+            itemDO.setWarehouseId(warehouse.getId());
+            itemDO.setWarehouseCode(warehouse.getCode());
+            itemDO.setWarehouseName(warehouse.getName());
             itemDO.setUnitPrice(unitPrice);
             itemDO.setAmount(calculateAmount(item.getQty(), unitPrice));
             return itemDO;
@@ -556,14 +396,6 @@ public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialReq
             throw exception(MATERIAL_REQUISITION_NOT_EXISTS);
         }
         return requisition;
-    }
-
-    private ProjectBaseDO validateProjectExistsForWrite(Long projectId) {
-        ProjectBaseDO project = projectBaseMapper.selectByIdForApplicationForUpdate(projectId);
-        if (project == null) {
-            throw exception(PROJECT_NOT_EXISTS);
-        }
-        return project;
     }
 
     private ProjectMaterialRequisitionDO getMyMaterialRequisitionForUpdate(Long loginUserId, Long id) {
@@ -629,12 +461,14 @@ public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialReq
                 && StrUtil.isNotBlank(requisition.getProcessInstanceId());
     }
 
-    private void validateApprovedForChange(ProjectMaterialRequisitionDO requisition) {
-        if ((ObjectUtil.notEqual(ProjectApprovalStatusEnum.APPROVED.getStatus(), requisition.getApprovalStatus())
-                && ObjectUtil.notEqual(ProjectApprovalStatusEnum.CONFIRMED.getStatus(),
-                requisition.getApprovalStatus())) || StrUtil.isBlank(requisition.getProcessInstanceId())) {
-            throw exception(MATERIAL_REQUISITION_STATUS_INVALID);
+    private RuntimeException headerDuplicateFailure(DuplicateKeyException error) {
+        String reason = String.valueOf(error.getMostSpecificCause().getMessage());
+        // 只识别单号唯一键；主键或其它唯一约束异常不能伪装为单号重复。
+        if (!reason.matches("(?s).*for key ['`](?:project_material_requisition\\.)?uk_requisition_no['`]\\s*$")) {
+            return error;
         }
+        log.warn("领料申请保存失败：申请单号唯一约束冲突，原始原因={}", reason);
+        return exception(MATERIAL_REQUISITION_NO_DUPLICATE);
     }
 
     private void validateRequisitionNoUnique(Long id, String requisitionNo) {
@@ -695,46 +529,6 @@ public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialReq
         snapshot.put("customData", deepCopyCustomData(requisition.getCustomData()));
         snapshot.put("items", buildItemSnapshots(items));
         return snapshot;
-    }
-
-    private Map<String, Object> buildVersionChangeBeforeSnapshot(ProjectMaterialRequisitionDO source,
-            List<ProjectMaterialRequisitionItemDO> sourceItems) {
-        Map<String, Object> snapshot = new LinkedHashMap<>();
-        putPrefixedRequisitionSnapshot(snapshot, "source", source, sourceItems,
-                source.getApprovalStatus(), source.getProcessInstanceId(), source.getLatestFlag());
-        return snapshot;
-    }
-
-    private Map<String, Object> buildVersionChangeAfterSnapshot(ProjectMaterialRequisitionDO source,
-            List<ProjectMaterialRequisitionItemDO> sourceItems, ProjectMaterialRequisitionDO successor,
-            List<ProjectMaterialRequisitionItemDO> successorItems, String successorProcessInstanceId) {
-        Map<String, Object> snapshot = new LinkedHashMap<>();
-        putPrefixedRequisitionSnapshot(snapshot, "source", source, sourceItems,
-                ProjectApprovalStatusEnum.SUPERSEDED.getStatus(), source.getProcessInstanceId(), false);
-        putPrefixedRequisitionSnapshot(snapshot, "successor", successor, successorItems,
-                ProjectApprovalStatusEnum.PROCESSING.getStatus(), successorProcessInstanceId, true);
-        return snapshot;
-    }
-
-    private void putPrefixedRequisitionSnapshot(Map<String, Object> snapshot, String prefix,
-            ProjectMaterialRequisitionDO requisition, List<ProjectMaterialRequisitionItemDO> items,
-            String approvalStatus, String processInstanceId, Boolean latestFlag) {
-        snapshot.put(prefix + "Id", requisition.getId());
-        snapshot.put(prefix + "RootApplyId", requisition.getRootApplyId());
-        snapshot.put(prefix + "ParentApplyId", requisition.getParentApplyId());
-        snapshot.put(prefix + "VersionNo", requisition.getVersionNo());
-        snapshot.put(prefix + "LatestFlag", latestFlag);
-        snapshot.put(prefix + "RequisitionNo", requisition.getRequisitionNo());
-        snapshot.put(prefix + "ProjectId", requisition.getProjectId());
-        snapshot.put(prefix + "PlanApprovalId", requisition.getPlanApprovalId());
-        snapshot.put(prefix + "ApplicantUserId", requisition.getApplicantUserId());
-        snapshot.put(prefix + "ApplicantDeptId", requisition.getApplicantDeptId());
-        snapshot.put(prefix + "Reason", requisition.getReason());
-        snapshot.put(prefix + "ProcessInstanceId", processInstanceId);
-        snapshot.put(prefix + "ApprovalStatus", approvalStatus);
-        snapshot.put(prefix + "AiRiskLevel", requisition.getAiRiskLevel());
-        snapshot.put(prefix + "CustomData", deepCopyCustomData(requisition.getCustomData()));
-        snapshot.put(prefix + "Items", buildItemSnapshots(items));
     }
 
     @SuppressWarnings("unchecked")
@@ -840,6 +634,9 @@ public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialReq
             snapshot.put("id", item.getId());
             snapshot.put("requisitionId", item.getRequisitionId());
             snapshot.put("materialId", item.getMaterialId());
+            snapshot.put("warehouseId", item.getWarehouseId());
+            snapshot.put("warehouseCode", item.getWarehouseCode());
+            snapshot.put("warehouseName", item.getWarehouseName());
             snapshot.put("qty", item.getQty());
             snapshot.put("unitPrice", item.getUnitPrice());
             snapshot.put("amount", item.getAmount());
@@ -870,27 +667,12 @@ public class ProjectMaterialRequisitionServiceImpl implements ProjectMaterialReq
         return reqDTO;
     }
 
-    private Long resolveRootApplyId(ProjectMaterialRequisitionDO requisition) {
-        return requisition.getRootApplyId() != null ? requisition.getRootApplyId() : requisition.getId();
-    }
-
-    private Integer resolveNextVersionNo(ProjectMaterialRequisitionDO requisition) {
-        return (requisition.getVersionNo() != null ? requisition.getVersionNo() : 1) + 1;
-    }
-
     private BigDecimal calculateAmount(BigDecimal qty, BigDecimal unitPrice) {
         return defaultDecimal(qty).multiply(defaultDecimal(unitPrice)).setScale(2, RoundingMode.HALF_UP);
     }
 
     private BigDecimal defaultUnitPrice(BigDecimal unitPrice, BigDecimal referencePrice) {
         return unitPrice != null ? unitPrice : defaultDecimal(referencePrice);
-    }
-
-    private BigDecimal defaultAmount(BigDecimal amount, BigDecimal qty, BigDecimal unitPrice) {
-        if (amount != null) {
-            return amount;
-        }
-        return calculateAmount(qty, unitPrice);
     }
 
     private BigDecimal defaultDecimal(BigDecimal value) {

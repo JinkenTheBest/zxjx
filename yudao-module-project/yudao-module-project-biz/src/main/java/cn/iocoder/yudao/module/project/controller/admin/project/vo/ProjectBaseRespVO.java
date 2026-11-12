@@ -28,6 +28,8 @@ public class ProjectBaseRespVO {
     @Schema(description = "客户名称", example = "山西某煤矿")
     private String customerName;
 
+    private Long customerId;
+
     @Schema(description = "产品名称", example = "液压支架")
     private String productName;
 
@@ -36,6 +38,9 @@ public class ProjectBaseRespVO {
 
     @Schema(description = "产品数量", requiredMode = Schema.RequiredMode.REQUIRED, example = "10.0000")
     private BigDecimal productQty;
+
+    @Schema(description = "已生成工序，项目数量冻结")
+    private Boolean processQuantityLocked;
 
     @Schema(description = "产品单位", example = "台")
     private String productUnit;
@@ -90,6 +95,9 @@ public class ProjectBaseRespVO {
 
     @Schema(description = "开工日期")
     private LocalDate startDate;
+
+    @Schema(description = "回厂日期")
+    private LocalDate returnToFactoryDate;
 
     @Schema(description = "计划完工日期")
     private LocalDate planFinishDate;

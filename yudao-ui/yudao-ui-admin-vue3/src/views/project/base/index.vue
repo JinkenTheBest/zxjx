@@ -71,7 +71,7 @@
         <el-table v-loading="loading" class="project-base-table" :data="list">
           <el-table-column label="项目编号" min-width="150" prop="projectCode" show-overflow-tooltip />
           <el-table-column label="项目名称" min-width="180" prop="projectName" show-overflow-tooltip />
-          <el-table-column label="客户名称" min-width="160" prop="customerName" show-overflow-tooltip />
+          <el-table-column label="客户名称" min-width="160" prop="customerName" show-overflow-tooltip><template #default="{ row }"><el-button v-if="row.customerId && canViewCustomer" link type="primary" @click="openCustomer(row.customerId)">{{ row.customerName }}</el-button><span v-else>{{ row.customerName }}</span></template></el-table-column>
           <el-table-column label="产品" min-width="150" prop="productName" show-overflow-tooltip />
           <el-table-column align="right" label="数量" prop="productQty" width="118">
             <template #default="{ row }"><strong class="project-base-number">{{ formatDecimalDisplay(row.productQty) }}</strong> {{ row.productUnit || '' }}</template>
@@ -117,7 +117,7 @@
       </div>
     </ContentWrap>
 
-    <Dialog v-model="detailDialogVisible" title="项目档案详情" width="960px" @closed="clearDetail">
+    <Dialog v-model="detailDialogVisible" title="项目档案详情" width="min(960px, calc(100vw - 32px))" @closed="clearDetail">
       <div v-loading="detailLoading" class="project-base-detail">
         <section v-if="detailErrorMessage" class="project-base-state" role="alert">
           <span><Icon icon="ep:warning" :size="26" /></span>
@@ -136,7 +136,7 @@
               <div><dt>项目编号</dt><dd>{{ detail.projectCode }}</dd></div>
               <div><dt>项目名称</dt><dd>{{ detail.projectName }}</dd></div>
               <div><dt>项目类型</dt><dd>{{ getProjectTypeLabel(detail.projectType) }}</dd></div>
-              <div><dt>客户名称</dt><dd>{{ detail.customerName || '-' }}</dd></div>
+              <div><dt>客户名称</dt><dd><el-button v-if="detail.customerId && canViewCustomer" link type="primary" @click="openCustomer(detail.customerId)">{{ detail.customerName }}</el-button><span v-else>{{ detail.customerName || '-' }}</span></dd></div>
               <div><dt>负责人</dt><dd>{{ formatBusinessName(detail.ownerUserName, detail.ownerUserId) }}</dd></div>
               <div><dt>所属部门</dt><dd>{{ formatBusinessName(detail.ownerDeptName, detail.ownerDeptId) }}</dd></div>
               <div><dt>产品名称</dt><dd>{{ detail.productName || '-' }}</dd></div>
@@ -150,8 +150,8 @@
             <dl class="project-base-detail-grid">
               <div><dt>已收金额</dt><dd>{{ formatDecimalDisplay(detail.receivedAmount, '-') }}</dd></div>
               <div><dt>总成本</dt><dd>{{ formatDecimalDisplay(detail.totalCostAmount, '-') }}</dd></div>
-              <div><dt>累计工时</dt><dd>{{ formatDecimalDisplay(detail.totalWorkHours, '0') }} 小时</dd></div>
               <div><dt>开工日期</dt><dd>{{ formatDate(detail.startDate) }}</dd></div>
+              <div><dt>回厂日期</dt><dd>{{ formatDate(detail.returnToFactoryDate) }}</dd></div>
               <div><dt>计划完工</dt><dd>{{ formatDate(detail.planFinishDate) }}</dd></div>
               <div><dt>实际完工</dt><dd>{{ formatDate(detail.finishDate) }}</dd></div>
               <div><dt>项目状态</dt><dd>{{ getProjectStatusLabel(detail.status) }}</dd></div>
@@ -167,14 +167,22 @@
             <header><Icon icon="ep:chat-line-square" /><h3>备注</h3></header>
             <p class="project-base-detail__copy">{{ detail.remark || '暂无备注' }}</p>
           </section>
-          <ProjectExpenseDetails
-            v-if="detailDialogVisible"
+          <ProjectRepairLabor
+            :allow-create="false"
+            v-if="detailDialogVisible && detail.projectType === 'REPAIR'"
             :key="detail.id"
             :project-id="detail.id"
-            :total-cost-amount="detail.totalCostAmount"
-            :total-work-hours="detail.totalWorkHours"
+            :project-code="detail.projectCode"
+            :project-name="detail.projectName"
+            @saved="refreshAfterLabor"
           />
-          <ProjectOperationLogPanel :scope="{ type: 'project', projectId: detail.id }" />
+          <ProjectExpenseDetails
+            v-if="detailDialogVisible"
+            :key="`${detail.id}-${laborRefresh}`"
+            :project-id="detail.id"
+            :total-cost-amount="detail.totalCostAmount"
+          />
+          <ProjectOperationLogPanel :key="laborRefresh" :scope="{ type: 'project', projectId: detail.id }" />
         </template>
       </div>
     </Dialog>
@@ -188,7 +196,7 @@
         <span><Icon icon="ep:warning" :size="26" /></span>
         <div><strong>项目保存未完成</strong><p>{{ createErrorMessage }}</p></div>
       </section>
-      <el-form ref="createFormRef" class="project-base-form" :model="createForm" label-position="top">
+      <el-form ref="createFormRef" class="project-base-form" :model="createForm" :rules="createFormRules" label-position="top">
         <section class="project-base-form__section">
           <header><span>01</span><div><h3>基础信息</h3><p>建立项目、客户与产品的基本识别信息。</p></div></header>
           <div class="project-base-form-grid">
@@ -200,8 +208,10 @@
                 <el-option label="维修" value="REPAIR" /><el-option label="制作" value="PROCESS" />
               </el-select>
             </el-form-item>
-            <el-form-item label="客户名称" prop="customerName">
-              <el-input v-model="createForm.customerName" data-field="customerName" maxlength="100" placeholder="请输入客户名称" />
+            <el-form-item label="客户" prop="customerId" required :error="fieldErrors.customerId">
+              <el-select v-model="createForm.customerId" data-field="customerId" filterable clearable :loading="customersLoading" placeholder="请选择客户" class="!w-full">
+                <el-option v-for="customer in customerOptions" :key="customer.id" :label="customer.customerName" :value="String(customer.id)" />
+              </el-select>
             </el-form-item>
             <el-form-item label="产品名称" prop="productName">
               <el-input v-model="createForm.productName" data-field="productName" maxlength="100" placeholder="请输入产品名称" />
@@ -211,7 +221,7 @@
             </el-form-item>
             <div class="project-base-form-grid project-base-form-grid--quantity">
               <el-form-item :error="fieldErrors.productQty" label="产品数量" prop="productQty" required>
-                <el-input v-model="createForm.productQty" :max="MAX_PRODUCT_QUANTITY" data-field="productQty" inputmode="decimal" placeholder="请输入产品数量" />
+                <el-input v-model="createForm.productQty" :disabled="processQuantityLocked" :title="processQuantityLocked ? '已生成工序，项目数量不可修改' : ''" :max="MAX_PRODUCT_QUANTITY" data-field="productQty" inputmode="decimal" placeholder="请输入产品数量" />
               </el-form-item>
               <el-form-item label="单位" prop="productUnit">
                 <el-input v-model="createForm.productUnit" data-field="productUnit" maxlength="20" placeholder="台" />
@@ -226,11 +236,14 @@
             <el-form-item label="开工日期" prop="startDate">
               <el-date-picker v-model="createForm.startDate" class="!w-100%" type="date" value-format="YYYY-MM-DD" placeholder="请选择开工日期" />
             </el-form-item>
+            <el-form-item label="回厂日期" prop="returnToFactoryDate">
+              <el-date-picker v-model="createForm.returnToFactoryDate" class="!w-100%" type="date" value-format="YYYY-MM-DD" placeholder="请选择回厂日期（选填）" clearable />
+            </el-form-item>
             <el-form-item label="计划完工日期" prop="planFinishDate">
               <el-date-picker v-model="createForm.planFinishDate" class="!w-100%" data-field="planFinishDate" type="date" value-format="YYYY-MM-DD" placeholder="请选择计划完工日期" />
             </el-form-item>
             <el-form-item :error="fieldErrors.contractAmount" label="项目金额" prop="contractAmount">
-              <el-input v-model="createForm.contractAmount" data-field="contractAmount" inputmode="decimal" placeholder="正数，最多两位小数" />
+              <el-input v-model="createForm.contractAmount" data-field="contractAmount" inputmode="decimal" placeholder="可留空，最多两位小数" />
             </el-form-item>
           </div>
           <div v-if="createForm.id" class="project-base-derived-grid" aria-label="系统计算字段">
@@ -351,6 +364,8 @@ import { formatDecimalDisplay } from '@/utils/numberDisplay'
 import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
 import { formatBusinessName } from '@/views/project/shared/businessDisplay'
 import type { FormInstance } from 'element-plus'
+import axios from 'axios'
+import { ProjectCustomerApi, type ProjectCustomerSimpleVO } from '@/api/project/customer'
 import {
   ProjectBaseApi,
   type ProjectBaseCreateReqVO,
@@ -359,42 +374,24 @@ import {
   type ProjectBaseVO
 } from '@/api/project/base'
 import { checkPermi } from '@/utils/permission'
+import { useRoute, useRouter } from 'vue-router'
+import { watch } from 'vue'
+import { projectStatusOptions, getProjectStatusLabel, getProjectTypeLabel } from '@/views/project/shared/projectDisplay'
 import { createLatestRequest } from '@/views/project/foundation/latestRequest.mjs'
 import ProjectOperationLogPanel from '@/views/project/shared/ProjectOperationLogPanel.vue'
 import ProjectExpenseDetails from './ProjectExpenseDetails.vue'
+import ProjectRepairLabor from './ProjectRepairLabor.vue'
 
 defineOptions({ name: 'ProjectBase' })
 
+const route = useRoute()
+const router = useRouter()
+const canViewCustomer = computed(() => checkPermi(['project:customer:query']))
+const openCustomer = (id: string) => router.push({ path: '/project/customer', query: { customerId: String(id) } })
 const message = useMessage()
 const canUpdate = computed(() => checkPermi(['project:base:update']))
 const MAX_PRODUCT_QUANTITY = 99_999_999_999_999
 const toFormString = (value: unknown) => value == null ? '' : String(value)
-
-const projectStatusOptions = [
-  { label: '已开单', value: 'opened' },
-  { label: '技术准备中', value: 'technical_preparing' },
-  { label: '技术已确认', value: 'technical_confirmed' },
-  { label: '待分派', value: 'pending_dispatch' },
-  { label: '已分派', value: 'dispatched' },
-  { label: '生产中', value: 'producing' },
-  { label: '待验收', value: 'pending_acceptance' },
-  { label: '返修中', value: 'reworking' },
-  { label: '待入库', value: 'pending_inbound' },
-  { label: '部分入库', value: 'partial_inbound' },
-  { label: '待发货', value: 'pending_outbound' },
-  { label: '部分发货', value: 'partial_outbound' },
-  { label: '已发货', value: 'delivered' },
-  { label: '售后/质保中', value: 'warranty' },
-  { label: '已完成', value: 'completed' },
-  { label: '已取消', value: 'cancelled' },
-  { label: '已作废', value: 'voided' }
-]
-
-const getProjectStatusLabel = (status: string) =>
-  projectStatusOptions.find((option) => option.value === status)?.label ?? (status ? '未知状态' : '—')
-
-const getProjectTypeLabel = (projectType?: ProjectBaseVO['projectType']) =>
-  projectType === 'REPAIR' ? '维修' : projectType === 'PROCESS' ? '制作' : projectType ? '未知类型' : '—'
 
 const formatDate = (value: unknown) => formatDisplayDate(value, value == null || value === '' ? '—' : '日期异常')
 const formatDateTime = (value: unknown) => formatDisplayDateTime(value, value == null || value === '' ? '—' : '日期异常')
@@ -418,41 +415,68 @@ const createDialogVisible = ref(false)
 const createSaving = ref(false)
 const createErrorMessage = ref('')
 const createFormRef = ref<FormInstance>()
+const customerOptions = ref<ProjectCustomerSimpleVO[]>([])
+const customersLoading = ref(false)
+const loadCustomers = async () => {
+  customersLoading.value = true
+  try {
+    customerOptions.value = await ProjectCustomerApi.getCustomerSimpleList()
+  } catch (error) {
+    customerOptions.value = []
+    createErrorMessage.value = axios.isAxiosError(error)
+      ? error.response
+        ? '项目客户选择加载失败：服务请求异常，请稍后重试'
+        : '项目客户选择加载失败：网络异常，请检查连接后重试'
+      : error instanceof Error ? error.message : '项目客户选择加载失败，请重试'
+  } finally {
+    customersLoading.value = false
+  }
+}
+
 type ProjectBaseFormMode = 'create' | 'update'
 interface ProjectBaseFormData {
   id?: string
   projectName: string
   projectType?: 'REPAIR' | 'PROCESS'
-  customerName: string
+  customerId: string
   productName: string
   specModel: string
   productQty: string
   productUnit: string
   startDate?: string
+  returnToFactoryDate?: string | null
   planFinishDate?: string
   contractAmount: string
   customData: Record<string, unknown>
   remark: string
 }
+const processQuantityLocked = ref(false)
 const formMode = ref<ProjectBaseFormMode>('create')
 const formTitle = computed(() => formMode.value === 'create' ? '新建项目' : '编辑项目')
 const customFieldsValid = ref(true)
-const fieldErrors = reactive({ projectName: '', projectType: '', productQty: '', contractAmount: '', customData: '' })
+const fieldErrors = reactive({ projectName: '', projectType: '', customerId: '', productQty: '', contractAmount: '', customData: '' })
 const createForm = reactive<ProjectBaseFormData>({
-  projectName: '', projectType: undefined, customerName: '', productName: '', specModel: '',
-  productQty: '1', productUnit: '台', startDate: undefined, planFinishDate: undefined,
+  projectName: '', projectType: undefined, customerId: '', productName: '', specModel: '',
+  productQty: '1', productUnit: '台', startDate: undefined, returnToFactoryDate: null, planFinishDate: undefined,
   contractAmount: '', customData: {}, remark: ''
 })
+const createFormRules = {
+  projectName: [{ required: true, message: '请输入项目名称', trigger: 'blur' }],
+  projectType: [{ required: true, message: '请选择项目类型', trigger: 'change' }],
+  customerId: [{ required: true, message: '请选择客户', trigger: 'change' }],
+  productQty: [{ required: true, message: '请输入产品数量', trigger: 'blur' }]
+}
 const derivedFields = reactive({ receivedAmount: '', totalCostAmount: '', profitAmount: '', profitRate: '', acceptanceProgressPercent: '' })
 
 const resetCreateForm = () => {
+  processQuantityLocked.value = false
   Object.assign(createForm, {
-    id: undefined, projectName: '', projectType: undefined, customerName: '', productName: '',
-    specModel: '', productQty: '1', productUnit: '台', startDate: undefined, planFinishDate: undefined,
+    id: undefined, projectName: '', projectType: undefined, customerId: '', productName: '',
+    specModel: '', productQty: '1', productUnit: '台', startDate: undefined, returnToFactoryDate: null, planFinishDate: undefined,
     contractAmount: '', customData: {}, remark: ''
   })
   customFieldsValid.value = true
-  Object.assign(fieldErrors, { projectName: '', projectType: '', productQty: '', contractAmount: '', customData: '' })
+  Object.assign(fieldErrors, { projectName: '', projectType: '', customerId: '', productQty: '', contractAmount: '', customData: '' })
   Object.assign(derivedFields, { receivedAmount: '', totalCostAmount: '', profitAmount: '', profitRate: '', acceptanceProgressPercent: '' })
   createErrorMessage.value = ''
 }
@@ -463,6 +487,7 @@ const openCreateDialog = async () => {
   createDialogVisible.value = true
   await nextTick()
   createFormRef.value?.clearValidate()
+  await loadCustomers()
 }
 
 const openEditDialog = async (id: string) => {
@@ -471,12 +496,17 @@ const openEditDialog = async (id: string) => {
   createDialogVisible.value = true
   createSaving.value = true
   try {
-    const data = await ProjectBaseApi.getProject(id)
+    const [data] = await Promise.all([ProjectBaseApi.getProject(id), loadCustomers()])
+    processQuantityLocked.value = data.processQuantityLocked === true
+    const contractAmount = toFormString(data.contractAmount).trim()
     Object.assign(createForm, {
       id: data.id, projectName: data.projectName || '', projectType: data.projectType,
-      customerName: data.customerName || '', productName: data.productName || '', specModel: data.specModel || '',
+      customerId: data.customerId == null ? '' : String(data.customerId), productName: data.productName || '', specModel: data.specModel || '',
       productQty: toFormString(data.productQty), productUnit: data.productUnit || '',
-      startDate: data.startDate, planFinishDate: data.planFinishDate, contractAmount: toFormString(data.contractAmount),
+      startDate: formatDisplayDate(data.startDate, '') || undefined,
+      planFinishDate: formatDisplayDate(data.planFinishDate, '') || undefined,
+      contractAmount: /^0+(?:\.0+)?$/.test(contractAmount) ? '' : contractAmount,
+      returnToFactoryDate: formatDisplayDate(data.returnToFactoryDate, '') || null,
       customData: data.customData ? { ...data.customData } : {}, remark: data.remark || ''
     })
     Object.assign(derivedFields, {
@@ -490,20 +520,21 @@ const openEditDialog = async (id: string) => {
   }
 }
 
-const isPositiveDecimal = (value: unknown, maxIntegerDigits: number, maxFractionDigits: number) => {
+const isDecimalWithinLimit = (value: unknown, maxIntegerDigits: number, maxFractionDigits: number, allowZero = false) => {
   const normalized = toFormString(value).trim()
   const pattern = new RegExp(`^(?:0|[1-9]\\d{0,${maxIntegerDigits - 1}})(?:\\.\\d{1,${maxFractionDigits}})?$`)
   if (!pattern.test(normalized)) return false
-  return normalized.replace(/^0+(?=\\d)/, '').replace('.', '').replace(/0/g, '') !== ''
+  return allowZero || /[1-9]/.test(normalized)
 }
 
 const validateForm = () => {
-  Object.assign(fieldErrors, { projectName: '', projectType: '', productQty: '', contractAmount: '', customData: '' })
+  Object.assign(fieldErrors, { projectName: '', projectType: '', customerId: '', productQty: '', contractAmount: '', customData: '' })
   if (!createForm.projectName.trim()) fieldErrors.projectName = '请填写项目名称'
+  if (!createForm.customerId) fieldErrors.customerId = '项目保存失败：请选择客户'
   if (!createForm.projectType) fieldErrors.projectType = '请选择项目类型（维修或制作）'
-  if (!isPositiveDecimal(createForm.productQty, 14, 4)) fieldErrors.productQty = '产品数量必须是大于 0 且最多 4 位小数的正数；产品数量不能超过 99,999,999,999,999'
+  if (!isDecimalWithinLimit(createForm.productQty, 14, 4)) fieldErrors.productQty = '产品数量必须是大于 0 且最多 4 位小数的正数；产品数量不能超过 99,999,999,999,999'
   const contractAmount = toFormString(createForm.contractAmount).trim()
-  if (contractAmount && !isPositiveDecimal(contractAmount, 16, 2)) fieldErrors.contractAmount = '项目金额必须是大于 0 且最多两位小数的正数'
+  if (contractAmount && !isDecimalWithinLimit(contractAmount, 16, 2, true)) fieldErrors.contractAmount = '项目金额不能小于 0，最多 16 位整数和 2 位小数'
   if (!customFieldsValid.value) fieldErrors.customData = '请先修正自定义字段中的空名称或重复名称'
   return !Object.values(fieldErrors).some(Boolean)
 }
@@ -514,10 +545,11 @@ const submitForm = async () => {
   if (!projectType) return
   const contractAmount = toFormString(createForm.contractAmount).trim()
   const payload: ProjectBaseCreateReqVO = {
-    projectName: createForm.projectName.trim(), projectType, customerName: createForm.customerName.trim() || undefined,
+    projectName: createForm.projectName.trim(), projectType, customerId: createForm.customerId,
     productName: createForm.productName.trim() || undefined, specModel: createForm.specModel.trim() || undefined,
     productQty: toFormString(createForm.productQty).trim(), productUnit: createForm.productUnit.trim() || undefined, status: 'opened',
     startDate: createForm.startDate, planFinishDate: createForm.planFinishDate,
+    returnToFactoryDate: createForm.returnToFactoryDate || null,
     contractAmount: contractAmount || undefined,
     customData: Object.keys(createForm.customData).length ? { ...createForm.customData } : undefined,
     remark: createForm.remark.trim() || undefined
@@ -629,5 +661,24 @@ const clearDetail = () => {
   detailErrorMessage.value = ''
 }
 
-onMounted(getList)
+const openRouteProject = () => {
+  const id = route.query.projectId
+  if (typeof id === 'string' && id) void openDetail(id)
+}
+
+const laborRefresh = ref(0)
+const refreshAfterLabor = async () => {
+  const id = detailId.value
+  laborRefresh.value++
+  if (!id) return
+  try {
+    const data = await ProjectBaseApi.getProject(id)
+    if (detailId.value === id) { detail.value = data; detailErrorMessage.value = '' }
+    void getList()
+  } catch {
+    if (detailId.value === id) detailErrorMessage.value = '工费已保存，项目汇总刷新失败，请点击重试。'
+  }
+}
+watch(() => route.query.projectId, openRouteProject)
+onMounted(() => { void getList(); openRouteProject() })
 </script>

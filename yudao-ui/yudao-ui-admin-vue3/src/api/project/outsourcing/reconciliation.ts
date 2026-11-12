@@ -120,12 +120,16 @@ export interface ProjectOutsourcingCostLedgerVO {
 }
 
 export interface ProjectOutsourcingReconciliationVO {
+  productNameSnapshot?: string | null
+  productQtySnapshot?: string | null
+  productUnitSnapshot?: string | null
   projectName?: string
   id: string
   reconciliationNo: string
   orderId: string
   projectId: string
   orderNo?: string
+  virtualFlow?: boolean
   status: ProjectOutsourcingDocumentStatus
   activeSlot?: number
   serviceGrossAmount: string
@@ -158,7 +162,26 @@ export interface ProjectOutsourcingReconciliationVO {
   updateTime: string
 }
 
+export interface ProjectOutsourcingReconciliationPreviewVO {
+  reconciliationId: string
+  serviceGrossAmount: string
+  serviceNetAmount: string
+  serviceTaxAmount: string
+  companyLossCost: string
+  vendorLossDeduction: string
+  adjustmentAmount: string
+  payableAmount: string
+  charges: ProjectOutsourcingReconciliationChargeReqVO[]
+}
+
 export const ProjectOutsourcingReconciliationApi = {
+  previewReconciliation: async (id: string) => {
+    return await request.get<ProjectOutsourcingReconciliationPreviewVO>({
+      url: '/project/outsourcing/reconciliation/preview',
+      params: { id }
+    })
+  },
+
   getReconciliationPage: async (params: ProjectOutsourcingReconciliationPageReqVO) => {
     return await request.get<PageResult<ProjectOutsourcingReconciliationVO[]>>({
       url: '/project/outsourcing/reconciliation/page',
@@ -166,10 +189,11 @@ export const ProjectOutsourcingReconciliationApi = {
     })
   },
 
-  getReconciliation: async (id: string) => {
+  getReconciliation: async (id: string, suppressBusinessError = false) => {
     return await request.get<ProjectOutsourcingReconciliationVO>({
       url: '/project/outsourcing/reconciliation/get',
-      params: { id }
+      params: { id },
+      suppressBusinessError
     })
   },
 
@@ -199,7 +223,8 @@ export const ProjectOutsourcingReconciliationApi = {
     return await request.post<boolean>({
       url: '/project/outsourcing/reconciliation/confirm',
       params: { id },
-      data: { reason, requestId }
+      data: { reason, requestId },
+      suppressBusinessError: true
     })
   },
 

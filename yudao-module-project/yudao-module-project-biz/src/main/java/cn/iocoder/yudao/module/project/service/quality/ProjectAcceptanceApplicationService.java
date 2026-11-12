@@ -10,6 +10,12 @@ public interface ProjectAcceptanceApplicationService {
 
     Long createApplication(Long applicantUserId, ProjectAcceptanceApplicationCreateReqVO reqVO);
 
+    /** 内部加工入口，仅供末道完成事务调用；不作为手工HTTP接口。 */
+    Long createProcessingInitial(Long operatorUserId, Long processTaskId);
+
+    /** 末道完成重试只定位已有初验；缺失时拒绝，不补建历史数据。 */
+    Long findProcessingInitial(Long operatorUserId, Long processTaskId);
+
     void submitApplication(Long applicantUserId, Long id);
 
     void processApplication(Long inspectorUserId, ProjectAcceptanceApplicationProcessReqVO reqVO);

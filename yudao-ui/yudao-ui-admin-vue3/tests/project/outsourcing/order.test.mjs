@@ -73,13 +73,13 @@ test('order actions keep every DRAFT command and manage one request ID per inten
     submitOrderAction
   } = await importPcFile('src/views/project/outsourcing/order/actions.ts')
 
-  assert.deepEqual(getOrderActions('DRAFT'), {
+  assert.deepEqual(getOrderActions('DRAFT', true), {
     edit: true,
     delete: true,
     release: true,
     cancel: true
   })
-  assert.deepEqual(getOrderActions('RELEASED'), {
+  assert.deepEqual(getOrderActions('RELEASED', true), {
     edit: false,
     delete: false,
     release: false,
@@ -92,7 +92,7 @@ test('order actions keep every DRAFT command and manage one request ID per inten
     'RECONCILED',
     'CANCELLED'
   ]) {
-    const actions = getOrderActions(status)
+    const actions = getOrderActions(status, true)
     assert.equal(actions.edit, false)
     assert.equal(actions.delete, false)
     assert.equal(actions.release, false)
@@ -171,62 +171,63 @@ test('order helper aligns item count and decimal validation with the backend con
   const processed = {
     id: 12,
     itemRole: 'OUTPUT',
-    materialId: 8,
-    unit: '件',
-    plannedQuantity: '1.0000',
+    materialId: 7,
+    unit: 'kg',
+    returnOfItemId: 11,
+    plannedQuantity: '2.0000',
     settlementBasis: 'PROCESSED_OUTPUT',
     taxIncludedUnitPrice: '0.00',
     taxRate: '0.0000'
   }
-  assert.equal(validateOrderItems('PROCESSING', [input, processed]), undefined)
-  assert.match(validateOrderItems('PROCESSING', [input]), /产出/)
+  assert.equal(validateOrderItems('REPAIR', [input, processed]), undefined)
+  assert.match(validateOrderItems('REPAIR', [input]), /产出/)
   assert.match(
-    validateOrderItems('PROCESSING', [{ ...input, plannedQuantity: '0' }, processed]),
+    validateOrderItems('REPAIR', [{ ...input, plannedQuantity: '0' }, processed]),
     /数量.*大于 0/
   )
   assert.match(
-    validateOrderItems('PROCESSING', [{ ...input, plannedQuantity: '1.00000' }, processed]),
+    validateOrderItems('REPAIR', [{ ...input, plannedQuantity: '1.00000' }, processed]),
     /18,4/
   )
   assert.match(
-    validateOrderItems('PROCESSING', [
+    validateOrderItems('REPAIR', [
       { ...input, plannedQuantity: '100000000000000.0000' },
       processed
     ]),
     /18,4/
   )
   assert.match(
-    validateOrderItems('PROCESSING', [{ ...input, taxIncludedUnitPrice: '-0.01' }, processed]),
+    validateOrderItems('REPAIR', [{ ...input, taxIncludedUnitPrice: '-0.01' }, processed]),
     /单价.*不能小于 0/
   )
   assert.match(
-    validateOrderItems('PROCESSING', [
+    validateOrderItems('REPAIR', [
       { ...input, taxIncludedUnitPrice: '100000000000000.00' },
       processed
     ]),
     /16,2/
   )
   assert.match(
-    validateOrderItems('PROCESSING', [{ ...input, taxIncludedUnitPrice: '0.001' }, processed]),
+    validateOrderItems('REPAIR', [{ ...input, taxIncludedUnitPrice: '0.001' }, processed]),
     /16,2/
   )
   assert.match(
-    validateOrderItems('PROCESSING', [{ ...input, taxRate: '-0.0001' }, processed]),
+    validateOrderItems('REPAIR', [{ ...input, taxRate: '-0.0001' }, processed]),
     /0.*100/
   )
   assert.match(
-    validateOrderItems('PROCESSING', [{ ...input, taxRate: '100.0001' }, processed]),
+    validateOrderItems('REPAIR', [{ ...input, taxRate: '100.0001' }, processed]),
     /0.*100/
   )
   assert.match(
-    validateOrderItems('PROCESSING', [{ ...input, taxRate: '1.00000' }, processed]),
+    validateOrderItems('REPAIR', [{ ...input, taxRate: '1.00000' }, processed]),
     /整数最多 3 位.*小数最多 4 位/
   )
   const tooManyItems = Array.from({ length: 51 }, (_, index) => ({
     ...(index === 0 ? input : processed),
     id: index + 1
   }))
-  assert.match(validateOrderItems('PROCESSING', tooManyItems), /1.*50/)
+  assert.match(validateOrderItems('REPAIR', tooManyItems), /1.*50/)
 
   const repairInput = { ...input, materialId: 9, unit: '件', plannedQuantity: '3.0000' }
   const repairOutput = {

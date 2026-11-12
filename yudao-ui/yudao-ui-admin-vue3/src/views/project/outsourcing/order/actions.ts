@@ -32,11 +32,11 @@ export interface OrderSaveForm {
   items: OrderItemForValidation[]
 }
 
-export const getOrderActions = (status: string): OrderActionVisibility => ({
-  edit: status === 'DRAFT',
-  delete: status === 'DRAFT',
-  release: status === 'DRAFT',
-  cancel: status === 'DRAFT' || status === 'RELEASED'
+export const getOrderActions = (status: string, virtualFlow?: boolean): OrderActionVisibility => ({
+  edit: virtualFlow === true && status === 'DRAFT',
+  delete: virtualFlow === true && status === 'DRAFT',
+  release: virtualFlow === true && status === 'DRAFT',
+  cancel: virtualFlow === true && (status === 'DRAFT' || status === 'RELEASED')
 })
 
 export const normalizeOrderActionReason = (reason: string): string => {
@@ -134,6 +134,7 @@ export const validateOrderItems = (
   orderType: string,
   items: OrderItemForValidation[]
 ): string | undefined => {
+  if (orderType !== 'REPAIR') return '当前仅支持外协维修'
   if (items.length < 1 || items.length > 50) return '订单明细必须为 1 至 50 条'
   for (const [index, item] of items.entries()) {
     const line = `第 ${index + 1} 条明细`
@@ -156,8 +157,6 @@ export const validateOrderItems = (
   if (outputs.length === 0)
     return orderType === 'REPAIR' ? '返修订单需要返修产出' : '加工订单需要产出明细'
 
-  if (orderType === 'PROCESSING') return undefined
-  if (orderType !== 'REPAIR') return '外协类型不合法'
 
   const pairedInputIds = new Set<number>()
   for (const output of outputs) {

@@ -93,6 +93,24 @@ class ProjectCostLedgerControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void testPhase2SourceMetadataIsAvailableToExistingLedgerPage() {
+        ProjectCostLedgerPageReqVO query = new ProjectCostLedgerPageReqVO();
+        ProjectCostLedgerDO ledger = ProjectCostLedgerDO.builder().id(101L).projectId(10L)
+                .sourceType("repair_labor").sourceId(20L).sourceDocumentId(30L).personId(40L)
+                .costType("labor").amount(new BigDecimal("400.00")).build();
+        when(projectCostLedgerService.getCostLedgerPage(query))
+                .thenReturn(new PageResult<>(Collections.singletonList(ledger), 1L));
+
+        ProjectCostLedgerRespVO response = projectCostLedgerController.getCostLedgerPage(query)
+                .getData().getList().get(0);
+        java.util.Map<String, Object> fields = cn.hutool.core.bean.BeanUtil.beanToMap(response);
+
+        assertEquals(30L, fields.get("sourceDocumentId"));
+        assertEquals(40L, fields.get("personId"));
+        assertEquals(new BigDecimal("400.00"), response.getAmount());
+    }
+
+    @Test
     void testGetCostLedgerPage() {
         ProjectCostLedgerPageReqVO pageReqVO = new ProjectCostLedgerPageReqVO();
         pageReqVO.setProjectId(10L);

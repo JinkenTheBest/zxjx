@@ -19,6 +19,9 @@ import java.util.stream.Collectors;
 public class ProjectDispatchHistoryResponseAssembler {
 
     @Resource
+    private cn.iocoder.yudao.module.project.dal.mysql.labor.ProjectProcessLaborMapper processLaborMapper;
+
+    @Resource
     private ProjectProcessTaskMapper processTaskMapper;
 
     public ProjectDispatchHistoryRespVO fill(ProjectDispatchHistoryRespVO response) {
@@ -39,8 +42,17 @@ public class ProjectDispatchHistoryResponseAssembler {
         if (taskIds.isEmpty()) return;
         Map<Long, ProjectProcessTaskDO> tasks = processTaskMapper.selectBatchIds(taskIds).stream()
                 .collect(Collectors.toMap(ProjectProcessTaskDO::getId, Function.identity()));
+        Map<Long, cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectProcessLaborDO> labor = processLaborMapper.selectByHistoryIds(
+                responses.stream().filter(Objects::nonNull).map(ProjectDispatchHistoryRespVO::getId).filter(Objects::nonNull).collect(Collectors.toList()))
+                .stream().collect(Collectors.toMap(cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectProcessLaborDO::getDispatchHistoryId, Function.identity()));
         for (ProjectDispatchHistoryRespVO response : responses) {
             if (response == null) continue;
+            cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectProcessLaborDO cost = labor.get(response.getId());
+            if (cost != null) {
+                response.setAdditionalLaborAmount(cost.getAmount()); response.setFeeDate(cost.getFeeDate());
+                response.setOccurDate(cost.getOccurDate()); response.setLaborMonth(cost.getOccurDate() == null ? null : cost.getOccurDate().toString().substring(0, 7));
+                response.setTotalLaborAmount(cost.getTotalLaborAmount());
+            }
             ProjectProcessTaskDO task = tasks.get(response.getProcessTaskId());
             if (task != null) response.setProcessName(task.getProcessName());
         }

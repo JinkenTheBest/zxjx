@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, before } from 'node:test'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 import { createServer } from 'vite'
 import ts from 'typescript'
 import { createRenderer, defineComponent, h, nextTick, reactive } from 'vue'
@@ -50,6 +51,9 @@ const operationLogAxiosPlugin = {
     if (id === panelId || id === panelFile) return panelId
     if (id === './operationLogPanel.mjs' && importer?.startsWith(panelPrefix)) {
       return path.join(path.dirname(panelFile), 'operationLogPanel.mjs')
+    }
+    if (id === './businessDisplay' && importer?.startsWith(panelPrefix)) {
+      return path.join(path.dirname(panelFile), 'businessDisplay.ts')
     }
     if (Object.values(panelVirtualIds).includes(id)) return id
     if (id === '@/api/project/operationLog') return panelVirtualIds.api
@@ -105,7 +109,10 @@ globalThis.__operationLogRequest = {
 
 before(async () => {
   server = await createServer({
+    configFile: false,
+    envFile: false,
     root: appRoot,
+    resolve: { alias: { '@': path.join(appRoot, 'src') } },
     appType: 'custom',
     mode: 'test',
     plugins: [operationLogAxiosPlugin],
@@ -195,6 +202,45 @@ const context = {
   objectCode: 'project_product_outbound',
   bizId: 20
 }
+
+test('operation log object request and SFC scope types accept a company requisition without a project', () => {
+  const apiFile = path.join(appRoot, 'src/api/project/operationLog/index.ts')
+  const apiSource = ts.createSourceFile(apiFile, readFileSync(apiFile, 'utf8'), ts.ScriptTarget.Latest, true)
+  const panelScript = compiler.parse(readFileSync(panelFile, 'utf8')).descriptor.scriptSetup.content
+  const panelSource = ts.createSourceFile(panelFile + '.ts', panelScript, ts.ScriptTarget.Latest, true)
+  const declarations = apiSource.statements.filter((node) => ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node))
+    .map((node) => node.getText(apiSource))
+  const scope = panelSource.statements.find((node) => ts.isTypeAliasDeclaration(node) && node.name.text === 'OperationLogScope')
+  assert.ok(scope)
+  const fixturePath = path.join(appRoot, 'operation-log-company-contract.test.ts')
+  const fixture = [
+    ...declarations,
+    scope.getText(panelSource),
+    `const companyRequest: ProjectOperationLogObjectPageReqVO = { pageNo: 1, pageSize: 20, objectCode: 'project_material_requisition', bizId: '9007199254740995' }`,
+    `const companyScope: OperationLogScope = { type: 'object', objectCode: 'project_material_requisition', bizId: '9007199254740995' }`,
+    `const projectScope: OperationLogScope = { type: 'project', projectId: 10 }`,
+    `const contractScope: OperationLogScope = { type: 'contract', contractId: 30 }`,
+    `// @ts-expect-error Project-wide logs still require a project.`,
+    `const invalidProjectRequest: ProjectOperationLogProjectPageReqVO = { pageNo: 1, pageSize: 20 }`,
+    `// @ts-expect-error Project scope still requires a project.`,
+    `const invalidProjectScope: OperationLogScope = { type: 'project' }`,
+    `// @ts-expect-error Contract scope still requires a contract.`,
+    `const invalidContractScope: OperationLogScope = { type: 'contract' }`
+  ].join('\n')
+  const options = { noEmit: true, strict: true, skipLibCheck: true, types: [], target: ts.ScriptTarget.ESNext }
+  const host = ts.createCompilerHost(options)
+  const getSourceFile = host.getSourceFile.bind(host)
+  host.getSourceFile = (fileName, languageVersion, ...args) => path.resolve(fileName) === fixturePath
+    ? ts.createSourceFile(fileName, fixture, languageVersion, true)
+    : getSourceFile(fileName, languageVersion, ...args)
+  const program = ts.createProgram([fixturePath], options, host)
+  const diagnostics = ts.getPreEmitDiagnostics(program)
+  assert.equal(diagnostics.length, 0, ts.formatDiagnosticsWithColorAndContext(diagnostics, {
+    getCanonicalFileName: (file) => file,
+    getCurrentDirectory: () => appRoot,
+    getNewLine: () => '\n'
+  }))
+})
 
 test('operation log API selects the object, project, and contract endpoints', async () => {
   const requests = []
@@ -367,14 +413,14 @@ test('operation log SFC keeps old rows on refresh failure and exposes retry', as
   }
   const root = { type: 'root', props: {}, children: [], parent: null }
   const app = renderer.createApp(operationLogPanel, { scope: { type: 'project', projectId: 10 } })
-  for (const name of ['ElAlert', 'ElTable', 'Pagination', 'Icon']) app.component(name, GenericStub)
+  for (const name of ['ElAlert', 'ElTable', 'ElSkeleton', 'ElEmpty', 'Pagination', 'Icon']) app.component(name, GenericStub)
   app.component('ElTableColumn', ColumnStub)
   app.component('ElButton', ButtonStub)
   app.component('el-button', ButtonStub)
   app.directive('loading', {})
   app.mount(root)
 
-  first.resolve({ list: [{ id: 1 }], total: 1 })
+  first.resolve({ list: [{ id: 1, actionName: '原有操作记录' }], total: 1 })
   await nextTick()
   await new Promise((resolve) => setTimeout(resolve, 0))
   await nextTick()
@@ -391,7 +437,7 @@ test('operation log SFC keeps old rows on refresh failure and exposes retry', as
 
   assert.equal(calls, 2)
   assert.match(collectText(root), /操作日志加载失败，请重试/)
-  assert.match(collectText(root), /\"id\":1/)
+  assert.match(collectText(root), /原有操作记录/)
   assert.equal(findNodes(root, (node) => node.type === 'button').length, 2)
 })
 
@@ -425,7 +471,7 @@ test('operation log SFC reloads when the same scope object changes identity', as
   })
   const root = { type: 'root', props: {}, children: [], parent: null }
   const app = renderer.createApp(Wrapper)
-  for (const name of ['ElAlert', 'ElTable', 'Pagination', 'Icon']) app.component(name, GenericStub)
+  for (const name of ['ElAlert', 'ElTable', 'ElSkeleton', 'ElEmpty', 'Pagination', 'Icon']) app.component(name, GenericStub)
   app.component('ElTableColumn', ColumnStub)
   app.component('ElButton', ButtonStub)
   app.component('el-button', ButtonStub)
@@ -444,14 +490,14 @@ test('operation log SFC reloads when the same scope object changes identity', as
     ['object', { projectId: 10, objectCode: 'project_product_outbound', bizId: 21, pageNo: 1, pageSize: 20 }]
   ])
 
-  newObjectRequest.resolve({ list: [{ id: 21 }], total: 1 })
+  newObjectRequest.resolve({ list: [{ id: 21, actionName: '新对象操作记录' }], total: 1 })
   await nextTick()
   await new Promise((resolve) => setTimeout(resolve, 0))
-  oldObjectRequest.resolve({ list: [{ id: 20 }], total: 1 })
+  oldObjectRequest.resolve({ list: [{ id: 20, actionName: '旧对象操作记录' }], total: 1 })
   await nextTick()
   await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.match(collectText(root), /\"id\":21/)
-  assert.doesNotMatch(collectText(root), /\"id\":20/)
+  assert.match(collectText(root), /新对象操作记录/)
+  assert.doesNotMatch(collectText(root), /旧对象操作记录/)
 
   scope.type = 'contract'
   delete scope.projectId
@@ -461,11 +507,50 @@ test('operation log SFC reloads when the same scope object changes identity', as
   await nextTick()
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.deepEqual(requests.at(-1), ['contract', { contractId: 30, pageNo: 1, pageSize: 20 }])
-  contractRequest.resolve({ list: [{ id: 30 }], total: 1 })
+  contractRequest.resolve({ list: [{ id: 30, actionName: '合同操作记录' }], total: 1 })
   await nextTick()
   await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.match(collectText(root), /\"id\":30/)
+  assert.match(collectText(root), /合同操作记录/)
 })
+
+for (const { name, objectCode, actionName } of [
+  { name: 'company requisition', objectCode: 'project_material_requisition', actionName: '公司领料提交' },
+  { name: 'plan approval', objectCode: 'project_plan_approval', actionName: '计划审批提交' }
+]) {
+  test(`operation log SFC sends a ${name} to the real object API without a project`, async () => {
+    const requests = []
+    const requestModule = globalThis.__operationLogRequest
+    const originalAdapter = requestModule.defaults.adapter
+    requestModule.defaults.adapter = async (config) => {
+      requests.push({ url: config.url, params: config.params })
+      return { data: { list: [{ id: '9007199254740997', projectId: null, actionName }], total: 1 } }
+    }
+    globalThis.__operationLogPanelApi = operationLogApi
+    const root = { type: 'root', props: {}, children: [], parent: null }
+    const app = renderer.createApp(operationLogPanel, {
+      scope: { type: 'object', objectCode, bizId: '9007199254740995' }
+    })
+    for (const name of ['ElAlert', 'ElTable', 'ElSkeleton', 'ElEmpty', 'Pagination', 'Icon']) app.component(name, GenericStub)
+    app.component('ElTableColumn', ColumnStub)
+    app.component('ElButton', ButtonStub)
+    app.directive('loading', {})
+    try {
+      app.mount(root)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      await nextTick()
+      assert.deepEqual(requests, [{
+        url: '/project/operation-log/page',
+        params: { objectCode, bizId: '9007199254740995', pageNo: 1, pageSize: 20 }
+      }])
+      assert.equal(Object.hasOwn(requests[0].params, 'projectId'), false)
+      assert.ok(collectText(root).includes(actionName))
+      assert.doesNotMatch(collectText(root), /等待业务对象/)
+    } finally {
+      app.unmount()
+      requestModule.defaults.adapter = originalAdapter
+    }
+  })
+}
 
 test('operation log SFC preserves high Long IDs in the object scope request', async () => {
   const projectId = '9007199254740993'
@@ -484,7 +569,7 @@ test('operation log SFC preserves high Long IDs in the object scope request', as
   const app = renderer.createApp(operationLogPanel, {
     scope: { type: 'object', projectId, objectCode: 'project_product_outbound', bizId }
   })
-  for (const name of ['ElAlert', 'ElTable', 'Pagination', 'Icon']) app.component(name, GenericStub)
+  for (const name of ['ElAlert', 'ElTable', 'ElSkeleton', 'ElEmpty', 'Pagination', 'Icon']) app.component(name, GenericStub)
   app.component('ElTableColumn', ColumnStub)
   app.component('ElButton', ButtonStub)
   app.component('el-button', ButtonStub)

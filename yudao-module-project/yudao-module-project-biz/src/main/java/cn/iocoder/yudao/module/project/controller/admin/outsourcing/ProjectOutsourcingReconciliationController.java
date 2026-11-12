@@ -4,6 +4,9 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo.ProjectOutsourcingActionReqVO;
+import cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo.ProjectOutsourcingReconciliationPreviewRespVO;
+import cn.iocoder.yudao.module.project.service.outsourcing.ProjectOutsourcingReconciliationPreviewService;
+import cn.iocoder.yudao.module.project.service.outsourcing.ProjectOutsourcingRepairSettlementPlanner;
 import cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo.ProjectOutsourcingReconciliationCreateReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo.ProjectOutsourcingReconciliationPageReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo.ProjectOutsourcingReconciliationRespVO;
@@ -55,6 +58,22 @@ public class ProjectOutsourcingReconciliationController {
 
     @Resource
     private ProjectOutsourcingResponseAssembler responseAssembler;
+
+    @Resource
+    private ProjectOutsourcingReconciliationPreviewService previewService;
+
+    @GetMapping("/preview")
+    @Operation(summary = "预览已保存对账草稿费用，不入账")
+    public CommonResult<ProjectOutsourcingReconciliationPreviewRespVO> previewReconciliation(
+            @RequestParam("id") @Positive Long id) {
+        // 与详情查询保持相同可见范围；预览服务先查询可见单据，再读取其关联事实。
+        ProjectOutsourcingRepairSettlementPlanner.Plan plan = previewService.preview(id);
+        ProjectOutsourcingReconciliationPreviewRespVO response = BeanUtils.toBean(
+                plan.getSummary(), ProjectOutsourcingReconciliationPreviewRespVO.class);
+        response.setReconciliationId(id);
+        response.setCharges(BeanUtils.toBean(plan.getCharges(), ProjectOutsourcingReconciliationRespVO.Charge.class));
+        return success(response);
+    }
 
     @PostMapping("/create")
     @Operation(summary = "Create outsourcing reconciliation")

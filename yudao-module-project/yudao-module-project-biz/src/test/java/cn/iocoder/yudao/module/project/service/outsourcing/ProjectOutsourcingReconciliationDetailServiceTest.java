@@ -100,6 +100,22 @@ class ProjectOutsourcingReconciliationDetailServiceTest extends BaseMockitoUnitT
                 stockLedgerMapper, costLedgerMapper, operationLogMapper);
     }
 
+    @Test
+    void detailIncludesOriginalAndReverseCostsForSameReconciliation() {
+        arrangeHeader("REPAIR", Collections.emptyList());
+        cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO original =
+                cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO.builder()
+                        .id(10L).amount(new BigDecimal("9.99")).build();
+        cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO reversal =
+                cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO.builder()
+                        .id(11L).reverseSourceId(10L).amount(new BigDecimal("-9.99")).build();
+        when(costLedgerMapper.selectListBySource("outsourcing_reconciliation", 1L))
+                .thenReturn(Collections.singletonList(original));
+        when(costLedgerMapper.selectListBySource("outsourcing_reconciliation_reverse", 1L))
+                .thenReturn(Collections.singletonList(reversal));
+        assertEquals(Arrays.asList(original, reversal), service.getReconciliationDetail(1L).getCostLedgers());
+    }
+
     private void arrangeHeader(String orderType, List<ProjectOutsourcingOrderItemDO> items) {
         when(reconciliationMapper.selectVisibleById(1L)).thenReturn(
                 ProjectOutsourcingReconciliationDO.builder().id(1L).orderId(2L).projectId(3L).build());

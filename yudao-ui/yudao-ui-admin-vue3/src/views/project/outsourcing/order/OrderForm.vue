@@ -11,7 +11,7 @@
           <span>{{ mode === 'create' ? 'NEW OUTSOURCING ORDER' : 'ORDER UPDATE' }}</span>
           <strong>{{ mode === 'create' ? '建立外协订单草稿' : '更新外协订单草稿' }}</strong>
         </div>
-        <p>发布前可编辑；发布后冻结供应商、物料、价格与税率快照。</p>
+        <p>发布前可编辑；发布后冻结供应商、项目产品、价格与税率快照。</p>
       </div>
       <section v-if="errorMessage" class="order-form-state" role="alert">
         <span><Icon icon="ep:warning" :size="24" /></span>
@@ -27,24 +27,14 @@
         label-position="top"
       >
         <aside class="order-type-panel">
-          <header><Icon icon="ep:set-up" /><div><h3>外协类型</h3><p>类型切换会重置当前明细。</p></div></header>
-          <button
-            type="button"
-            :aria-pressed="formData.orderType === 'PROCESSING'"
-            :class="{ 'is-active': formData.orderType === 'PROCESSING' }"
-            @click="chooseOrderType('PROCESSING')"
-          >
-            <Icon icon="ep:operation" :size="24" />
-            <span><strong>加工外协</strong><small>分别维护投入与产出明细</small></span>
-          </button>
+          <header><Icon icon="ep:set-up" /><div><h3>外协维修</h3><p>仅登记虚拟收发，不改变真实库存。</p></div></header>
           <button
             type="button"
             :aria-pressed="formData.orderType === 'REPAIR'"
             :class="{ 'is-active': formData.orderType === 'REPAIR' }"
-            @click="chooseOrderType('REPAIR')"
           >
             <Icon icon="ep:refresh-right" :size="24" />
-            <span><strong>返修外协</strong><small>投入与返修产出一一配对</small></span>
+            <span><strong>外协维修</strong><small>同产品、同单位发出与返回</small></span>
           </button>
         </aside>
         <main class="order-form-main">
@@ -127,107 +117,25 @@
 
         <section class="order-form-section order-form-section--items">
           <header class="order-form-section__items-header">
-            <span>02</span><div><h3>订单明细</h3><p>投入、产出和返修配对均按当前外协类型显式维护。</p></div>
-          <div>
-            <template v-if="formData.orderType === 'PROCESSING'">
-              <el-button plain type="primary" @click="addProcessingItem('INPUT')">
-                <Icon class="mr-5px" icon="ep:plus" />新增投入
-              </el-button>
-              <el-button plain type="success" @click="addProcessingItem('OUTPUT')">
-                <Icon class="mr-5px" icon="ep:plus" />新增产出
-              </el-button>
-            </template>
-            <el-button v-else plain type="primary" @click="addRepairPair">
-              <Icon class="mr-5px" icon="ep:plus" />新增返修配对
-            </el-button>
-          </div>
+            <span>02</span><div><h3>维修明细</h3><p>使用关联项目内的产品，名称可空；按修好返回数量计算维修服务费。</p></div>
           </header>
-        <div class="order-form-table-shell">
-        <el-table class="order-form-table" :data="formData.items" border empty-text="请添加订单明细" max-height="420">
-          <el-table-column align="center" label="角色" width="90">
-            <template #default="{ row }">
-              <el-tag :type="row.itemRole === 'INPUT' ? 'warning' : 'success'" effect="plain">
-                {{ row.itemRole === 'INPUT' ? '投入' : '产出' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="物料" min-width="180">
-            <template #default="{ row }">
-              <el-select
-                v-model="row.materialId"
-                class="!w-100%"
-                clearable
-                filterable
-                :loading="materialLoading"
-                placeholder="请选择或检索物料"
-                remote
-                :remote-method="loadMaterialOptions"
-                @change="handleMaterialChange(row, $event)"
-                @visible-change="handleMaterialVisibleChange"
-              >
-                <el-option
-                  v-for="material in materialOptions"
-                  :key="material.id"
-                  :label="material.materialName"
-                  :value="material.id"
-                />
-              </el-select>
-            </template>
-          </el-table-column>
-          <el-table-column label="单位" min-width="100">
-            <template #default="{ row }">
-              <el-input
-                v-model="row.unit"
-                placeholder="用于配对校验"
-                @change="syncRepairPair(row)"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column label="计划数量" min-width="130">
+        <el-alert v-if="productError" :title="productError" type="error" :closable="false" show-icon />
+        <el-button v-if="productError" link type="primary" @click="loadProjectProduct(formData.projectId)">重新加载项目产品</el-button>
+        <div class="order-form-table-shell" v-loading="productLoading">
+        <el-table class="order-form-table" :data="repairInputs" border empty-text="请选择项目" max-height="420">
+          <el-table-column label="项目产品" min-width="170" show-overflow-tooltip><template #default>{{ projectProduct ? (projectProduct.productName || '未命名产品') : '请选择项目' }}</template></el-table-column>
+          <el-table-column label="单位" width="80"><template #default>{{ projectProduct?.productUnit || '—' }}</template></el-table-column>
+          <el-table-column label="项目数量" min-width="110" show-overflow-tooltip><template #default>{{ projectProduct?.productQty ?? '—' }}</template></el-table-column>
+          <el-table-column label="送修数量" min-width="130">
             <template #default="{ row }">
               <el-input v-model="row.plannedQuantity" inputmode="decimal" @change="syncRepairPair(row)" />
             </template>
           </el-table-column>
-          <el-table-column label="结算基础" min-width="170">
-            <template #default="{ row }">
-              <el-select v-model="row.settlementBasis" :disabled="formData.orderType === 'REPAIR'">
-                <el-option label="固定数量" value="FIXED" />
-                <el-option
-                  v-if="row.itemRole === 'OUTPUT'"
-                  label="加工产出"
-                  value="PROCESSED_OUTPUT"
-                />
-                <el-option
-                  v-if="formData.orderType === 'REPAIR' && row.itemRole === 'INPUT'"
-                  label="返修回收"
-                  value="REPAIRED_RETURN"
-                />
-              </el-select>
-            </template>
-          </el-table-column>
-          <el-table-column label="含税单价" min-width="120">
-            <template #default="{ row }"><el-input v-model="row.taxIncludedUnitPrice" inputmode="decimal" /></template>
+          <el-table-column label="维修单价（含税）" min-width="150">
+            <template #default="{ row }"><el-input v-if="row.itemRole === 'INPUT'" v-model="row.taxIncludedUnitPrice" inputmode="decimal" /><span v-else>不单独计费</span></template>
           </el-table-column>
           <el-table-column label="税率(%)" min-width="110">
-            <template #default="{ row }"><el-input v-model="row.taxRate" inputmode="decimal" /></template>
-          </el-table-column>
-          <el-table-column v-if="formData.orderType === 'REPAIR'" label="配对投入" min-width="130">
-            <template #default="{ row }">
-              <span v-if="row.itemRole === 'INPUT'">配对源</span>
-              <el-select v-else v-model="row.returnOfItemId" @change="applySelectedPair(row)">
-                <el-option
-                  v-for="input in repairInputs"
-                  :key="input.id"
-                  :label="`投入 #${input.id}`"
-                  :value="input.id"
-                />
-              </el-select>
-            </template>
-          </el-table-column>
-          <el-table-column align="center" fixed="right" label="操作" width="80">
-            <template #default="{ row }">
-              <el-button link type="danger" @click="removeItem(row)">删除</el-button>
-            </template>
+            <template #default="{ row }"><el-input v-if="row.itemRole === 'INPUT'" v-model="row.taxRate" inputmode="decimal" /><span v-else>—</span></template>
           </el-table-column>
         </el-table>
         </div>
@@ -245,10 +153,10 @@
     </div>
     <template #footer>
       <div class="order-form-footer">
-        <span>当前 {{ formData.items.length }} 条明细 · 保存失败时表单内容保持不变</span>
+        <span>当前 {{ repairInputs.length }} 条维修明细 · 保存失败时表单内容保持不变</span>
         <div>
           <el-button :disabled="loading || submitLoading" @click="visible = false">取消</el-button>
-          <el-button v-if="!loadFailed" :loading="submitLoading" type="primary" @click="submitForm">保存草稿</el-button>
+          <el-button v-if="!loadFailed" :disabled="productLoading || !!productError || !projectProduct" :loading="submitLoading" type="primary" @click="submitForm">保存草稿</el-button>
         </div>
       </div>
     </template>
@@ -306,7 +214,6 @@ import {
   ProjectOutsourcingVendorApi,
   type ProjectOutsourcingVendorVO
 } from '@/api/project/outsourcing/vendor'
-import { ProjectMaterialApi, type ProjectMaterialVO } from '@/api/project/material'
 import ProjectPlanApprovalSelect from '../components/ProjectPlanApprovalSelect.vue'
 
 defineOptions({ name: 'ProjectOutsourcingOrderForm' })
@@ -323,9 +230,10 @@ const errorMessage = ref('')
 const itemErrorMessage = ref('')
 const formRef = ref<FormInstance>()
 const vendorLoading = ref(false)
-const materialLoading = ref(false)
 const vendorOptions = ref<ProjectOutsourcingVendorVO[]>([])
-const materialOptions = ref<ProjectMaterialVO[]>([])
+const projectProduct = ref<{ productName?: string; productQty: string; productUnit?: string }>()
+const productLoading = ref(false), productError = ref('')
+let productGeneration = 0
 let nextItemAlias = Date.now()
 
 interface EditableOrderItem extends ProjectOutsourcingOrderItemSaveReqVO {
@@ -351,7 +259,7 @@ const emptyForm = (): EditableOrder => ({
   projectId: undefined,
   planApprovalId: undefined,
   vendorId: undefined,
-  orderType: 'PROCESSING',
+  orderType: 'REPAIR',
   plannedStartDate: undefined,
   plannedEndDate: undefined,
   remark: '',
@@ -373,7 +281,6 @@ const createItem = (
 ): EditableOrderItem => ({
   id: String(++nextItemAlias),
   itemRole,
-  materialId: '',
   unit: '',
   plannedQuantity: '1.0000',
   settlementBasis: itemRole === 'OUTPUT' ? 'PROCESSED_OUTPUT' : 'FIXED',
@@ -382,16 +289,10 @@ const createItem = (
   ...values
 })
 
-const addProcessingItem = (itemRole: 'INPUT' | 'OUTPUT') => {
-  formData.items.push(createItem(itemRole))
-  itemErrorMessage.value = ''
-}
-
 const addRepairPair = () => {
   const input = createItem('INPUT', { settlementBasis: 'REPAIRED_RETURN' })
   const output = createItem('OUTPUT', {
     returnOfItemId: input.id,
-    materialId: input.materialId,
     unit: input.unit,
     plannedQuantity: input.plannedQuantity,
     settlementBasis: 'FIXED'
@@ -409,7 +310,6 @@ const findPair = (row: EditableOrderItem) => {
   return formData.items.find((item) => item.itemRole === 'INPUT' && item.id === row.returnOfItemId)
 }
 const copyPairFacts = (source: EditableOrderItem, target: EditableOrderItem) => {
-  target.materialId = source.materialId
   target.unit = source.unit
   target.plannedQuantity = source.plannedQuantity
 }
@@ -419,9 +319,21 @@ const syncRepairPair = (row: EditableOrderItem) => {
   if (pair) copyPairFacts(row, pair)
 }
 
-const handleProjectChange = (projectId?: string) => {
+const loadProjectProduct = async (projectId?: string) => {
+  const token = ++productGeneration
+  projectProduct.value = undefined; productError.value = ''; productLoading.value = !!projectId
+  if (!projectId) return
+  try {
+    const data = await ProjectOutsourcingOrderApi.getProjectProduct(projectId)
+    if (token === productGeneration) projectProduct.value = data
+  } catch {
+    if (token === productGeneration) productError.value = '外协项目产品加载失败：请核对项目权限或网络后重试'
+  } finally { if (token === productGeneration) productLoading.value = false }
+}
+const handleProjectChange = async (projectId?: string) => {
   formData.projectId = projectId
   formData.planApprovalId = undefined
+  await loadProjectProduct(projectId)
 }
 const loadVendorOptions = async (keyword = '') => {
   vendorLoading.value = true
@@ -437,67 +349,17 @@ const loadVendorOptions = async (keyword = '') => {
     vendorLoading.value = false
   }
 }
-const loadMaterialOptions = async (keyword = '') => {
-  materialLoading.value = true
-  try {
-    const data = await ProjectMaterialApi.getMaterialPage({
-      pageNo: 1,
-      pageSize: 100,
-      materialName: keyword.trim() || undefined,
-      status: 0
-    })
-    materialOptions.value = data.list
-  } finally {
-    materialLoading.value = false
-  }
-}
 const handleVendorVisibleChange = (visible: boolean) => {
-  if (visible && vendorOptions.value.length === 0) void loadVendorOptions()
-}
-const handleMaterialVisibleChange = (visible: boolean) => {
-  if (visible && materialOptions.value.length === 0) void loadMaterialOptions()
-}
-const handleMaterialChange = (row: EditableOrderItem, materialId?: string) => {
-  const material = materialOptions.value.find((item) => item.id === materialId)
-  row.unit = material?.unit || row.unit
-  syncRepairPair(row)
-}
-const applySelectedPair = (row: EditableOrderItem) => {
-  const input = findPair(row)
-  if (input) copyPairFacts(input, row)
-}
-
-const removeItem = (row: EditableOrderItem) => {
-  const ids = new Set<string>([row.id])
-  if (formData.orderType === 'REPAIR') {
-    const pair = findPair(row)
-    if (pair) ids.add(pair.id)
-  }
-  formData.items = formData.items.filter((item) => !ids.has(item.id))
-}
-
-const handleOrderTypeChange = () => {
-  formData.items = []
-  itemErrorMessage.value = ''
-  if (formData.orderType === 'REPAIR') addRepairPair()
-  else {
-    addProcessingItem('INPUT')
-    addProcessingItem('OUTPUT')
-  }
-}
-const chooseOrderType = (type: ProjectOutsourcingOrderType) => {
-  if (formData.orderType === type) return
-  formData.orderType = type
-  handleOrderTypeChange()
+  if (visible && vendorOptions.value.length === 0) void loadVendorOptions().catch(() => { errorMessage.value = '外协供应商加载失败，请重试' })
 }
 
 const resetForm = () => {
+  productGeneration++; projectProduct.value = undefined; productLoading.value = false; productError.value = ''
   Object.assign(formData, emptyForm())
   loadFailed.value = false
   errorMessage.value = ''
   itemErrorMessage.value = ''
-  addProcessingItem('INPUT')
-  addProcessingItem('OUTPUT')
+  addRepairPair()
 }
 
 const loadOrder = async (id: string) => {
@@ -506,6 +368,7 @@ const loadOrder = async (id: string) => {
   errorMessage.value = ''
   try {
     const data = await ProjectOutsourcingOrderApi.getOrder(id)
+    if (data.virtualFlow !== true) throw new Error('历史外协单据只读，不能编辑')
     Object.assign(formData, {
       id: data.id,
       orderNo: data.orderNo,
@@ -520,7 +383,7 @@ const loadOrder = async (id: string) => {
         id: item.id,
         itemRole: item.itemRole,
         returnOfItemId: item.returnOfItemId,
-        materialId: item.materialId,
+
         unit: item.unitSnapshot,
         plannedQuantity: item.plannedQuantity,
         settlementBasis: item.settlementBasis,
@@ -529,6 +392,7 @@ const loadOrder = async (id: string) => {
         remark: item.remark
       }))
     })
+    await loadProjectProduct(formData.projectId)
   } catch (error) {
     loadFailed.value = true
     errorMessage.value =
@@ -553,12 +417,7 @@ const normalizeLongFields = () => {
     '计划审批 ID'
   )
   formData.vendorId = normalizePositiveLong(formData.vendorId, '供应商 ID')
-  formData.items.forEach((item, index) => {
-    item.materialId = normalizePositiveLong(
-      item.materialId,
-      `第 ${index + 1} 条明细的物料 ID`
-    )
-  })
+
 }
 
 const decimalParts = (value: string) => {
@@ -612,8 +471,7 @@ const validateOrderItems = (orderType: ProjectOutsourcingOrderType, items: Edita
   if (outputs.length === 0) {
     return orderType === 'REPAIR' ? '返修订单需要返修产出' : '加工订单需要产出明细'
   }
-  if (orderType === 'PROCESSING') return undefined
-  if (orderType !== 'REPAIR') return '外协类型不合法'
+  if (orderType !== 'REPAIR') return '当前仅支持外协维修'
 
   const pairedInputIds = new Set<string>()
   for (const output of outputs) {
@@ -623,7 +481,7 @@ const validateOrderItems = (orderType: ProjectOutsourcingOrderType, items: Edita
       return '每条返修投入只能配对一条产出'
     }
     pairedInputIds.add(output.returnOfItemId)
-    if (input.materialId !== output.materialId) return '返修配对的投入与产出物料必须一致'
+
     if (normalizeDecimal(input.plannedQuantity) !== normalizeDecimal(output.plannedQuantity)) {
       return '返修配对的投入与产出数量必须一致'
     }
@@ -651,7 +509,7 @@ const buildOrderSaveData = (): ProjectOutsourcingOrderSaveReqVO => {
       id: item.id,
       itemRole: item.itemRole,
       returnOfItemId: item.returnOfItemId,
-      materialId: item.materialId,
+
       plannedQuantity: item.plannedQuantity.trim(),
       settlementBasis: item.settlementBasis,
       taxIncludedUnitPrice: item.taxIncludedUnitPrice.trim(),
@@ -666,7 +524,7 @@ const open = (formMode: 'create' | 'update', id?: string) => {
   editingId.value = id
   resetForm()
   visible.value = true
-  void Promise.all([loadVendorOptions(), loadMaterialOptions()])
+  void loadVendorOptions().catch(() => { errorMessage.value = '外协供应商加载失败，请重试' })
   if (formMode === 'update') {
     if (!id) throw new Error('编辑外协订单时缺少 ID')
     void loadOrder(id)
@@ -674,6 +532,9 @@ const open = (formMode: 'create' | 'update', id?: string) => {
 }
 
 const submitForm = async () => {
+  if (submitLoading.value || loading.value || loadFailed.value || productLoading.value) return
+  if (!projectProduct.value || productError.value) { itemErrorMessage.value = productError.value || '外协提交失败：请先加载项目产品'; return }
+  repairInputs.value.forEach(syncRepairPair)
   if (!(await formRef.value?.validate())) return
   try {
     normalizeLongFields()
@@ -708,5 +569,7 @@ const submitForm = async () => {
   }
 }
 
+watch(visible, value => { if (!value) productGeneration++ })
+onBeforeUnmount(() => productGeneration++)
 defineExpose({ open })
 </script>

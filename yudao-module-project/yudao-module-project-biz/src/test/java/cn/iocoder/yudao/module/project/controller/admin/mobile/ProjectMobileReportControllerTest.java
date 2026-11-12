@@ -100,6 +100,10 @@ class ProjectMobileReportControllerTest extends BaseMockitoUnitTest {
     @BeforeEach
     void setUp() {
         ProjectProcessTaskResponseAssembler taskAssembler = new ProjectProcessTaskResponseAssembler();
+        cn.iocoder.yudao.module.project.service.report.ProjectWorkReportQuantityService quantityService =
+                new cn.iocoder.yudao.module.project.service.report.ProjectWorkReportQuantityService();
+        ReflectionTestUtils.setField(quantityService, "reportMapper", mock(cn.iocoder.yudao.module.project.dal.mysql.report.ProjectWorkReportMapper.class));
+        ReflectionTestUtils.setField(taskAssembler, "quantityService", quantityService);
         ReflectionTestUtils.setField(taskAssembler, "projectBaseMapper", projectBaseMapper);
         ReflectionTestUtils.setField(taskAssembler, "processTemplateMapper", processTemplateMapper);
         ReflectionTestUtils.setField(taskAssembler, "adminUserApi", adminUserApi);
@@ -312,7 +316,7 @@ class ProjectMobileReportControllerTest extends BaseMockitoUnitTest {
 
     private void stubReportNames() {
         stubSharedNames();
-        when(processTaskMapper.selectBatchIds(Collections.singletonList(20L)))
+        when(processTaskMapper.selectFactsByAuthorizedReportTaskIds(Collections.singletonList(20L)))
                 .thenReturn(Collections.singletonList(ProjectProcessTaskDO.builder().id(20L)
                         .processName("设备维修").build()));
     }
@@ -388,7 +392,7 @@ class ProjectMobileReportControllerRuntimeTest {
         mockMvc.perform(post("/project/mobile/work-report/create")
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content("{\"processTaskId\":20,\"reportDate\":\"2026-07-01\","
-                                + "\"workHours\":4.5,\"progressPercent\":45,\"reportContent\":\"report\"}"))
+                                + "\"completedQty\":3,\"workHours\":4.5,\"progressPercent\":45,\"reportContent\":\"report\"}"))
                 .andExpect(status().isForbidden());
 
         verifyNoInteractions(projectWorkReportService);
@@ -405,7 +409,7 @@ class ProjectMobileReportControllerRuntimeTest {
         mockMvc.perform(post("/project/mobile/work-report/create")
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content("{\"processTaskId\":20,\"reportDate\":\"2026-07-01\","
-                                + "\"workHours\":4.5,\"progressPercent\":45,\"reportContent\":\"report\"}"))
+                                + "\"completedQty\":3,\"workHours\":4.5,\"progressPercent\":45,\"reportContent\":\"report\"}"))
                 .andExpect(status().isOk());
 
         org.mockito.Mockito.verify(projectWorkReportService).createMyWorkReport(org.mockito.ArgumentMatchers.eq(30L),

@@ -118,7 +118,7 @@ import {
 } from './operationLogPanel.mjs'
 
 type OperationLogScope =
-  | { type: 'object'; projectId: string | number; objectCode: ProjectOperationLogObjectCode; bizId: string | number }
+  | { type: 'object'; projectId?: string | number; objectCode: ProjectOperationLogObjectCode; bizId: string | number }
   | { type: 'project'; projectId: string | number }
   | { type: 'contract'; contractId: string | number }
 
@@ -129,7 +129,9 @@ const props = defineProps<{
   bizId?: string | number
 }>()
 
-const state = reactive(createOperationLogPanelState())
+const state = reactive<
+  Omit<ReturnType<typeof createOperationLogPanelState>, 'logs'> & { logs: ProjectOperationLogVO[] }
+>(createOperationLogPanelState())
 const { pageNo, pageSize, total, logs, loading, errorMessage } = toRefs(state)
 
 const currentScope = computed<OperationLogScope | null>(() => {

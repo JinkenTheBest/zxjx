@@ -211,6 +211,7 @@
         <el-button plain type="primary" @click="retryDetail">重试详情</el-button>
       </section>
       <template v-if="detail">
+<ProjectTechnicalFiles :project-id="detail.projectId" :refresh-key="detail" />
         <section class="quality-detail__summary">
           <div>
             <span>验收单号</span>
@@ -463,6 +464,7 @@
 </template>
 
 <script lang="ts" setup>
+import ProjectTechnicalFiles from '@/views/project/shared/ProjectTechnicalFiles.vue'
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
 import FilterProcessTaskSelect from '@/views/project/shared/FilterProcessTaskSelect.vue'
 import { formatDisplayDate } from '@/utils/dateDisplay'

@@ -1,6 +1,7 @@
 import request from '@/config/axios'
 
 export interface ProjectBasePageReqVO extends PageParam {
+  projectType?: 'REPAIR' | 'PROCESS'
   id?: string
   keyword?: string
   projectCode?: string
@@ -13,6 +14,7 @@ export interface ProjectBasePageReqVO extends PageParam {
 }
 
 export interface ProjectOptionVO {
+  projectType?: 'REPAIR' | 'PROCESS'
   id: string
   projectCode: string
   projectName: string
@@ -22,7 +24,7 @@ export interface ProjectBaseSaveReqVO {
   id?: string
   projectName: string
   projectType: 'REPAIR' | 'PROCESS'
-  customerName?: string
+  customerId: string
   productName?: string
   specModel?: string
   productQty: string
@@ -30,6 +32,7 @@ export interface ProjectBaseSaveReqVO {
   status: 'opened'
   contractAmount?: string
   startDate?: string
+  returnToFactoryDate?: string | null
   planFinishDate?: string
   customData?: Record<string, unknown>
   remark?: string
@@ -39,6 +42,7 @@ export type ProjectBaseCreateReqVO = Omit<ProjectBaseSaveReqVO, 'id'>
 export type ProjectBaseUpdateReqVO = ProjectBaseSaveReqVO & { id: string }
 
 export interface ProjectBaseVO {
+  processQuantityLocked?: boolean
   ownerUserName?: string
   ownerDeptName?: string
   contractNo?: string
@@ -47,6 +51,7 @@ export interface ProjectBaseVO {
   projectName: string
   projectType?: 'REPAIR' | 'PROCESS'
   customerName?: string
+  customerId?: string
   productName?: string
   specModel?: string
   productQty: string
@@ -65,6 +70,7 @@ export interface ProjectBaseVO {
   acceptanceProgressPercent?: string
   totalWorkHours?: string
   startDate?: string
+  returnToFactoryDate?: string | null
   planFinishDate?: string
   finishDate?: string
   customData?: Record<string, unknown>

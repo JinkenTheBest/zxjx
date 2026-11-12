@@ -24,6 +24,10 @@ public class ProjectReportQueryReqVO {
     @Size(max = 64, message = "Report code cannot exceed 64 characters")
     private String reportCode;
 
+    @Schema(description = "项目筛选，按项目汇总前过滤，仅用于费用分析和支出分类")
+    @javax.validation.constraints.Positive(message = "报表项目筛选：请选择有效项目")
+    private Long projectId;
+
     @Schema(description = "Report filters")
     @Valid
     private List<FilterReqVO> filters;
@@ -38,6 +42,12 @@ public class ProjectReportQueryReqVO {
     @Schema(description = "Optional report cutoff date", example = "2026-07-25")
     @DateTimeFormat(pattern = FORMAT_YEAR_MONTH_DAY)
     private LocalDate asOfDate;
+
+    @Schema(description = "开始月份（含），与结束月份同时填写", example = "2026-10")
+    private String startMonth;
+
+    @Schema(description = "结束月份（含）", example = "2026-11")
+    private String endMonth;
 
     @Schema(description = "Whether to trigger AI analysis. Use /project/ai/analyze/report for now.")
     private Boolean aiAnalyze;

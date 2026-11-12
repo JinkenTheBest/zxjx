@@ -3,8 +3,9 @@ package cn.iocoder.yudao.module.project.controller.admin.quality.vo;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
-import javax.validation.constraints.DecimalMin;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.util.List;
 import java.util.Map;
 
@@ -12,9 +13,11 @@ import java.util.Map;
 @Data
 public class ProjectReworkFinishReqVO {
 
-    @Schema(description = "返修成本金额", example = "88.50")
-    @DecimalMin(value = "0.00", message = "返修成本金额不能小于 0")
+    @Schema(description = "旧客户端兼容字段；携带金额时提示先逐月上报工费", example = "88.50")
     private BigDecimal costAmount;
+
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    private LocalDate feeDate;
 
     @Schema(description = "附件地址")
     private List<String> attachmentUrls;

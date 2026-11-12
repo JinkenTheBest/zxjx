@@ -42,6 +42,9 @@ public class ProjectApprovalTaskRespVO implements cn.iocoder.yudao.module.projec
     @Schema(description = "Application type: cost_apply/material_requisition/plan_approval", example = "cost_apply")
     private String applicationType;
 
+    @Schema(description = "计划子类型，沿用原申请的planType，采购为purchase或采购")
+    private String planType;
+
     @Schema(description = "Application ID", example = "100")
     private Long applicationId;
 

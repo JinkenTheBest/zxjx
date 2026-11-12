@@ -1,0 +1,36 @@
+// 与项目、合同及财务页面共用主题变量；表格长文本单行省略。
+.company-cost-page { min-width: 0; padding: 4px 4px 28px; color: var(--ui-text); background: var(--ui-canvas); }
+.company-cost-hero { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 16px; padding: 24px; border: 1px solid var(--ui-border); border-left: 4px solid var(--ui-navy-900); border-radius: var(--ui-radius-lg); background: var(--ui-surface); box-shadow: var(--ui-shadow-card); }
+.company-cost-eyebrow { margin: 0; color: var(--ui-gold-700); font-size: 11px; font-weight: 700; letter-spacing: .12em; }
+.company-cost-title { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+.company-cost-icon { display: inline-flex; width: 48px; height: 48px; flex: 0 0 48px; align-items: center; justify-content: center; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); color: var(--ui-gold-700); background: var(--ui-gold-050); }
+.company-cost-hero h1 { margin: 0; color: var(--ui-navy-950); font-size: 30px; line-height: 1.2; }
+.company-cost-hero p:not(.company-cost-eyebrow) { margin: 7px 0 0; color: var(--ui-text-secondary); font-size: 13px; }
+.company-cost-actions { display: flex; flex-shrink: 0; gap: 10px; }
+.company-cost-card { border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); box-shadow: var(--ui-shadow-card); overflow: hidden; }
+.company-cost-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 0; }
+.company-cost-section-heading h2, .company-cost-list-heading h2 { margin: 0; color: var(--ui-navy-900); font-size: 17px; }
+.company-cost-section-heading span { color: var(--ui-text-secondary); font-size: 12px; }
+.company-cost-filter :deep(.el-form-item) { margin-right: 18px; margin-bottom: 15px; }
+.company-cost-list-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 22px; border-bottom: 1px solid var(--ui-border); }
+.company-cost-list-heading h2 { margin-top: 5px; }
+.company-cost-summary { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: baseline; color: var(--ui-text-secondary); font-size: 12px; }
+.company-cost-summary strong { color: var(--ui-navy-950); font-size: 22px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.company-cost-table :deep(th.el-table__cell) { height: 44px; color: var(--ui-navy-800); font-size: 12px; }
+.company-cost-table :deep(td.el-table__cell) { height: 48px; font-size: 13px; }
+.company-cost-table :deep(.cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.company-cost-pagination { display: flex; justify-content: flex-end; padding: 16px 20px; border-top: 1px solid var(--ui-border); }
+.company-cost-pagination :deep(.pagination-container) { margin: 0; }
+.company-cost-error { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; color: var(--ui-danger); }
+.company-cost-intro { padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid var(--ui-border); }
+.company-cost-intro h3 { margin: 6px 0; color: var(--ui-navy-900); font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.company-cost-intro p { margin: 0; color: var(--ui-text-secondary); font-size: 12px; line-height: 1.7; }
+.company-cost-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 16px; }
+.company-cost-detail { min-height: 80px; }
+.company-cost-text { max-height: 112px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 768px) {
+  .company-cost-hero { flex-direction: column; align-items: flex-start; padding: 20px; }
+  .company-cost-hero h1 { font-size: 25px; }
+  .company-cost-form-grid { grid-template-columns: 1fr; }
+  .company-cost-pagination { overflow-x: auto; justify-content: flex-start; }
+}

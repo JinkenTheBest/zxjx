@@ -12,6 +12,7 @@ export const normalizePositiveLong = (value: unknown) => {
 }
 
 export interface ProjectProductOutboundPageReqVO extends PageParam {
+  warehouseId?: string
   outboundNo?: string
   projectId?: string
   customerName?: string
@@ -21,37 +22,42 @@ export interface ProjectProductOutboundPageReqVO extends PageParam {
 export interface ProjectProductOutboundSaveItemVO {
   id?: string
   materialId: string
+  warehouseId: string
   productName: string
   specModel?: string
   unit?: string
-  qty: string
+  qty: number | string
   unitPrice?: string
   remark?: string
 }
 
 export interface ProjectProductOutboundRespItemVO extends ProjectProductOutboundSaveItemVO {
   outboundId: string
+  warehouseCode?: string
+  warehouseName?: string
   materialName?: string
   amount?: string
 }
 
 export interface ProjectProductOutboundSaveReqVO {
   id?: string
+  warehouseId: string
   outboundNo: string
   projectId: string
   customerName?: string
   outboundDate: string
   vehicleNo?: string
-  warehouseCode?: string
-  warehouseName?: string
   customData?: Record<string, unknown>
   remark?: string
   items: ProjectProductOutboundSaveItemVO[]
 }
 
-export type ProjectProductOutboundVO = Omit<ProjectProductOutboundSaveReqVO, 'id' | 'items'> & {
+export type ProjectProductOutboundVO = Omit<ProjectProductOutboundSaveReqVO, 'id' | 'warehouseId' | 'items'> & {
   id: string
+  warehouseId?: string
   projectName?: string
+  warehouseCode?: string | null
+  warehouseName?: string | null
   totalQty?: string
   confirmUserId?: string
   confirmUserName?: string
@@ -75,11 +81,11 @@ export const ProjectProductOutboundApi = {
   },
 
   createOutbound: async (data: ProjectProductOutboundSaveReqVO) => {
-    return await request.post<string>({ url: '/project/product-outbound/create', data })
+    return await request.post<string>({ url: '/project/product-outbound/create', data, suppressBusinessError: true })
   },
 
   updateOutbound: async (data: ProjectProductOutboundSaveReqVO) => {
-    return await request.put<boolean>({ url: '/project/product-outbound/update', data })
+    return await request.put<boolean>({ url: '/project/product-outbound/update', data, suppressBusinessError: true })
   },
 
   deleteOutbound: async (id: string) => {

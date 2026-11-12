@@ -11,6 +11,9 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
 
+import java.math.BigDecimal;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -34,6 +37,15 @@ public class ProjectOutsourcingOrderDO extends TenantBaseDO {
 
     private Long projectId;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
+    private String productNameSnapshot;
+
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
+    private BigDecimal productQtySnapshot;
+
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
+    private String productUnitSnapshot;
+
     private Long planApprovalId;
 
     private Long vendorId;
@@ -43,6 +55,9 @@ public class ProjectOutsourcingOrderDO extends TenantBaseDO {
     private String vendorNameSnapshot;
 
     private String orderType;
+
+    /** 新虚拟维修流程标记；历史单保持false只读，不能由客户端设置。 */
+    private Boolean virtualFlow;
 
     private String currency;
 

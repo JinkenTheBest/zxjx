@@ -107,9 +107,11 @@ test('我的审批 survives the PC business menu filter', () => {
   ]
 
   const filtered = filterBusinessMenus(routes, new Set(['project:approval:query']))
-  const approvalRoute = filtered[0]?.children
-    ?.flatMap((group) => group.children || [])
+  const approvalRoute = filtered
+    .flatMap((group) => group.children || [])
     .find((route) => route.component === 'project/approval/index')
 
   assert.equal(approvalRoute?.name, '我的审批')
+  assert.equal(approvalRoute?.component, 'project/approval/index')
+  assert.equal(approvalRoute?.path, '/project/approval')
 })

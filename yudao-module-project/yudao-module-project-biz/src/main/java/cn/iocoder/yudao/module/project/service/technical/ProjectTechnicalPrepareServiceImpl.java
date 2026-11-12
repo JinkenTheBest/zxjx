@@ -40,6 +40,7 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.TECHNICAL
 
 @Service
 @Validated
+@lombok.extern.slf4j.Slf4j
 public class ProjectTechnicalPrepareServiceImpl implements ProjectTechnicalPrepareService {
 
     private static final String OBJECT_CODE = "project_technical_prepare";
@@ -54,6 +55,21 @@ public class ProjectTechnicalPrepareServiceImpl implements ProjectTechnicalPrepa
     private ProjectLifecycleService projectLifecycleService;
     @Resource
     private ProjectOperationLogService projectOperationLogService;
+
+    @Override
+    public ProjectTechnicalPrepareDO getLatestByProject(Long projectId) {
+        try {
+            if (projectBaseMapper.selectById(projectId) == null) {
+                log.warn("项目技术资料查询失败：项目不存在或无权查看，项目编号={}", projectId);
+                throw exception(PROJECT_NOT_EXISTS);
+            }
+            // 每次读取当前生效记录；没有技术准备是正常结果，不阻塞维修业务。
+            return projectTechnicalPrepareMapper.selectConfirmedByProjectId(projectId);
+        } catch (org.springframework.dao.DataAccessException ex) {
+            log.error("项目技术资料查询失败：数据库读取异常，项目编号={}", projectId, ex);
+            throw exception(TECHNICAL_PREPARE_STATUS_INVALID).setMessage("项目技术资料查询失败，请重试");
+        }
+    }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -131,6 +147,8 @@ public class ProjectTechnicalPrepareServiceImpl implements ProjectTechnicalPrepa
     }
 
     private void completeProjectTechnicalPreparation(ProjectBaseDO project, Long operatorUserId, String remark) {
+        // 维修资料只用于参考，不参与项目状态流转。
+        if ("REPAIR".equals(project.getProjectType())) return;
         String status = project.getStatus();
         if (ObjectUtil.equal(ProjectMainStatusEnum.OPENED.getStatus(), status)) {
             transitionTechnicalProject(project.getId(), ProjectMainStatusEnum.TECHNICAL_PREPARING,

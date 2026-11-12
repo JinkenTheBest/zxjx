@@ -16,6 +16,10 @@ import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectAcceptanceRecordMapper;
 import cn.iocoder.yudao.module.project.service.material.ProjectProductInboundService;
+import cn.iocoder.yudao.module.project.service.material.ProjectProductInboundDetailQueryService;
+import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectProductInboundDetailQueryMapper;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.project.service.material.ProjectWarehouseResponseAssembler;
 import cn.iocoder.yudao.module.project.service.project.ProjectResponseNameAssembler;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
@@ -49,6 +53,11 @@ class ProjectProductInboundControllerTest extends BaseMockitoUnitTest {
     private ProjectProductInboundService projectProductInboundService;
 
     @Mock
+    private ProjectProductInboundDetailQueryMapper detailMapper;
+
+    private ProjectProductInboundDetailQueryService detailQuery;
+
+    @Mock
     private AdminUserApi adminUserApi;
     @Mock
     private ProjectMaterialMapper materialMapper;
@@ -59,6 +68,7 @@ class ProjectProductInboundControllerTest extends BaseMockitoUnitTest {
 
     @BeforeEach
     void setUpResponseAssembler() {
+        TenantContextHolder.setTenantId(1L);
         ProjectResponseNameAssembler projectNames = new ProjectResponseNameAssembler();
         ReflectionTestUtils.setField(projectNames, "projectBaseMapper", projectBaseMapper);
         ProjectWarehouseResponseAssembler warehouse = new ProjectWarehouseResponseAssembler();
@@ -67,7 +77,15 @@ class ProjectProductInboundControllerTest extends BaseMockitoUnitTest {
         ReflectionTestUtils.setField(warehouse, "materialMapper", materialMapper);
         ReflectionTestUtils.setField(warehouse, "acceptanceRecordMapper", acceptanceRecordMapper);
         ReflectionTestUtils.setField(projectProductInboundController, "warehouseResponseAssembler", warehouse);
+        detailQuery = new ProjectProductInboundDetailQueryService();
+        ReflectionTestUtils.setField(detailQuery, "inboundService", projectProductInboundService);
+        ReflectionTestUtils.setField(detailQuery, "mapper", detailMapper);
+        ReflectionTestUtils.setField(detailQuery, "warehouseResponseAssembler", warehouse);
+        ReflectionTestUtils.setField(projectProductInboundController, "detailQueryService", detailQuery);
     }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearTenant() { TenantContextHolder.clear(); }
 
     @Test
     void testCreateProductInbound() {
@@ -107,16 +125,12 @@ class ProjectProductInboundControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void testReverseProductInbound() {
-        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
-            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(30L);
-
-            CommonResult<Boolean> result = projectProductInboundController.reverseProductInbound(100L, "录入错误");
-
-            assertTrue(result.isSuccess());
-            assertEquals(Boolean.TRUE, result.getData());
-            verify(projectProductInboundService).reverseProductInbound(eq(100L), eq(30L), eq("录入错误"));
-        }
+    void testReverseProductInboundRequiresApproval() {
+        cn.iocoder.yudao.framework.common.exception.ServiceException error = org.junit.jupiter.api.Assertions.assertThrows(
+                cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> projectProductInboundController.reverseProductInbound(100L, "录入错误"));
+        assertTrue(error.getMessage().contains("请通过入库数量冲销申请提交审批"));
+        org.mockito.Mockito.verifyNoInteractions(projectProductInboundService);
     }
 
     @Test
@@ -132,6 +146,7 @@ class ProjectProductInboundControllerTest extends BaseMockitoUnitTest {
                 .unitPrice(new BigDecimal("5.00"))
                 .amount(new BigDecimal("10.00"))
                 .build();
+        item.setTenantId(1L);
         when(projectProductInboundService.validateProductInbound(eq(100L))).thenReturn(inbound);
         when(projectProductInboundService.getProductInboundItemList(eq(100L)))
                 .thenReturn(Collections.singletonList(item));
@@ -206,12 +221,76 @@ class ProjectProductInboundControllerTest extends BaseMockitoUnitTest {
                 .id(id)
                 .inboundNo("RK-001")
                 .projectId(10L)
+                .totalQty(new BigDecimal("2.0000"))
                 .deliveryUnit("Workshop")
                 .inboundDate(LocalDate.of(2026, 7, 7))
                 .status("confirmed")
                 .confirmUserId(30L)
                 .confirmTime(LocalDateTime.of(2026, 7, 7, 10, 11, 12))
                 .build();
+    }
+
+    @Test
+    void detailKeepsEightDigitOriginalPriceAtQueryBoundary() {
+        // 明确单元边界：现原表仅两位，本例不代表来源8位写入链已完成。
+        ProjectProductInboundItemDO item = preciseItem();
+        when(projectProductInboundService.validateProductInbound(100L)).thenReturn(inboundDO(100L));
+        when(projectProductInboundService.getProductInboundItemList(100L)).thenReturn(Collections.singletonList(item));
+        cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectStockBatchDO batch =
+                cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectStockBatchDO.builder()
+                        .id(9007199254740993L).sourceType("product_inbound").sourceId(200L).sourceDocumentId(100L)
+                        .stockLedgerId(500L).warehouseId(11L).warehouseCode("A").materialId(300L)
+                        .inboundTime(LocalDate.of(2026,7,7).atStartOfDay()).inboundQty(item.getQty())
+                        .originalUnitPrice(item.getUnitPrice()).effectiveUnitPrice(new BigDecimal("2.34567890")).priceVersion(1).build();
+        batch.setTenantId(1L);
+        cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectStockLedgerDO ledger =
+                cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectStockLedgerDO.builder()
+                        .id(500L).bizType("product_inbound").bizId(100L).bizItemId(200L).bizNo("RK-001").projectId(10L)
+                        .materialId(300L).warehouseCode("A").direction("in").changeQty(item.getQty()).unitPrice(item.getUnitPrice()).amount(item.getAmount()).build();
+        ledger.setTenantId(1L);
+        when(detailMapper.selectBatches(1L,100L)).thenReturn(Collections.singletonList(batch));
+        when(detailMapper.selectLedgers(1L,100L)).thenReturn(Collections.singletonList(ledger));
+        ProjectProductInboundRespVO result = projectProductInboundController.getProductInbound(100L).getCheckedData();
+        assertEquals("RECORDED",result.getBatchStatus());
+        assertEquals("9007199254740993",result.getItems().get(0).getBatchId());
+        assertEquals("1.23456789",result.getItems().get(0).getOriginalUnitPrice());
+        assertEquals("2.34567890",result.getItems().get(0).getEffectiveUnitPrice());
+        org.junit.jupiter.api.Assertions.assertNull(result.getItems().get(0).getBatchSpecModel());
+        assertEquals(item.getAmount(),result.getItems().get(0).getAmount());
+    }
+
+    @Test
+    void originalDenialPrecedesAnyBatchRead() {
+        ServiceException denial = new ServiceException(403,"原单不可见");
+        when(projectProductInboundService.validateProductInbound(100L)).thenThrow(denial);
+        org.junit.jupiter.api.Assertions.assertSame(denial,org.junit.jupiter.api.Assertions.assertThrows(ServiceException.class,
+                () -> projectProductInboundController.getProductInbound(100L)));
+        org.mockito.Mockito.verifyNoInteractions(detailMapper);
+    }
+
+    @Test
+    void databaseFailureHasChineseBusinessNode() {
+        when(projectProductInboundService.validateProductInbound(100L)).thenReturn(inboundDO(100L));
+        when(projectProductInboundService.getProductInboundItemList(100L)).thenReturn(Collections.singletonList(preciseItem()));
+        when(detailMapper.selectBatches(1L,100L)).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("internal sql"));
+        assertEquals("验收入库详情查询失败：数据库读取失败，请联系管理员",org.junit.jupiter.api.Assertions.assertThrows(ServiceException.class,
+                () -> projectProductInboundController.getProductInbound(100L)).getMessage());
+    }
+
+    @Test
+    void queryHasReadOnlySnapshotAndOriginalGetPermissionContract() throws Exception {
+        org.springframework.transaction.annotation.Transactional tx = ProjectProductInboundDetailQueryService.class
+                .getMethod("get",Long.class).getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertTrue(tx.readOnly());assertEquals(org.springframework.transaction.annotation.Isolation.REPEATABLE_READ,tx.isolation());
+        org.junit.jupiter.api.Assertions.assertNull(ProjectProductInboundController.class.getMethod("getProductInbound",Long.class)
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class));
+    }
+
+    private ProjectProductInboundItemDO preciseItem() {
+        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder().id(200L).inboundId(100L).materialId(300L)
+                .warehouseId(11L).warehouseCode("A").qty(new BigDecimal("2")).unitPrice(new BigDecimal("1.23456789"))
+                .amount(new BigDecimal("2.46913578")).build();
+        item.setTenantId(1L);return item;
     }
 
 }

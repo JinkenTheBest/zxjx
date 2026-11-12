@@ -9,6 +9,11 @@ import cn.iocoder.yudao.module.project.controller.admin.receipt.vo.ProjectReceip
 import cn.iocoder.yudao.module.project.controller.admin.receipt.vo.ProjectReceiptRecordSaveReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.receipt.ProjectReceiptRecordDO;
 import cn.iocoder.yudao.module.project.service.receipt.ProjectReceiptRecordService;
+import cn.iocoder.yudao.module.project.service.receipt.ProjectReceiptResponseAssembler;
+import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
+import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -34,6 +39,15 @@ class ProjectReceiptRecordControllerTest extends BaseMockitoUnitTest {
 
     @Mock
     private ProjectReceiptRecordService projectReceiptRecordService;
+    @Mock
+    private ProjectBaseMapper projectBaseMapper;
+
+    @BeforeEach
+    void setUpResponseAssembler() {
+        ProjectReceiptResponseAssembler assembler = new ProjectReceiptResponseAssembler();
+        ReflectionTestUtils.setField(assembler, "projectBaseMapper", projectBaseMapper);
+        ReflectionTestUtils.setField(projectReceiptRecordController, "projectNameAssembler", assembler);
+    }
 
     @Test
     void testCreateReceiptRecord() {
@@ -75,6 +89,8 @@ class ProjectReceiptRecordControllerTest extends BaseMockitoUnitTest {
     void testGetReceiptRecord_usesValidatePath() {
         ProjectReceiptRecordDO receiptRecord = receiptRecordDO(100L);
         when(projectReceiptRecordService.validateReceiptRecord(eq(100L))).thenReturn(receiptRecord);
+        when(projectBaseMapper.selectNamesByAuthorizedIds(Collections.singletonList(10L))).thenReturn(
+                Collections.singletonList(ProjectBaseDO.builder().id(10L).projectCode("XM-001").projectName("维修项目").build()));
 
         CommonResult<ProjectReceiptRecordRespVO> result =
                 projectReceiptRecordController.getReceiptRecord(100L);
@@ -82,6 +98,7 @@ class ProjectReceiptRecordControllerTest extends BaseMockitoUnitTest {
         assertTrue(result.isSuccess());
         assertEquals(100L, result.getData().getId());
         assertEquals("SK-001", result.getData().getReceiptNo());
+        assertEquals("XM-001", result.getData().getProjectCode());
         assertEquals(new BigDecimal("20000.00"), result.getData().getReceiptAmount());
         assertEquals("draft", result.getData().getApprovalStatus());
         assertEquals("process-1", result.getData().getProcessInstanceId());

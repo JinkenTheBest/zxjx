@@ -25,6 +25,16 @@ public interface ProjectPlanApprovalMapper extends BaseMapperX<ProjectPlanApprov
                 .eqIfPresent(ProjectPlanApprovalDO::getStatus, pageDTO.getStatus())
                 .eqIfPresent(ProjectPlanApprovalDO::getApplicantUserId, pageDTO.getApplicantUserId())
                 .eqIfPresent(ProjectPlanApprovalDO::getApplicantDeptId, pageDTO.getApplicantDeptId())
+                .in(Boolean.TRUE.equals(pageDTO.getPurchaseOnly()), ProjectPlanApprovalDO::getPlanType, "purchase", "采购")
+                .notIn(Boolean.FALSE.equals(pageDTO.getPurchaseOnly()), ProjectPlanApprovalDO::getPlanType, "purchase", "采购")
+                .apply(Boolean.TRUE.equals(pageDTO.getExcludeFullyInbound()),
+                        "EXISTS (SELECT 1 FROM project_plan_purchase_item s"
+                        + " WHERE s.plan_approval_id = project_plan_approval.id AND s.tenant_id = project_plan_approval.tenant_id AND s.deleted = 0"
+                        + " AND s.qty > COALESCE((SELECT SUM(i.qty) FROM project_purchase_inbound_item i"
+                        + " JOIN project_purchase_inbound h ON h.id = i.inbound_id AND h.tenant_id = i.tenant_id"
+                        + " WHERE i.plan_item_id = s.id AND i.tenant_id = s.tenant_id AND i.deleted = 0"
+                        + " AND h.plan_approval_id = s.plan_approval_id AND h.deleted = 0 AND h.status = 'confirmed'"
+                        + " AND (h.project_id = s.project_id OR (h.project_id IS NULL AND s.project_id IS NULL))), 0))")
                 .orderByDesc(ProjectPlanApprovalDO::getId));
     }
 
@@ -33,8 +43,12 @@ public interface ProjectPlanApprovalMapper extends BaseMapperX<ProjectPlanApprov
         ProjectPlanApprovalDO entity = cn.iocoder.yudao.framework.common.util.object.BeanUtils.toBean(
                 plan, ProjectPlanApprovalDO.class);
         entity.setProjectId(null);
+        boolean purchase = "purchase".equalsIgnoreCase(plan.getPlanType() == null ? null : plan.getPlanType().trim())
+                || "采购".equals(plan.getPlanType() == null ? null : plan.getPlanType().trim());
+        if (purchase) entity.setAmount(null);
         return update(entity, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ProjectPlanApprovalDO>()
                 .eq(ProjectPlanApprovalDO::getId, plan.getId())
+                .set(purchase, ProjectPlanApprovalDO::getAmount, null)
                 .set(ProjectPlanApprovalDO::getProjectId, plan.getProjectId()));
     }
 

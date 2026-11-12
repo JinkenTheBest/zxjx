@@ -40,6 +40,7 @@ public class ProjectMaterialRequisitionResponseAssembler {
 
     public List<ProjectMaterialRequisitionRespVO> fill(List<ProjectMaterialRequisitionRespVO> responses) {
         if (responses == null || responses.isEmpty()) return responses;
+        responses.forEach(response -> response.setOwnerType(response.getProjectId() == null ? "COMPANY" : "PROJECT"));
         applicationResponseAssembler.fillMaterials(responses);
         List<Long> ids = responses.stream().map(ProjectMaterialRequisitionRespVO::getId)
                 .collect(Collectors.toList());
@@ -64,6 +65,8 @@ public class ProjectMaterialRequisitionResponseAssembler {
         items.forEach(item -> {
             ProjectMaterialDO material = materials.get(item.getMaterialId());
             item.setMaterialName(material == null ? null : material.getMaterialName());
+            item.setUnit(material == null ? null : material.getUnit());
+            item.setSpecModel(material == null ? null : material.getSpecModel());
         });
     }
 }

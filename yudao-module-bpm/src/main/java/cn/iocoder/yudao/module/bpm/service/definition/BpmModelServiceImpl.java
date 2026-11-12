@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.bpm.service.definition;
 
+import cn.iocoder.yudao.module.bpm.api.event.BpmModelValidationEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ArrayUtil;
 import cn.hutool.core.util.ObjUtil;
@@ -66,6 +68,8 @@ public class BpmModelServiceImpl implements BpmModelService {
 
     @Resource
     private RepositoryService repositoryService;
+    @Resource
+    private ApplicationEventPublisher applicationEventPublisher;
     @Resource
     private BpmProcessDefinitionService processDefinitionService;
     @Resource
@@ -224,6 +228,7 @@ public class BpmModelServiceImpl implements BpmModelService {
         // 1.2 校验流程图
         byte[] bpmnBytes = getModelBpmnXML(model.getId());
         validateBpmnXml(bpmnBytes, metaInfo.getType());
+        validateBusinessModel(model, bpmnBytes);
         // 1.3 校验表单已配
         BpmFormDO form = validateFormConfig(metaInfo);
         // 1.4 校验任务分配规则已配置
@@ -391,7 +396,14 @@ public class BpmModelServiceImpl implements BpmModelService {
         if (StrUtil.isEmpty(bpmnXml)) {
             return;
         }
-        repositoryService.addModelEditorSource(id, StrUtil.utf8Bytes(bpmnXml));
+        byte[] bytes = StrUtil.utf8Bytes(bpmnXml);
+        validateBusinessModel(getModel(id), bytes);
+        repositoryService.addModelEditorSource(id, bytes);
+    }
+
+    private void validateBusinessModel(Model model, byte[] bytes) {
+        applicationEventPublisher.publishEvent(new BpmModelValidationEvent(this)
+                .setProcessDefinitionKey(model.getKey()).setTenantId(model.getTenantId()).setBpmnXml(bytes));
     }
 
     @SuppressWarnings("JavaExistingMethodCanBeUsed")

@@ -8,6 +8,11 @@ import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMater
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialRequisitionPageReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialRequisitionRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialRequisitionSaveReqVO;
+import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialRequisitionOutboundRespVO;
+import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialRequisitionOutboundPageReqVO;
+import cn.iocoder.yudao.module.project.service.material.ProjectMaterialRequisitionOutboundQueryService;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRequisitionDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRequisitionItemDO;
 import cn.iocoder.yudao.module.project.service.material.ProjectMaterialRequisitionService;
@@ -30,6 +35,7 @@ import javax.annotation.Resource;
 import javax.validation.Valid;
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Size;
+import java.util.Collections;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -49,6 +55,8 @@ public class ProjectMaterialRequisitionController {
 
     @Resource
     private ProjectMaterialRequisitionService projectMaterialRequisitionService;
+    @Resource
+    private ProjectMaterialRequisitionOutboundQueryService outboundQueryService;
 
     @PostMapping("/create")
     @Operation(summary = "创建领料申请草稿")
@@ -106,6 +114,7 @@ public class ProjectMaterialRequisitionController {
     }
 
     @GetMapping("/get")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     @Operation(summary = "获得领料申请明细")
     @Parameter(name = "id", description = "领料申请 ID", required = true, example = "1024")
     public CommonResult<ProjectMaterialRequisitionRespVO> getMaterialRequisition(@RequestParam("id") Long id) {
@@ -115,11 +124,13 @@ public class ProjectMaterialRequisitionController {
         ProjectMaterialRequisitionRespVO respVO = BeanUtils.toBean(requisition,
                 ProjectMaterialRequisitionRespVO.class);
         respVO.setItems(BeanUtils.toBean(items, ProjectMaterialRequisitionRespVO.Item.class));
+        outboundQueryService.fillSummaries(Collections.singletonList(respVO));
         return success(applicationActionAssembler.fillMaterial(getLoginUserId(),
                 materialResponseAssembler.fill(respVO)));
     }
 
     @GetMapping("/version-chain")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     @Operation(summary = "获得领料申请版本链")
     @Parameter(name = "id", description = "领料申请 ID", required = true, example = "1024")
     public CommonResult<List<ProjectMaterialRequisitionRespVO>> getMaterialRequisitionVersionChain(
@@ -128,10 +139,12 @@ public class ProjectMaterialRequisitionController {
                 projectMaterialRequisitionService.getMaterialRequisitionVersionChain(id);
         List<ProjectMaterialRequisitionRespVO> responses = materialResponseAssembler.fill(
                 BeanUtils.toBean(versionChain, ProjectMaterialRequisitionRespVO.class));
+        outboundQueryService.fillSummaries(responses);
         return success(applicationActionAssembler.fillMaterials(getLoginUserId(), responses));
     }
 
     @GetMapping("/page")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     @Operation(summary = "获得领料申请分页")
     public CommonResult<PageResult<ProjectMaterialRequisitionRespVO>> getMaterialRequisitionPage(
             @Valid ProjectMaterialRequisitionPageReqVO pageReqVO) {
@@ -139,8 +152,25 @@ public class ProjectMaterialRequisitionController {
                 projectMaterialRequisitionService.getMaterialRequisitionPage(pageReqVO);
         PageResult<ProjectMaterialRequisitionRespVO> response = materialResponseAssembler.fill(
                 BeanUtils.toBean(pageResult, ProjectMaterialRequisitionRespVO.class));
+        outboundQueryService.fillSummaries(response.getList());
         applicationActionAssembler.fillMaterials(getLoginUserId(), response.getList());
         return success(response);
+    }
+
+    @GetMapping("/outbound")
+    @Operation(summary = "查询原领料单出库事实")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public CommonResult<ProjectMaterialRequisitionOutboundRespVO> getMaterialRequisitionOutbound(
+            @RequestParam("id") Long id, @RequestParam(value = "warehouseId", required = false) Long warehouseId) {
+        return success(outboundQueryService.getOutbound(id, warehouseId));
+    }
+
+    @GetMapping("/outbound-page")
+    @Operation(summary = "按本仓实际出库来源单分页")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public CommonResult<PageResult<ProjectMaterialRequisitionOutboundRespVO>> getMaterialRequisitionOutboundPage(
+            @Valid ProjectMaterialRequisitionOutboundPageReqVO pageReqVO) {
+        return success(outboundQueryService.getOutboundPage(pageReqVO));
     }
 
 }

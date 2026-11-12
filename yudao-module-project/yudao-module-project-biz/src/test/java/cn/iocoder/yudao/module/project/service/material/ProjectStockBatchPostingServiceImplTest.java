@@ -3,6 +3,9 @@ package cn.iocoder.yudao.module.project.service.material;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.framework.security.core.LoginUser;
+import cn.iocoder.yudao.module.project.dal.dataobject.warehouse.ProjectWarehouseDO;
+import cn.iocoder.yudao.module.project.service.warehouse.ProjectWarehouseService;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectStockBalanceDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectStockLedgerDO;
@@ -17,6 +20,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
@@ -37,8 +42,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -63,15 +71,48 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
     private ProjectStockLedgerMapper ledgerMapper;
     @Mock
     private PlatformTransactionManager transactionManager;
+    @Mock
+    private ProjectWarehouseService warehouseService;
+    // 本类隔离验证批量编排；跨仓总量和事务由 ProjectRealWarehouseStockTest 使用真实 Mapper 验证。
+    @Mock
+    private ProjectUnifiedStockService unifiedStockService;
 
     @BeforeEach
     void setTenantContext() {
         TenantContextHolder.setTenantId(920077L);
+        LoginUser user = new LoginUser();
+        user.setId(7L);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(user, null, Collections.emptyList()));
+        Map<String, ProjectWarehouseDO> catalog = new LinkedHashMap<>();
+        lenient().when(warehouseService.requireAvailableByCode(anyString(), anyString())).thenAnswer(invocation -> {
+            String code = invocation.getArgument(0, String.class).trim().toUpperCase(Locale.ROOT);
+            if (code.isEmpty() || "DEFAULT".equals(code) || code.startsWith("OUTSOURCING:")) {
+                throw new ServiceException(OUTSOURCING_WAREHOUSE_INVALID.getCode(), "库存记账失败：请选择可用真实仓库");
+            }
+            return catalog.computeIfAbsent(code, key -> ProjectWarehouseDO.builder()
+                    .id((long) catalog.size() + 1).code(key).name("Warehouse " + key).status(0).build());
+        });
+        lenient().when(warehouseService.getWarehouseByCode(anyString())).thenAnswer(invocation -> {
+            ProjectWarehouseDO warehouse = warehouseService.requireAvailableByCode(
+                    invocation.getArgument(0), "库存记账");
+            catalog.put(warehouse.getCode(), warehouse);
+            return warehouse;
+        });
+        lenient().when(warehouseService.requireAvailable(any(), anyString())).thenAnswer(invocation -> {
+            Long id = invocation.getArgument(0);
+            ProjectWarehouseDO warehouse = catalog.values().stream()
+                    .filter(item -> item.getId().equals(id)).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("测试仓库档案不存在：" + id));
+            return warehouseService.requireAvailableByCode(warehouse.getCode(), invocation.getArgument(1));
+        });
+        lenient().when(warehouseService.requireAvailableInOrder(anyCollection(), anyString())).thenCallRealMethod();
     }
 
     @AfterEach
     void clearTenantContext() {
         TenantContextHolder.clear();
+        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -100,12 +141,12 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
         order.verify(materialMapper).selectByIdForUpdate(20L);
         ArgumentCaptor<ProjectStockBalanceDO> ensured = ArgumentCaptor.forClass(ProjectStockBalanceDO.class);
         order.verify(balanceMapper, times(5)).ensureScopeExists(ensured.capture());
+        order.verify(balanceMapper).selectByScopeForUpdate(10L, 0L, "A01");
+        order.verify(balanceMapper).selectByScopeForUpdate(10L, 0L, "B02");
         order.verify(balanceMapper).selectByScopeForUpdate(10L, 0L, "Z01");
-        order.verify(balanceMapper).selectByScopeForUpdate(10L, PROJECT_ID, "A01");
-        order.verify(balanceMapper).selectByScopeForUpdate(10L, PROJECT_ID, "B02");
-        order.verify(balanceMapper).selectByScopeForUpdate(20L, PROJECT_ID, "A01");
-        order.verify(balanceMapper).selectByScopeForUpdate(20L, PROJECT_ID, "B01");
-        assertEquals(Arrays.asList("10/0/Z01", "10/200/A01", "10/200/B02", "20/200/A01", "20/200/B01"),
+        order.verify(balanceMapper).selectByScopeForUpdate(20L, 0L, "A01");
+        order.verify(balanceMapper).selectByScopeForUpdate(20L, 0L, "B01");
+        assertEquals(Arrays.asList("10/0/A01", "10/0/B02", "10/0/Z01", "20/0/A01", "20/0/B01"),
                 ensured.getAllValues().stream().map(this::scopeKey).collect(Collectors.toList()));
         verify(balanceMapper, times(5)).ensureScopeExists(any(ProjectStockBalanceDO.class));
         verify(materialMapper).selectByIdForUpdate(10L);
@@ -114,14 +155,14 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void testPostBatch_normalizesCaseInsensitiveWarehouseCodesIntoOneScope() {
+    void testPostBatch_usesCatalogCanonicalWarehouseCodeForOneScope() {
         ProjectStockMutationDTO upper = mutation(10L, PROJECT_ID, "A01", "in", "1", "case-upper", null);
         ProjectStockMutationDTO lower = mutation(10L, PROJECT_ID, "a01", "in", "2", "case-lower", null);
         lower.setWarehouseName(upper.getWarehouseName());
         ProjectStockBatchPostReqDTO req = request("case-insensitive-warehouse", "POST", upper, lower);
         stubMaterials(10L);
         stubEnsureScopeExists();
-        when(balanceMapper.selectByScopeForUpdate(10L, PROJECT_ID, "A01"))
+        when(balanceMapper.selectByScopeForUpdate(10L, 0L, "A01"))
                 .thenReturn(balance(501L, 10L, PROJECT_ID, "A01", "5", "5"));
         when(balanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(1);
         assignLedgerIds(1051L);
@@ -131,28 +172,21 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("A01", upper.getWarehouseCode());
         assertEquals("A01", lower.getWarehouseCode());
         verify(balanceMapper).ensureScopeExists(any(ProjectStockBalanceDO.class));
-        verify(balanceMapper).selectByScopeForUpdate(10L, PROJECT_ID, "A01");
+        verify(balanceMapper).selectByScopeForUpdate(10L, 0L, "A01");
         verify(balanceMapper, times(2)).updateById(any(ProjectStockBalanceDO.class));
         verify(ledgerMapper, times(2)).insert(any(ProjectStockLedgerDO.class));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"OUTSOURCING:600", "OuTsOuRcInG:600", "outsourcing:9223372036854775807"})
-    void testPostBatch_normalizesVirtualWarehouseNamespaceToLowerCase(String warehouseCode) {
-        String expected = "outsourcing:" + warehouseCode.substring("outsourcing:".length());
-        ProjectStockMutationDTO mutation = mutation(10L, PROJECT_ID, warehouseCode, "in", "1",
-                "virtual-warehouse-case", null);
-        ProjectStockBatchPostReqDTO req = request("virtual-warehouse-case", "POST", mutation);
-        stubMaterials(10L);
-        stubEnsureScopeExists();
-        stubBalance(501L, 10L, PROJECT_ID, expected, "5", "5");
-        when(balanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(1);
-        assignLedgerIds(1052L);
+    void testPostBatch_rejectsVirtualWarehouseWithoutTouchingRealInventory(String warehouseCode) {
+        ProjectStockBatchPostReqDTO req = request("virtual-warehouse-case", "POST",
+                mutation(10L, PROJECT_ID, warehouseCode, "in", "1", "virtual-warehouse-case", null));
 
-        service.postBatch(req);
+        ServiceException failure = assertThrows(ServiceException.class, () -> service.postBatch(req));
 
-        assertEquals(expected, mutation.getWarehouseCode());
-        verify(balanceMapper).selectByScopeForUpdate(10L, PROJECT_ID, expected);
+        assertTrue(failure.getMessage().contains("库存记账失败"));
+        verifyNoInteractions(materialMapper, balanceMapper, ledgerMapper);
     }
 
     @ParameterizedTest(name = "malformed virtual warehouse: {0}")
@@ -165,6 +199,17 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
         ServiceException failure = assertThrows(ServiceException.class, () -> service.postBatch(req));
 
         assertEquals(OUTSOURCING_WAREHOUSE_INVALID.getCode(), failure.getCode());
+        verifyNoInteractions(materialMapper, balanceMapper, ledgerMapper);
+    }
+
+    @Test
+    void testPostBatch_rejectsDefaultWithoutCreatingFallbackWarehouse() {
+        ProjectStockBatchPostReqDTO req = request("default-rejected", "POST",
+                mutation(10L, PROJECT_ID, "default", "in", "1", "default-rejected", null));
+
+        ServiceException failure = assertThrows(ServiceException.class, () -> service.postBatch(req));
+
+        assertTrue(failure.getMessage().contains("库存记账失败"));
         verifyNoInteractions(materialMapper, balanceMapper, ledgerMapper);
     }
 
@@ -191,7 +236,7 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @ParameterizedTest(name = "invalid stock batch parameter: {0}")
-    @ValueSource(strings = {"invalid-direction", "blank-warehouse-code", "blank-warehouse-name",
+    @ValueSource(strings = {"invalid-direction", "blank-warehouse-code",
             "blank-unit", "blank-idempotency-key", "null-material-id", "blank-request-id",
             "blank-action", "blank-biz-type", "null-biz-id", "empty-mutations"})
     void testPostBatch_rejectsInvalidRequiredFieldsWithPreciseCode(String scenario) {
@@ -203,9 +248,6 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
             mutation.setDirection("sideways");
         } else if ("blank-warehouse-code".equals(scenario)) {
             mutation.setWarehouseCode(" ");
-            expectedCode = OUTSOURCING_WAREHOUSE_INVALID.getCode();
-        } else if ("blank-warehouse-name".equals(scenario)) {
-            mutation.setWarehouseName(" ");
             expectedCode = OUTSOURCING_WAREHOUSE_INVALID.getCode();
         } else if ("blank-unit".equals(scenario)) {
             mutation.setUnit(" ");
@@ -232,16 +274,19 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void testPostBatch_existingScopeUsesLockedWarehouseNameForLedgerAndResult() {
+    void testPostBatch_catalogNameOverridesRequestAndBalanceAndReplayKeepsLedgerSnapshot() {
         ProjectStockMutationDTO mutation = mutation(10L, PROJECT_ID, "A01", "out", "1",
                 "locked-name", null);
         mutation.setExistingScopeRequired(true);
-        mutation.setWarehouseName("stale name");
+        mutation.setWarehouseName(" ");
+        when(warehouseService.requireAvailableByCode(eq("A01"), anyString()))
+                .thenReturn(ProjectWarehouseDO.builder().id(1L).code("A01").name("Current Warehouse").status(0).build());
         ProjectStockBatchPostReqDTO req = request("locked-name", "POST", mutation);
         stubMaterials(10L);
+        stubEnsureScopeExists();
         ProjectStockBalanceDO locked = balance(501L, 10L, PROJECT_ID, "A01", "5", "5");
-        locked.setWarehouseName("Current Warehouse");
-        when(balanceMapper.selectByScopeForUpdate(10L, PROJECT_ID, "A01")).thenReturn(locked);
+        locked.setWarehouseName("Old balance name");
+        when(balanceMapper.selectByScopeForUpdate(10L, 0L, "A01")).thenReturn(locked);
         when(balanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(1);
         assignLedgerIds(1001L);
 
@@ -251,13 +296,15 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
         verify(ledgerMapper).insert(ledger.capture());
         assertEquals("Current Warehouse", ledger.getValue().getWarehouseName());
         assertEquals("Current Warehouse", result.getWarehouseNameByIdempotencyKey().get("locked-name"));
-        verify(balanceMapper, never()).ensureScopeExists(any(ProjectStockBalanceDO.class));
+        verify(balanceMapper).ensureScopeExists(any(ProjectStockBalanceDO.class));
 
         ProjectStockMutationDTO replayMutation = mutation(10L, PROJECT_ID, "A01", "out", "1",
                 "locked-name", null);
         replayMutation.setExistingScopeRequired(true);
         replayMutation.setWarehouseName("stale replay name");
         ProjectStockBatchPostReqDTO replayRequest = request("locked-name", "POST", replayMutation);
+        when(warehouseService.requireAvailableByCode(eq("A01"), anyString()))
+                .thenReturn(ProjectWarehouseDO.builder().id(1L).code("A01").name("Renamed Warehouse").status(0).build());
         ProjectStockLedgerDO existing = existingLedger(1001L, replayRequest, replayMutation);
         existing.setWarehouseName("Current Warehouse");
         when(ledgerMapper.selectByIdempotencyKeyForUpdate("locked-name")).thenReturn(existing);
@@ -290,25 +337,18 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void testPostBatch_requiredExistingSourceIsNotCreatedAndFailsBeforeWrites() {
+    void testPostBatch_virtualTargetRejectsWholeBatchBeforeRealSourceWrites() {
         ProjectStockMutationDTO target = mutation(10L, PROJECT_ID, "outsourcing:600", "in", "2",
                 "required-target", null);
         ProjectStockMutationDTO source = mutation(10L, PROJECT_ID, "WH-A", "out", "2",
                 "required-source", null);
         source.setExistingScopeRequired(true);
         ProjectStockBatchPostReqDTO req = request("required-existing", "POST", source, target);
-        stubMaterials(10L);
-        when(balanceMapper.ensureScopeExists(any(ProjectStockBalanceDO.class))).thenReturn(1);
-        when(balanceMapper.selectByScopeForUpdate(10L, PROJECT_ID, "WH-A")).thenReturn(null);
 
-        assertThrows(ServiceException.class, () -> service.postBatch(req));
+        ServiceException failure = assertThrows(ServiceException.class, () -> service.postBatch(req));
 
-        InOrder order = inOrder(balanceMapper);
-        order.verify(balanceMapper).ensureScopeExists(any(ProjectStockBalanceDO.class));
-        order.verify(balanceMapper).selectByScopeForUpdate(10L, PROJECT_ID, "WH-A");
-        verify(balanceMapper, never()).selectByScopeForUpdate(10L, PROJECT_ID, "outsourcing:600");
-        verify(balanceMapper, never()).updateById(any(ProjectStockBalanceDO.class));
-        verify(ledgerMapper, never()).insert(any(ProjectStockLedgerDO.class));
+        assertTrue(failure.getMessage().contains("库存记账失败"));
+        verifyNoInteractions(materialMapper, balanceMapper, ledgerMapper);
     }
 
     @Test
@@ -318,7 +358,7 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
         stubMaterials(10L);
         stubEnsureScopeExists();
         ProjectStockBalanceDO incoming = balance(501L, 10L, PROJECT_ID, "A01", "5", "5");
-        when(balanceMapper.selectByScopeForUpdate(10L, PROJECT_ID, "A01")).thenReturn(incoming);
+        when(balanceMapper.selectByScopeForUpdate(10L, 0L, "A01")).thenReturn(incoming);
         when(balanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(1);
         assignLedgerIds(1101L);
 
@@ -341,12 +381,13 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
                 mutation(10L, PROJECT_ID, "A01", "out", "2", "available-short", null));
         stubMaterials(10L);
         stubEnsureScopeExists();
-        when(balanceMapper.selectByScopeForUpdate(10L, PROJECT_ID, "A01"))
+        when(balanceMapper.selectByScopeForUpdate(10L, 0L, "A01"))
                 .thenReturn(balance(501L, 10L, PROJECT_ID, "A01", "10", "1"));
 
         ServiceException failure = assertThrows(ServiceException.class, () -> service.postBatch(req));
 
-        assertTrue(failure.getMessage().toLowerCase().contains("stock"));
+        assertTrue(failure.getMessage().contains("库存记账失败"));
+        assertTrue(failure.getMessage().contains("库存不足"));
         verify(balanceMapper, never()).insert(any(ProjectStockBalanceDO.class));
         verify(balanceMapper, never()).updateById(any(ProjectStockBalanceDO.class));
         verify(ledgerMapper, never()).insert(any(ProjectStockLedgerDO.class));
@@ -359,12 +400,13 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
                 mutation(10L, PROJECT_ID, "A01", "out", "3", "aggregate-b", null));
         stubMaterials(10L);
         stubEnsureScopeExists();
-        when(balanceMapper.selectByScopeForUpdate(10L, PROJECT_ID, "A01"))
+        when(balanceMapper.selectByScopeForUpdate(10L, 0L, "A01"))
                 .thenReturn(balance(501L, 10L, PROJECT_ID, "A01", "5", "5"));
 
         ServiceException failure = assertThrows(ServiceException.class, () -> service.postBatch(req));
 
-        assertTrue(failure.getMessage().toLowerCase().contains("stock"));
+        assertTrue(failure.getMessage().contains("库存记账失败"));
+        assertTrue(failure.getMessage().contains("库存不足"));
         verify(balanceMapper, never()).updateById(any(ProjectStockBalanceDO.class));
         verify(ledgerMapper, never()).insert(any(ProjectStockLedgerDO.class));
     }
@@ -446,7 +488,7 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
 
         ServiceException failure = assertThrows(ServiceException.class, () -> service.postBatch(req));
 
-        assertTrue(failure.getMessage().toLowerCase().contains("conflict"));
+        assertTrue(failure.getMessage().contains("库存幂等校验失败"));
         verifyNoInteractions(materialMapper, balanceMapper);
         verify(ledgerMapper, never()).insert(any(ProjectStockLedgerDO.class));
     }
@@ -474,8 +516,8 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
         order.verify(materialMapper).selectByIdForUpdate(10L);
         order.verify(materialMapper).selectByIdForUpdate(20L);
         order.verify(balanceMapper, times(2)).ensureScopeExists(any(ProjectStockBalanceDO.class));
-        order.verify(balanceMapper).selectByScopeForUpdate(10L, PROJECT_ID, "A01");
-        order.verify(balanceMapper).selectByScopeForUpdate(20L, PROJECT_ID, "B01");
+        order.verify(balanceMapper).selectByScopeForUpdate(10L, 0L, "A01");
+        order.verify(balanceMapper).selectByScopeForUpdate(20L, 0L, "B01");
         order.verify(ledgerMapper).selectByIdempotencyKeyForUpdate("locked-retry-out");
         order.verify(ledgerMapper).selectByIdempotencyKeyForUpdate("locked-retry-in");
         verify(balanceMapper, never()).updateById(any(ProjectStockBalanceDO.class));
@@ -488,7 +530,7 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
                 mutation(10L, PROJECT_ID, "A01", "in", "1", "deadlock-retry", null));
         stubMaterials(10L);
         stubEnsureScopeExists();
-        when(balanceMapper.selectByScopeForUpdate(10L, PROJECT_ID, "A01"))
+        when(balanceMapper.selectByScopeForUpdate(10L, 0L, "A01"))
                 .thenReturn(balance(501L, 10L, PROJECT_ID, "A01", "5", "5"),
                         balance(501L, 10L, PROJECT_ID, "A01", "5", "5"));
         when(balanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(1);
@@ -510,7 +552,7 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
 
     @ParameterizedTest(name = "conflicting persisted field: {0}")
     @ValueSource(strings = {"requestId", "action", "bizType", "bizId", "materialId", "projectId",
-            "warehouse", "warehouseName", "direction", "quantity", "unitPrice", "amount",
+            "warehouse", "direction", "quantity", "unitPrice", "amount",
             "reverseSourceLedgerId"})
     void testPostBatch_sameKeyWithAnyDifferentPayloadFieldRaisesExplicitConflict(String field) {
         ProjectStockMutationDTO mutation = mutation(10L, null, "A01", "out", "4", "same-key", null, "7.35");
@@ -521,7 +563,7 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
 
         ServiceException failure = assertThrows(ServiceException.class, () -> service.postBatch(req));
 
-        assertTrue(failure.getMessage().toLowerCase().contains("conflict"));
+        assertTrue(failure.getMessage().contains("库存幂等校验失败"));
         verifyNoInteractions(materialMapper, balanceMapper);
         verify(ledgerMapper, never()).insert(any(ProjectStockLedgerDO.class));
     }
@@ -534,6 +576,7 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
         stubMaterials(10L, 20L);
         stubEnsureScopeExists();
         ProjectStockLedgerDO sourceOne = originalLedger(1401L, 10L, PROJECT_ID, "A01", "in", "3");
+        sourceOne.setWarehouseName("原入库时仓库名称");
         ProjectStockLedgerDO sourceTwo = originalLedger(1402L, 20L, PROJECT_ID, "B01", "out", "-2");
         when(ledgerMapper.selectById(1401L)).thenReturn(sourceOne);
         when(ledgerMapper.selectById(1402L)).thenReturn(sourceTwo);
@@ -541,8 +584,8 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
         when(ledgerMapper.selectByIdForUpdate(1402L)).thenReturn(sourceTwo);
         ProjectStockBalanceDO first = balance(501L, 10L, PROJECT_ID, "A01", "8", "8");
         ProjectStockBalanceDO second = balance(502L, 20L, PROJECT_ID, "B01", "6", "6");
-        when(balanceMapper.selectByScopeForUpdate(10L, PROJECT_ID, "A01")).thenReturn(first);
-        when(balanceMapper.selectByScopeForUpdate(20L, PROJECT_ID, "B01")).thenReturn(second);
+        when(balanceMapper.selectByScopeForUpdate(10L, 0L, "A01")).thenReturn(first);
+        when(balanceMapper.selectByScopeForUpdate(20L, 0L, "B01")).thenReturn(second);
         when(balanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(1);
         assignLedgerIds(1411L);
 
@@ -562,8 +605,8 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
         assertDecimal("2.00", captor.getAllValues().get(0).getUnitPrice());
         assertDecimal("2.00", captor.getAllValues().get(1).getUnitPrice());
         InOrder lockOrder = inOrder(balanceMapper, ledgerMapper);
-        lockOrder.verify(balanceMapper).selectByScopeForUpdate(10L, PROJECT_ID, "A01");
-        lockOrder.verify(balanceMapper).selectByScopeForUpdate(20L, PROJECT_ID, "B01");
+        lockOrder.verify(balanceMapper).selectByScopeForUpdate(10L, 0L, "A01");
+        lockOrder.verify(balanceMapper).selectByScopeForUpdate(20L, 0L, "B01");
         lockOrder.verify(ledgerMapper).selectByIdForUpdate(1401L);
         lockOrder.verify(ledgerMapper).selectByIdForUpdate(1402L);
         lockOrder.verify(ledgerMapper).selectByReverseSourceIdForUpdate(1401L);
@@ -583,7 +626,7 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
         when(ledgerMapper.selectByIdForUpdate(sourceId)).thenReturn(source);
         ProjectStockBalanceDO changedBalance = balance(501L, 10L, PROJECT_ID, "A01", "8", "8");
         changedBalance.setUnit("box");
-        when(balanceMapper.selectByScopeForUpdate(10L, PROJECT_ID, "A01"))
+        when(balanceMapper.selectByScopeForUpdate(10L, 0L, "A01"))
                 .thenReturn(changedBalance);
         when(balanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(1);
         assignLedgerIds(1452L);
@@ -596,7 +639,6 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
     @ParameterizedTest(name = "invalid reverse: {0}")
     @ValueSource(strings = {"missing-source-id", "source-not-found", "source-already-reversed",
             "scope-material-mismatch", "scope-project-mismatch", "scope-warehouse-mismatch",
-            "scope-warehouse-name-mismatch",
             "direction-not-inverted", "quantity-not-exact", "unit-price-mismatch", "amount-mismatch",
             "duplicate-source"})
     void testPostBatch_invalidReverseFailsExplicitlyWithoutWrites(String scenario) {
@@ -629,8 +671,6 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
                 source.setProjectId(PROJECT_ID + 1);
             } else if ("scope-warehouse-mismatch".equals(scenario)) {
                 source.setWarehouseCode("OTHER");
-            } else if ("scope-warehouse-name-mismatch".equals(scenario)) {
-                source.setWarehouseName("Other Warehouse");
             } else if ("direction-not-inverted".equals(scenario)) {
                 source.setDirection("out");
                 source.setChangeQty(new BigDecimal("-3"));
@@ -645,14 +685,14 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
 
         ServiceException failure = assertThrows(ServiceException.class, () -> service.postBatch(req));
 
-        assertTrue(failure.getMessage().toLowerCase().contains("reverse"));
+        assertTrue(failure.getMessage().contains("库存冲销失败"));
         verifyNoInteractions(materialMapper, balanceMapper);
         verify(ledgerMapper, never()).insert(any(ProjectStockLedgerDO.class));
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {0, 2})
-    void testPostBatch_scopeEnsureAffectedRowsMustEqualOne(int rows) {
+    @ValueSource(ints = {-1, 2})
+    void testPostBatch_scopeEnsureRejectsUnexpectedAffectedRowsBeforeLock(int rows) {
         ProjectStockBatchPostReqDTO req = request("ensure-count", "POST",
                 mutation(10L, PROJECT_ID, "A01", "in", "1", "ensure-count", null));
         stubMaterials(10L);
@@ -661,12 +701,55 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
         ServiceException failure = assertThrows(ServiceException.class, () -> service.postBatch(req));
 
         assertEquals(OUTSOURCING_PERSISTENCE_FAILED.getCode(), failure.getCode());
-        assertTrue(failure.getMessage().contains("stock balance ensure"));
+        assertTrue(failure.getMessage().contains("库存记账失败"));
+        assertTrue(failure.getMessage().contains("余额确保写入"));
         verify(balanceMapper).ensureScopeExists(any(ProjectStockBalanceDO.class));
         verify(balanceMapper, never()).selectByScopeForUpdate(any(), any(), any());
         verify(balanceMapper, never()).insert(any(ProjectStockBalanceDO.class));
         verify(balanceMapper, never()).updateById(any(ProjectStockBalanceDO.class));
         verify(ledgerMapper, never()).insert(any(ProjectStockLedgerDO.class));
+    }
+
+    @Test
+    void testPostBatch_scopeEnsureZeroRequiresExistingLockedBalance() {
+        ProjectStockBatchPostReqDTO req = request("ensure-zero-missing", "POST",
+                mutation(10L, PROJECT_ID, "A01", "in", "1", "ensure-zero-missing", null));
+        stubMaterials(10L);
+        when(balanceMapper.ensureScopeExists(any(ProjectStockBalanceDO.class))).thenReturn(0);
+
+        ServiceException failure = assertThrows(ServiceException.class, () -> service.postBatch(req));
+
+        assertTrue(failure.getMessage().contains("库存记账失败"));
+        assertTrue(failure.getMessage().contains("未找到仓库余额"));
+        verify(balanceMapper).selectByScopeForUpdate(10L, 0L, "A01");
+        verify(balanceMapper, never()).updateById(any(ProjectStockBalanceDO.class));
+        verify(ledgerMapper, never()).insert(any(ProjectStockLedgerDO.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void testPostBatch_scopeEnsureExistingBalancePostsForZeroOrOneAffectedRows(int rows) {
+        ProjectStockBatchPostReqDTO req = request("ensure-existing", "POST",
+                mutation(10L, PROJECT_ID, "A01", "in", "2", "ensure-existing", null));
+        stubMaterials(10L);
+        when(balanceMapper.ensureScopeExists(any(ProjectStockBalanceDO.class))).thenReturn(rows);
+        ProjectStockBalanceDO existing = balance(501L, 10L, "A01", "5");
+        when(balanceMapper.selectByScopeForUpdate(10L, 0L, "A01")).thenReturn(existing);
+        when(balanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(1);
+        assignLedgerIds(1601L);
+
+        ProjectStockBatchPostResultDTO result = service.postBatch(req);
+
+        assertDecimal("7", existing.getCurrentQty());
+        assertDecimal("7", existing.getAvailableQty());
+        assertEquals(Collections.singletonList(1601L), result.getLedgerIds());
+        ArgumentCaptor<ProjectStockLedgerDO> ledger = ArgumentCaptor.forClass(ProjectStockLedgerDO.class);
+        verify(ledgerMapper).insert(ledger.capture());
+        assertEquals("A01", ledger.getValue().getWarehouseCode());
+        assertEquals(PROJECT_ID, ledger.getValue().getProjectId());
+        assertDecimal("2", ledger.getValue().getChangeQty());
+        assertDecimal("5", ledger.getValue().getBeforeQty());
+        assertDecimal("7", ledger.getValue().getAfterQty());
     }
 
     @ParameterizedTest
@@ -676,14 +759,15 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
                 mutation(10L, "A01", "in", "1", "update-count", null));
         stubMaterials(10L);
         stubEnsureScopeExists();
-        when(balanceMapper.selectByScopeForUpdate(10L, PROJECT_ID, "A01"))
+        when(balanceMapper.selectByScopeForUpdate(10L, 0L, "A01"))
                 .thenReturn(balance(501L, 10L, "A01", "5"));
         when(balanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(rows);
 
         ServiceException failure = assertThrows(ServiceException.class, () -> service.postBatch(req));
 
         assertEquals(OUTSOURCING_PERSISTENCE_FAILED.getCode(), failure.getCode());
-        assertTrue(failure.getMessage().contains("stock balance update"));
+        assertTrue(failure.getMessage().contains("库存记账失败"));
+        assertTrue(failure.getMessage().contains("余额更新"));
         verify(ledgerMapper, never()).insert(any(ProjectStockLedgerDO.class));
     }
 
@@ -694,7 +778,7 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
                 mutation(10L, "A01", "in", "1", "ledger-count", null));
         stubMaterials(10L);
         stubEnsureScopeExists();
-        when(balanceMapper.selectByScopeForUpdate(10L, PROJECT_ID, "A01"))
+        when(balanceMapper.selectByScopeForUpdate(10L, 0L, "A01"))
                 .thenReturn(balance(501L, 10L, "A01", "5"));
         when(balanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(1);
         when(ledgerMapper.insert(any(ProjectStockLedgerDO.class))).thenReturn(rows);
@@ -702,7 +786,8 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
         ServiceException failure = assertThrows(ServiceException.class, () -> service.postBatch(req));
 
         assertEquals(OUTSOURCING_PERSISTENCE_FAILED.getCode(), failure.getCode());
-        assertTrue(failure.getMessage().contains("stock ledger insert"));
+        assertTrue(failure.getMessage().contains("库存记账失败"));
+        assertTrue(failure.getMessage().contains("流水写入"));
     }
 
     @Test
@@ -711,14 +796,15 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
                 mutation(10L, "A01", "in", "1", "ledger-null-id", null));
         stubMaterials(10L);
         stubEnsureScopeExists();
-        when(balanceMapper.selectByScopeForUpdate(10L, PROJECT_ID, "A01"))
+        when(balanceMapper.selectByScopeForUpdate(10L, 0L, "A01"))
                 .thenReturn(balance(531L, 10L, "A01", "5"));
         when(balanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(1);
         when(ledgerMapper.insert(any(ProjectStockLedgerDO.class))).thenReturn(1);
 
-        IllegalStateException failure = assertThrows(IllegalStateException.class, () -> service.postBatch(req));
+        ServiceException failure = assertThrows(ServiceException.class, () -> service.postBatch(req));
 
-        assertTrue(failure.getMessage().contains("stock ledger id"));
+        assertTrue(failure.getMessage().contains("库存记账失败"));
+        assertTrue(failure.getMessage().contains("流水"));
     }
 
     private ProjectStockBatchPostReqDTO request(String requestId, String action,
@@ -760,7 +846,7 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
 
     private void stubBalance(Long id, Long materialId, Long projectId, String warehouse,
                              String currentQty, String availableQty) {
-        when(balanceMapper.selectByScopeForUpdate(materialId, projectId, warehouse))
+        when(balanceMapper.selectByScopeForUpdate(materialId, 0L, warehouse))
                 .thenReturn(balance(id, materialId, projectId, warehouse, currentQty, availableQty));
     }
 
@@ -770,7 +856,7 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
 
     private ProjectStockBalanceDO balance(Long id, Long materialId, Long projectId, String warehouse,
                                           String currentQty, String availableQty) {
-        return ProjectStockBalanceDO.builder().id(id).materialId(materialId).projectId(projectId)
+        return ProjectStockBalanceDO.builder().id(id).materialId(materialId).projectId(0L)
                 .warehouseCode(warehouse).warehouseName("Warehouse " + warehouse)
                 .currentQty(new BigDecimal(currentQty)).availableQty(new BigDecimal(availableQty))
                 .lockedQty(BigDecimal.ZERO).unit("piece").version(1).build();
@@ -815,8 +901,6 @@ class ProjectStockBatchPostingServiceImplTest extends BaseMockitoUnitTest {
             ledger.setProjectId(PROJECT_ID);
         } else if ("warehouse".equals(field)) {
             ledger.setWarehouseCode("OTHER");
-        } else if ("warehouseName".equals(field)) {
-            ledger.setWarehouseName("Other warehouse");
         } else if ("direction".equals(field)) {
             ledger.setDirection("in");
         } else if ("quantity".equals(field)) {

@@ -3,6 +3,8 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.*;
 import cn.iocoder.yudao.module.project.service.purchase.ProjectPurchaseInboundService;
+import cn.iocoder.yudao.module.project.service.purchase.ProjectPurchaseInboundCompanySourceService;
+import cn.iocoder.yudao.module.project.service.purchase.ProjectPurchaseInboundDetailQueryService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -16,6 +18,8 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 @Validated
 public class ProjectPurchaseInboundController {
     @Resource private ProjectPurchaseInboundService service;
+    @Resource private ProjectPurchaseInboundCompanySourceService companySourceService;
+    @Resource private ProjectPurchaseInboundDetailQueryService detailQueryService;
     @PostMapping("/create")
     @PreAuthorize("@ss.hasPermission('project:product-inbound:create')")
     public CommonResult<Long> create(@Valid @RequestBody ProjectPurchaseInboundSaveReqVO req) {
@@ -39,21 +43,31 @@ public class ProjectPurchaseInboundController {
     @PostMapping("/reverse")
     @PreAuthorize("@ss.hasPermission('project:product-inbound:update')")
     public CommonResult<Boolean> reverse(@RequestParam("id") Long id, @RequestParam("reason") String reason) {
-        service.reverse(id, getLoginUserId(), reason); return success(true);
+        throw new cn.iocoder.yudao.framework.common.exception.ServiceException(400,
+                "入库数量冲销失败：请通过入库数量冲销申请提交审批");
     }
     @GetMapping("/get")
     @PreAuthorize("@ss.hasPermission('project:product-inbound:query')")
-    public CommonResult<ProjectPurchaseInboundRespVO> get(@RequestParam("id") Long id) { return success(service.get(id)); }
+    public CommonResult<ProjectPurchaseInboundRespVO> get(@RequestParam("id") Long id) { return success(detailQueryService.get(id)); }
     @GetMapping("/page")
     @PreAuthorize("@ss.hasPermission('project:product-inbound:query')")
     public CommonResult<PageResult<ProjectPurchaseInboundRespVO>> page(@Valid ProjectPurchaseInboundPageReqVO req) { return success(service.page(req)); }
     @GetMapping("/plan-items")
     @PreAuthorize("@ss.hasAnyPermissions('project:product-inbound:create', 'project:product-inbound:update', 'project:product-inbound:query')")
-    public CommonResult<List<ProjectPurchasePlanItemRespVO>> planItems(@RequestParam("planApprovalId") Long planId, @RequestParam("projectId") Long projectId) { return success(service.planItems(planId, projectId)); }
+    public CommonResult<List<ProjectPurchasePlanItemRespVO>> planItems(@RequestParam("planApprovalId") Long planId,
+            @RequestParam(value = "projectId", required = false) Long projectId,
+            @RequestParam("ownerType") String ownerType) { return success(service.planItems(planId, projectId, ownerType)); }
     @GetMapping("/plan-projects")
     @PreAuthorize("@ss.hasAnyPermissions('project:product-inbound:create', 'project:product-inbound:update', 'project:product-inbound:query')")
-    public CommonResult<List<ProjectPurchasePlanProjectRespVO>> planProjects(@RequestParam("planApprovalId") Long planId) {
-        return success(service.planProjects(planId));
+    public CommonResult<List<ProjectPurchasePlanProjectRespVO>> planProjects(@RequestParam("planApprovalId") Long planId,
+            @RequestParam(value = "ownerType", defaultValue = "PROJECT") String ownerType) {
+        return success(service.planProjects(planId, ownerType));
+    }
+    @GetMapping("/company-source-page")
+    @PreAuthorize("@ss.hasAnyPermissions('project:product-inbound:create', 'project:product-inbound:update', 'project:product-inbound:query')")
+    public CommonResult<PageResult<ProjectPurchaseInboundCompanySourceRespVO>> companySourcePage(
+            @Valid ProjectPurchaseInboundCompanySourcePageReqVO req) {
+        return success(companySourceService.page(req));
     }
 }
 

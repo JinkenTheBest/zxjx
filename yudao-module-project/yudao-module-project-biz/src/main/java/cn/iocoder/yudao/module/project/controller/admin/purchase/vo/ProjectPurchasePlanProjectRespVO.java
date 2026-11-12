@@ -3,5 +3,6 @@ import lombok.Data;
 @Data
 public class ProjectPurchasePlanProjectRespVO {
     private Long id;
+    private String ownerType;
     private String projectName;
 }

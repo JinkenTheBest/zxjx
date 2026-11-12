@@ -27,7 +27,7 @@ export interface BpmActivityNode {
   startTime?: unknown
   endTime?: unknown
   tasks?: BpmTraceTask[]
-  candidateUsers?: BpmTraceUser[]
+  candidateUsers?: BpmTraceUser[] | null
 }
 
 export interface ProjectApprovalTraceVO {

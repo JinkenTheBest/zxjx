@@ -15,6 +15,8 @@ export interface ProjectCostLedgerVO {
   projectCode?: string
   sourceType: string
   sourceId: string
+  sourceDocumentId?: string
+  personId?: string
   sourceNo?: string
   sourceDescription?: string
   costType: string

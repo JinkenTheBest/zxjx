@@ -29,6 +29,12 @@ public class ProjectCostLedgerRespVO implements cn.iocoder.yudao.module.project.
     @Schema(description = "Source ID", example = "2001")
     private Long sourceId;
 
+    @Schema(description = "来源头单ID")
+    private Long sourceDocumentId;
+
+    @Schema(description = "费用归属人员ID")
+    private Long personId;
+
     @Schema(description = "来源业务单号；无单号或不可见时为空")
     private String sourceNo;
 

@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.project.service.technical;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
+import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
+import cn.iocoder.yudao.module.project.service.customer.ProjectCustomerAssociationService;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.project.controller.admin.technical.vo.ProjectTechnicalPrepareRespVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.operationlog.ProjectOperationLogDO;
@@ -32,7 +35,13 @@ public class ProjectTechnicalPrepareResponseAssembler {
     @Resource
     private ProjectOperationLogMapper projectOperationLogMapper;
 
+    @Resource
+    private ProjectBaseMapper projectBaseMapper;
+    @Resource
+    private ProjectCustomerAssociationService customerAssociationService;
+
     public void fill(List<ProjectTechnicalPrepareRespVO> responses) {
+        fillProjects(responses);
         List<Long> userIds = responses.stream()
                 .flatMap(response -> Stream.of(response.getTechnicalOwnerUserId(), response.getConfirmUserId()))
                 .filter(Objects::nonNull).distinct().collect(Collectors.toList());
@@ -51,6 +60,25 @@ public class ProjectTechnicalPrepareResponseAssembler {
             }
         }
         fillConfirmationReasons(responses);
+    }
+
+    private void fillProjects(List<ProjectTechnicalPrepareRespVO> responses) {
+        List<Long> ids = responses.stream().map(ProjectTechnicalPrepareRespVO::getProjectId)
+                .filter(Objects::nonNull).distinct().collect(Collectors.toList());
+        if (ids.isEmpty()) return;
+        // 保留项目查询的数据权限；客户名复用档案实时装配，不使用旧名称快照。
+        List<ProjectBaseDO> projects = projectBaseMapper.selectBatchIds(ids);
+        customerAssociationService.fillProjectNames(projects);
+        Map<Long, ProjectBaseDO> byId = projects.stream().collect(Collectors.toMap(ProjectBaseDO::getId, p -> p));
+        for (ProjectTechnicalPrepareRespVO response : responses) {
+            ProjectBaseDO project = byId.get(response.getProjectId());
+            if (project == null) continue;
+            response.setProjectCode(project.getProjectCode());
+            response.setProjectName(project.getProjectName());
+            response.setProjectType(project.getProjectType());
+            response.setCustomerName(project.getCustomerName());
+            response.setProductQty(project.getProductQty());
+        }
     }
 
     private void fillConfirmationReasons(List<ProjectTechnicalPrepareRespVO> responses) {

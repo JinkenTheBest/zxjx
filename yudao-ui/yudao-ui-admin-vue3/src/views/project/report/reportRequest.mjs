@@ -24,7 +24,10 @@ export const REPORT_FIELD_CODES = [
   'total_cost_amount',
   'profit_amount',
   'profit_rate',
-  'work_hours',
+  'target_qty',
+  'group_reported_qty',
+  'task_reported_qty',
+  'task_progress_percent',
   'report_count',
   'department_name',
   'user_name',
@@ -118,7 +121,7 @@ const normalizeSort = (sort) => {
  * @param {ProjectReportQueryReqVO} query
  * @returns {ProjectReportQueryReqVO}
  */
-export const buildReportQueryRequest = ({ reportCode, filters = [], groupBy = [], sorts = [], asOfDate }) => {
+export const buildReportQueryRequest = ({ reportCode, filters = [], groupBy = [], sorts = [], asOfDate, startMonth, endMonth, projectId }) => {
   const normalizedReportCode = String(reportCode ?? '').trim()
   if (!normalizedReportCode) throw new Error('请选择报表')
 
@@ -133,7 +136,23 @@ export const buildReportQueryRequest = ({ reportCode, filters = [], groupBy = []
     groupBy: normalizedGroupBy,
     sorts: normalizedSorts
   }
+  if (!isBlank(projectId)) {
+    const id = String(projectId).trim()
+    if (!['expense', 'cost-structure'].includes(normalizedReportCode.replaceAll('_', '-')) ||
+        !/^[1-9][0-9]{0,18}$/.test(id) || (id.length === 19 && id > '9223372036854775807')) {
+      throw new Error('报表项目筛选：请选择有效项目')
+    }
+    request.projectId = id
+  }
   const normalizedAsOfDate = String(asOfDate ?? '').trim()
   if (normalizedAsOfDate) request.asOfDate = normalizedAsOfDate
+  if (startMonth || endMonth) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(startMonth || '') || !/^\d{4}-(0[1-9]|1[0-2])$/.test(endMonth || '')) {
+      throw new Error('报表月份筛选：请选择完整的开始月份和结束月份')
+    }
+    if (startMonth > endMonth) throw new Error('报表月份筛选：开始月份不能晚于结束月份')
+    request.startMonth = startMonth
+    request.endMonth = endMonth
+  }
   return request
 }

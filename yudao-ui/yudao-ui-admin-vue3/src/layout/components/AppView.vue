@@ -16,7 +16,7 @@ const footer = computed(() => appStore.getFooter)
 const tagsViewStore = useTagsViewStore()
 
 const getCaches = computed((): string[] => {
-  return tagsViewStore.getCachedViews
+  return appStore.getTagsView ? tagsViewStore.getCachedViews : []
 })
 
 const tagsView = computed(() => appStore.getTagsView)
@@ -39,7 +39,9 @@ provide('reload', reload)
       'p-[var(--app-content-padding)] w-full bg-[var(--app-content-bg-color)] dark:bg-[var(--el-bg-color)]',
       {
         '!min-h-[calc(100vh-var(--top-tool-height)-var(--tags-view-height)-var(--app-footer-height))] pb-0':
-          footer
+          footer && tagsView,
+        '!min-h-[calc(100vh-var(--top-tool-height)-var(--app-footer-height))] pb-0':
+          footer && !tagsView
       }
     ]"
   >

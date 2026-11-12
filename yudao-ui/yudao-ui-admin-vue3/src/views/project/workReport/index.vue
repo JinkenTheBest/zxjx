@@ -9,7 +9,7 @@
           </span>
           <div>
             <h1>工作汇报</h1>
-            <p>按项目、工序和人员追踪现场工时、完成进度、问题与下一步计划。</p>
+            <p>按项目、工序和人员追踪完成数量、进度与现场记录。</p>
           </div>
         </div>
       </div>
@@ -118,23 +118,23 @@
         <div v-if="!errorMessage || list.length" class="work-report-table-shell">
           <el-table v-loading="loading" class="work-report-table" :data="list" empty-text="暂无工作汇报">
             <el-table-column align="center" label="序号" type="index" width="70" />
-            <el-table-column align="center" label="项目名称" prop="projectName" width="180">
+            <el-table-column align="center" label="项目名称" prop="projectName" width="180" show-overflow-tooltip>
               <template #default="{ row }"><span class="work-report-mono">{{ row.projectName?.trim() || (row.projectId ? '名称不可用' : '—') }}</span></template>
             </el-table-column>
-            <el-table-column align="center" label="工序名称" prop="processName" width="180">
+            <el-table-column align="center" label="工序名称" prop="processName" width="180" show-overflow-tooltip>
               <template #default="{ row }">{{ row.processName?.trim() || '名称不可用' }}</template>
             </el-table-column>
-            <el-table-column align="center" label="汇报人" prop="reportUserName" width="130">
+            <el-table-column align="center" label="汇报人" prop="reportUserName" width="130" show-overflow-tooltip>
               <template #default="{ row }">{{ row.reportUserName?.trim() || '名称不可用' }}</template>
             </el-table-column>
             <el-table-column align="center" label="汇报日期" prop="reportDate" width="118" :formatter="(row) => displayDate(row.reportDate)" />
-            <el-table-column align="right" label="工时" prop="workHours" width="90">
-              <template #default="{ row }"><strong class="work-report-number">{{ formatDecimalDisplay(row.workHours, '-') }}</strong></template>
+            <el-table-column align="right" label="本次数量" prop="completedQty" width="110">
+              <template #default="{ row }"><strong class="work-report-number">{{ row.completedQty ?? '—' }}</strong></template>
             </el-table-column>
             <el-table-column align="right" label="进度" prop="progressPercent" width="90">
               <template #default="{ row }">
                 <strong class="work-report-number">
-                  {{ row.progressPercent == null ? '-' : `${formatDecimalDisplay(row.progressPercent)}%` }}
+                  {{ row.currentProgressPercent == null ? '-' : `${formatDecimalDisplay(row.currentProgressPercent)}%` }}
                 </strong>
               </template>
             </el-table-column>
@@ -216,20 +216,20 @@
               <span>汇报状态</span>
               <el-tag :type="getStatusType(detail.status)">{{ getStatusLabel(detail.status) }}</el-tag>
             </article>
-            <article><span>本次工时</span><strong>{{ formatDecimalDisplay(detail.workHours, '-') }}</strong><small>小时</small></article>
+            <article><span>本次数量</span><strong>{{ detail.completedQty ?? '—' }}</strong></article>
             <article>
-              <span>汇报后进度</span>
-              <strong>{{ detail.progressPercent == null ? '-' : `${formatDecimalDisplay(detail.progressPercent)}%` }}</strong>
+              <span>当前工序进度</span>
+              <strong>{{ detail.currentProgressPercent == null ? '-' : `${formatDecimalDisplay(detail.currentProgressPercent)}%` }}</strong>
             </article>
           </div>
 
           <section class="work-report-detail__section">
             <header><Icon icon="ep:tickets" /><h3>汇报基础信息</h3></header>
             <dl class="work-report-detail-grid">
-              <div><dt>项目名称</dt><dd>{{ detail.projectName?.trim() || (detail.projectId ? '名称不可用' : '—') }}</dd></div>
-              <div><dt>工序名称</dt><dd>{{ detail.processName?.trim() || '名称不可用' }}</dd></div>
-              <div><dt>汇报人</dt><dd>{{ detail.reportUserName?.trim() || '名称不可用' }}</dd></div>
-              <div><dt>汇报部门</dt><dd>{{ detail.reportDeptName?.trim() || '名称不可用' }}</dd></div>
+              <div><dt>项目名称</dt><dd :title="detail.projectName">{{ detail.projectName?.trim() || (detail.projectId ? '名称不可用' : '—') }}</dd></div>
+              <div><dt>工序名称</dt><dd :title="detail.processName">{{ detail.processName?.trim() || '名称不可用' }}</dd></div>
+              <div><dt>汇报人</dt><dd :title="detail.reportUserName">{{ detail.reportUserName?.trim() || '名称不可用' }}</dd></div>
+              <div><dt>汇报部门</dt><dd :title="detail.reportDeptName">{{ detail.reportDeptName?.trim() || '名称不可用' }}</dd></div>
               <div><dt>汇报日期</dt><dd>{{ displayDate(detail.reportDate) }}</dd></div>
               <div><dt>创建时间</dt><dd>{{ displayTime(detail.createTime) }}</dd></div>
             </dl>
@@ -336,33 +336,33 @@
         </section>
 
         <section class="work-report-form__section">
-          <header><span>02</span><div><h3>工时与进度</h3></div></header>
+          <header><span>02</span><div><h3>数量与进度</h3><p>按累计有效数量自动计算进度，报满后仍需点击完成工序。</p></div></header>
+          <dl class="work-report-quantity-context">
+            <div><dt>目标数量</dt><dd>{{ formTask?.targetQty ?? '—' }}</dd></div>
+            <div><dt>累计已报</dt><dd>{{ formTask?.reportedQty ?? '—' }}</dd></div>
+            <div><dt>剩余数量</dt><dd>{{ formTask?.remainingQty ?? '—' }}</dd></div>
+            <div><dt>当前进度</dt><dd>{{ formTask?.progressPercent == null ? '—' : `${formatDecimalDisplay(formTask.progressPercent)}%` }}</dd></div>
+          </dl>
           <div class="work-report-form-grid work-report-form-grid--three">
-            <el-form-item :error="fieldErrors.reportDate" label="汇报日期" required>
-              <el-date-picker
-                v-model="formData.reportDate"
+            <el-form-item label="汇报日期">
+              <el-input
+                :model-value="formData.reportDate"
                 data-field="reportDate"
-                class="w-full"
-                type="date"
-                value-format="YYYY-MM-DD"
+                readonly
               />
             </el-form-item>
-            <el-form-item :error="fieldErrors.workHours" label="工时" required>
-              <el-input v-model="formData.workHours" data-field="workHours" inputmode="decimal">
-                <template #append>小时</template>
-              </el-input>
-            </el-form-item>
-            <el-form-item :error="fieldErrors.progressPercent" label="完成进度" required>
-              <el-input v-model="formData.progressPercent" data-field="progressPercent" inputmode="decimal">
-                <template #append>%</template>
-              </el-input>
+            <el-form-item :error="fieldErrors.completedQty" label="完成数量" required>
+              <el-input v-model="formData.completedQty" data-field="completedQty" inputmode="decimal" placeholder="本次数量，最多4位小数" />
             </el-form-item>
           </div>
+          <p v-if="formQuantityFull" class="work-report-create-notice">数量已报满，请到工序详情点击“完成工序”。</p>
         </section>
 
+        <details class="work-report-optional">
+          <summary>补充信息（选填）</summary>
         <section class="work-report-form__section">
           <header><span>03</span><div><h3>现场内容</h3><p>记录已完成工作、现场问题和下一步安排。</p></div></header>
-          <el-form-item :error="fieldErrors.reportContent" label="汇报内容" required>
+          <el-form-item label="汇报内容">
             <el-input
               v-model="formData.reportContent"
               data-field="reportContent"
@@ -403,6 +403,7 @@
             <CustomFieldsEditor v-model="formData.customData" v-model:valid="customFieldsValid" />
           </el-form-item>
         </section>
+        </details>
       </el-form>
 
       <template #footer>
@@ -412,7 +413,7 @@
             <el-button :disabled="submitLoading || formLoading" @click="closeForm">取消</el-button>
             <el-button
               data-test="work-report-submit"
-              :disabled="submitLoading || formLoading"
+              :disabled="submitLoading || formLoading || !formTask || (formMode === 'create' && formQuantityFull)"
               :loading="submitLoading"
               type="primary"
               @click="submitForm"
@@ -428,6 +429,7 @@
 
 <script lang="ts" setup>
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import { getBusinessErrorMessage } from '@/config/axios/businessError.mjs'
 import FilterUserSelect from '@/views/project/shared/FilterUserSelect.vue'
 import FilterProcessTaskSelect from '@/views/project/shared/FilterProcessTaskSelect.vue'
 import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
@@ -469,19 +471,6 @@ const isPositiveDecimal = (value: unknown) => {
   if (!normalized) return false
   const [integerPart, fractionPart = ''] = normalized.split('.')
   return integerPart !== '0' || fractionPart.replace(/0+$/, '').length > 0
-}
-const normalizeProgressPercent = (value: unknown) => {
-  const normalized = normalizeDecimal(value)
-  if (!normalized) return undefined
-  const [integerPart, fractionPart = ''] = normalized.split('.')
-  const hasNonZeroFraction = fractionPart.replace(/0+$/, '').length > 0
-  if (
-    integerPart.length > 3 ||
-    (integerPart.length === 3 && integerPart > '100') ||
-    (integerPart === '100' && hasNonZeroFraction)
-  )
-    return undefined
-  return normalized
 }
 const getStatusLabel = (status: string) => ({ normal: '正常', revoked: '已撤销' })[status] ?? '未知状态'
 const displayDate = (value: unknown) => formatDisplayDate(value, value == null || value === '' ? '-' : '日期异常')
@@ -556,7 +545,7 @@ const getList = async () => {
       total.value = data.total
     },
     onError: (error) => {
-      errorMessage.value = error instanceof Error ? error.message : '工作汇报加载失败，请重试'
+      errorMessage.value = getBusinessErrorMessage(error, '报工列表加载')
       message.error(errorMessage.value)
     },
     onFinish: () => {
@@ -599,8 +588,7 @@ const loadCreateTask = async (id: string, requestId: number) => {
     createTask.value = task
   } catch (error) {
     if (requestId !== createTaskRequestId) return
-    createTaskErrorMessage.value =
-      error instanceof Error ? error.message : '工序任务校验失败，请重试'
+    createTaskErrorMessage.value = getBusinessErrorMessage(error, '报工工序校验')
   }
 }
 watch(() => queryParams.projectId, () => {
@@ -619,7 +607,7 @@ const resetQuery = () => {
   handleQuery()
 }
 const canEditReport = (row: ProjectWorkReportVO) =>
-  row.status === 'normal' && String(row.reportUserId ?? '') === currentUserId.value
+  row.status === 'normal' && row.processStatus === 'in_progress' && String(row.reportUserId ?? '') === currentUserId.value
 
 const detailDialogVisible = ref(false)
 const detailLoading = ref(false)
@@ -643,8 +631,7 @@ const loadDetail = async (id: string) => {
     },
     onError: (error) => {
       if (requestId === detailRequestId)
-        detailErrorMessage.value =
-          error instanceof Error ? error.message : '工作汇报详情加载失败，请重试'
+        detailErrorMessage.value = getBusinessErrorMessage(error, '报工详情加载')
     },
     onFinish: () => {
       if (requestId === detailRequestId) detailLoading.value = false
@@ -679,8 +666,7 @@ interface WorkReportFormData {
   reportUserId: string
   reportDeptId: string
   reportDate: string
-  workHours: string
-  progressPercent: string
+  completedQty: string
   reportContent: string
   problemDesc: string
   nextPlan: string
@@ -697,11 +683,15 @@ const formErrorMessage = ref('')
 const formRef = ref<FormInstance>()
 const formRequestId = ref(0)
 const customFieldsValid = ref(true)
+const formTask = ref<ProjectProcessTaskVO>()
+const formQuantityFull = computed(() => formTask.value?.remainingQty != null && /^0(?:\.0+)?$/.test(String(formTask.value.remainingQty)))
+const today = () => {
+  const date = new Date()
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
 const fieldErrors = reactive({
   reportDate: '',
-  workHours: '',
-  progressPercent: '',
-  reportContent: '',
+  completedQty: '',
   customData: ''
 })
 const formData = reactive<WorkReportFormData>({
@@ -710,8 +700,7 @@ const formData = reactive<WorkReportFormData>({
   reportUserId: '',
   reportDeptId: '',
   reportDate: '',
-  workHours: '',
-  progressPercent: '',
+  completedQty: '',
   reportContent: '',
   problemDesc: '',
   nextPlan: '',
@@ -720,6 +709,7 @@ const formData = reactive<WorkReportFormData>({
   status: ''
 })
 const resetForm = () => {
+  formTask.value = undefined
   formProjectName.value = ''
   Object.assign(formData, {
     id: undefined,
@@ -728,9 +718,8 @@ const resetForm = () => {
     processTaskId: '',
     reportUserId: currentUserId.value,
     reportDeptId: currentDeptId.value,
-    reportDate: '',
-    workHours: '',
-    progressPercent: '',
+    reportDate: today(),
+    completedQty: '',
     reportContent: '',
     problemDesc: '',
     nextPlan: '',
@@ -741,9 +730,7 @@ const resetForm = () => {
   customFieldsValid.value = true
   Object.assign(fieldErrors, {
     reportDate: '',
-    workHours: '',
-    progressPercent: '',
-    reportContent: '',
+    completedQty: '',
     customData: ''
   })
   formErrorMessage.value = ''
@@ -760,8 +747,7 @@ const fillForm = (data: ProjectWorkReportVO, mode: FormMode) => {
     reportUserId: data.reportUserId,
     reportDeptId: data.reportDeptId,
     reportDate: data.reportDate,
-    workHours: data.workHours ?? '',
-    progressPercent: data.progressPercent ?? '',
+    completedQty: data.completedQty == null ? '' : String(data.completedQty),
     reportContent: data.reportContent ?? '',
     problemDesc: data.problemDesc ?? '',
     nextPlan: data.nextPlan ?? '',
@@ -769,6 +755,7 @@ const fillForm = (data: ProjectWorkReportVO, mode: FormMode) => {
     customData: { ...(data.customData ?? {}) },
     status: data.status
   })
+}
 const fillCreateForm = (task: ProjectProcessTaskVO) =>
   Object.assign(formData, {
     id: undefined,
@@ -779,7 +766,6 @@ const fillCreateForm = (task: ProjectProcessTaskVO) =>
     reportDeptId: currentDeptId.value,
     status: 'normal'
   })
-}
 const openCreate = async () => {
   const requestId = ++formRequestId.value
   const task = createTask.value
@@ -793,14 +779,24 @@ const openCreate = async () => {
   formDialogVisible.value = true
   formLoading.value = true
   try {
+    const currentTask = await ProjectProcessTaskApi.getProcessTask(task.id)
     if (requestId !== formRequestId.value) return
-    fillCreateForm(task)
+    validateFormTask(currentTask)
+    formTask.value = currentTask
+    formProjectName.value = currentTask.projectName || ''
+    fillCreateForm(currentTask)
   } catch (error) {
     if (requestId === formRequestId.value)
-      formErrorMessage.value = error instanceof Error ? error.message : '工序任务校验失败，请重试'
+      formErrorMessage.value = getBusinessErrorMessage(error, '报工工序校验')
   } finally {
     if (requestId === formRequestId.value) formLoading.value = false
   }
+}
+const validateFormTask = (task: ProjectProcessTaskVO) => {
+  if (task.status !== 'in_progress' || String(task.ownerUserId ?? '') !== currentUserId.value)
+    throw new Error('报工加载失败：工序已完成、不在进行中或不属于当前用户')
+  if (task.targetQty == null || task.reportedQty == null || task.remainingQty == null)
+    throw new Error(task.quantitySummaryError || '报工加载失败：工序数量信息不完整，请核实工序目标及历史报工')
 }
 const openEdit = async (id: string) => {
   const requestId = ++formRequestId.value
@@ -812,12 +808,15 @@ const openEdit = async (id: string) => {
   try {
     const data = await ProjectWorkReportApi.getWorkReport(id)
     if (requestId !== formRequestId.value) return
-    if (!canEditReport(data)) throw new Error('仅可编辑本人正常状态的工作汇报')
+    if (!canEditReport(data)) throw new Error('报工编辑失败：仅可编辑本人进行中工序的正常报工')
+    const task = await ProjectProcessTaskApi.getProcessTask(data.processTaskId)
+    if (requestId !== formRequestId.value) return
+    validateFormTask(task)
+    formTask.value = task
     fillForm(data, 'update')
   } catch (error) {
     if (requestId === formRequestId.value)
-      formErrorMessage.value =
-        error instanceof Error ? error.message : '工作汇报详情加载失败，请重试'
+      formErrorMessage.value = getBusinessErrorMessage(error, '报工编辑加载')
   } finally {
     if (requestId === formRequestId.value) formLoading.value = false
   }
@@ -832,27 +831,21 @@ const closeForm = (eventOrForce?: MouseEvent | boolean) => {
 const validateForm = () => {
   Object.assign(fieldErrors, {
     reportDate: '',
-    workHours: '',
-    progressPercent: '',
-    reportContent: '',
+    completedQty: '',
     customData: ''
   })
   formData.reportDate = formData.reportDate.trim()
-  formData.workHours = formData.workHours.trim()
-  formData.progressPercent = formData.progressPercent.trim()
+  formData.completedQty = formData.completedQty.trim()
   formData.reportContent = formData.reportContent.trim()
   if (!formData.reportDate) fieldErrors.reportDate = '请选择汇报日期'
-  if (!isPositiveDecimal(formData.workHours))
-    fieldErrors.workHours = '工时必须大于 0，且填写有效数值'
-  if (!normalizeProgressPercent(formData.progressPercent))
-    fieldErrors.progressPercent = '进度必须在 0 至 100 之间'
-  if (!formData.reportContent) fieldErrors.reportContent = '请输入汇报内容'
+  if (!isPositiveDecimal(formData.completedQty) || (formData.completedQty.split('.')[1]?.length ?? 0) > 4)
+    fieldErrors.completedQty = '报工提交失败：完成数量必须大于0，且最多保留4位小数'
   if (!customFieldsValid.value) fieldErrors.customData = '请修正空字段名称或重复字段名称'
   if (Object.values(fieldErrors).some(Boolean)) return undefined
   return Object.keys(formData.customData).length ? { ...formData.customData } : undefined
 }
 const submitForm = async () => {
-  if (submitLoading.value || formLoading.value) return
+  if (submitLoading.value || formLoading.value || !formTask.value || (formMode.value === 'create' && formQuantityFull.value)) return
   const customData = validateForm()
   if (Object.values(fieldErrors).some(Boolean)) return
   const data: ProjectWorkReportSaveReqVO = {
@@ -862,8 +855,7 @@ const submitForm = async () => {
     reportUserId: formData.reportUserId,
     reportDeptId: formData.reportDeptId,
     reportDate: formData.reportDate,
-    workHours: formData.workHours,
-    progressPercent: formData.progressPercent,
+    completedQty: formData.completedQty,
     reportContent: formData.reportContent,
     problemDesc: formData.problemDesc.trim() || undefined,
     nextPlan: formData.nextPlan.trim() || undefined,
@@ -885,7 +877,7 @@ const submitForm = async () => {
     closeForm(true)
     await getList()
   } catch (error) {
-    formErrorMessage.value = error instanceof Error ? error.message : '工作汇报保存失败，请重试'
+    formErrorMessage.value = getBusinessErrorMessage(error, '报工保存')
     message.error(formErrorMessage.value)
   } finally {
     submitLoading.value = false
@@ -898,6 +890,10 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.work-report-quantity-context { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 12px 0; }
+.work-report-quantity-context dt { color: var(--ui-text-secondary); font-size: 12px; }
+.work-report-quantity-context dd { margin: 6px 0 0; color: var(--ui-navy-950); font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.work-report-optional > summary { padding: 14px 0; color: var(--ui-navy-950); cursor: pointer; font-weight: 600; }
 .work-report-page { min-width: 0; min-height: 100%; padding: 4px 4px 28px; color: var(--ui-text); background: var(--ui-canvas); }
 .work-report-hero { position: relative; display: flex; min-height: 132px; align-items: center; justify-content: space-between; gap: 32px; margin-bottom: 16px; padding: 22px 24px 26px; overflow: hidden; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-lg); background: var(--ui-surface); box-shadow: var(--ui-shadow-card); }
 .work-report-hero::before { position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--ui-navy-900); content: ''; }
@@ -959,7 +955,7 @@ onMounted(() => {
 .work-report-detail__section h3, .work-report-form__section h3 { margin: 0; color: var(--ui-navy-900); font-size: 15px; }
 .work-report-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin: 0; }
 .work-report-detail-grid > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; padding: 11px 0; border-bottom: 1px dashed var(--ui-border); }
-.work-report-detail-grid dt, .work-report-detail-grid dd { margin: 0; overflow-wrap: anywhere; }
+.work-report-detail-grid dt, .work-report-detail-grid dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-report-detail-grid dt, .work-report-readonly-fields span, .work-report-copy-grid span { color: var(--ui-text-secondary); font-size: 12px; }
 .work-report-detail-grid dd { color: var(--ui-text); font-size: 13px; font-weight: 600; }
 .work-report-copy-grid { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 12px; }

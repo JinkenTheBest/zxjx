@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 @EqualsAndHashCode(callSuper = true)
 public class ProjectInboundRespVO extends ProjectProductInboundRespVO {
     private String inboundType;
+    private String ownerType;
     private BigDecimal totalQty;
     private Long planApprovalId;
     private String planNo;

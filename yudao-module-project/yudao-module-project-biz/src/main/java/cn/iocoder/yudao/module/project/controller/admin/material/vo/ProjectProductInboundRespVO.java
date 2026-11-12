@@ -40,6 +40,9 @@ public class ProjectProductInboundRespVO implements cn.iocoder.yudao.module.proj
     @Schema(description = "Status", example = "draft")
     private String status;
 
+    @Schema(description = "批次记录状态：NOT_CONFIRMED未确认、NO_BATCH_RECORD暂无批次记录、RECORDED已记录")
+    private String batchStatus;
+
     @Schema(description = "确认人 ID")
     private Long confirmUserId;
 
@@ -79,6 +82,12 @@ public class ProjectProductInboundRespVO implements cn.iocoder.yudao.module.proj
         @Schema(description = "Material ID", example = "3001")
         private Long materialId;
 
+        private Long warehouseId;
+
+        private String warehouseCode;
+
+        private String warehouseName;
+
         @Schema(description = "物料名称")
         private String materialName;
 
@@ -87,6 +96,21 @@ public class ProjectProductInboundRespVO implements cn.iocoder.yudao.module.proj
 
         @Schema(description = "Spec model")
         private String specModel;
+
+        @Schema(description = "本行实际入库批次编号，字符串防止精度丢失")
+        private String batchId;
+
+        @Schema(description = "入库批次确认时规格快照")
+        private String batchSpecModel;
+
+        @Schema(description = "批次原始单价，完整精度字符串")
+        private String originalUnitPrice;
+
+        @Schema(description = "批次当前有效单价，完整精度字符串")
+        private String effectiveUnitPrice;
+
+        @Schema(description = "批次当前价格版本")
+        private Integer priceVersion;
 
         @Schema(description = "Unit")
         private String unit;

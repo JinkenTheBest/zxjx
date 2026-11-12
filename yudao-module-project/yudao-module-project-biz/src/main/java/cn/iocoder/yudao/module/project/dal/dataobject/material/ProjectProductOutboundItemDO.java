@@ -33,6 +33,12 @@ public class ProjectProductOutboundItemDO extends ProjectTenantDO {
 
     private Long materialId;
 
+    private Long warehouseId;
+
+    private String warehouseCode;
+
+    private String warehouseName;
+
     private String productName;
 
     private String specModel;

@@ -1,0 +1,14 @@
+# 与local组合，仅用于宿主VS Code连接现有Docker数据库映射端口。
+spring:
+  datasource:
+    dynamic:
+      datasource:
+        master:
+          url: jdbc:mysql://127.0.0.1:13306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true&rewriteBatchedStatements=true
+        slave:
+          url: jdbc:mysql://127.0.0.1:13306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true&rewriteBatchedStatements=true
+        pgvector:
+          url: jdbc:postgresql://127.0.0.1:15433/yudao_vector
+  redis:
+    host: 127.0.0.1
+    port: 16380

@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectProductOut
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectAcceptanceRecordDO;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectProductOutboundItemMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectAcceptanceRecordMapper;
 import cn.iocoder.yudao.module.project.service.project.ProjectResponseNameAssembler;
@@ -53,6 +54,30 @@ class ProjectWarehouseResponseAssemblerTest extends BaseMockitoUnitTest {
     private ProjectAcceptanceRecordMapper acceptanceRecordMapper;
     @Mock
     private ProjectBaseMapper projectBaseMapper;
+    @Mock
+    private ProjectProductOutboundItemMapper outboundItemMapper;
+
+    @Test
+    void fillOutboundPage_usesOnlyCurrentPageItemWarehouseSnapshots() {
+        ProjectProductOutboundRespVO first = new ProjectProductOutboundRespVO().setId(20L);
+        ProjectProductOutboundRespVO second = new ProjectProductOutboundRespVO().setId(10L);
+        when(outboundItemMapper.selectWarehouseSnapshotsByOutboundIds(anyCollection())).thenReturn(Arrays.asList(
+                ProjectProductOutboundItemDO.builder().outboundId(20L).warehouseCode("W1").warehouseName("成品库").build(),
+                ProjectProductOutboundItemDO.builder().outboundId(20L).warehouseCode("W1").warehouseName("成品库").build(),
+                ProjectProductOutboundItemDO.builder().outboundId(10L).warehouseCode("W2").warehouseName("备件库").build()));
+        PageResult<ProjectProductOutboundRespVO> page = new PageResult<>(Arrays.asList(first, second), 32L);
+
+        assembler.fillOutbound(page);
+
+        assertEquals("成品库", first.getWarehouseName());
+        assertEquals("W1", first.getWarehouseCode());
+        assertEquals("备件库", second.getWarehouseName());
+        assertEquals(32L, page.getTotal());
+        assertSame(first, page.getList().get(0));
+        assertNull(first.getItems());
+        verify(outboundItemMapper).selectWarehouseSnapshotsByOutboundIds(Arrays.asList(20L, 10L));
+        verifyNoMoreInteractions(outboundItemMapper);
+    }
 
     @BeforeEach
     void setUpProjectNames() {

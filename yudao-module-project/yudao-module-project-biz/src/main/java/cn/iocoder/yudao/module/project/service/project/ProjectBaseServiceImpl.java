@@ -1,7 +1,10 @@
 package cn.iocoder.yudao.module.project.service.project;
 
+import cn.iocoder.yudao.module.project.service.customer.ProjectCustomerAssociationService;
+import cn.iocoder.yudao.module.project.dal.dataobject.customer.ProjectCustomerDO;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectBasePageReqVO;
@@ -21,6 +24,7 @@ import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleTransit
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import org.springframework.stereotype.Service;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -33,6 +37,9 @@ import java.util.Map;
 import java.util.UUID;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
+import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
+import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserDeptId;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_CODE_DUPLICATE;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_CONTRACT_AMOUNT_INVALID;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_DELETE_REFERENCES_EXIST;
@@ -44,6 +51,7 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_S
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_STATUS_TRANSITION_INVALID;
 
 @Service
+@Slf4j
 @Validated
 public class ProjectBaseServiceImpl implements ProjectBaseService {
 
@@ -52,6 +60,10 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
 
     @Resource
     private ProjectBaseMapper projectBaseMapper;
+    @Resource
+    private cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTaskMapper projectProcessTaskMapper;
+    @Resource
+    private ProjectCustomerAssociationService customerAssociationService;
     @Resource
     private ProjectAcceptanceRecordMapper projectAcceptanceRecordMapper;
     @Resource
@@ -73,10 +85,12 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
         validateProductQuantity(createReqVO.getProductQty());
         validateProjectType(createReqVO.getProjectType(), true);
         validateContractAmount(createReqVO.getContractAmount());
+        customerAssociationService.requireCustomer(createReqVO.getCustomerId());
         fillProjectCode(createReqVO);
         validateProjectCodeUnique(null, createReqVO.getProjectCode());
         ProjectBaseDO project = BeanUtils.toBean(createReqVO, ProjectBaseDO.class);
-        project.setStatus(ProjectMainStatusEnum.OPENED.getStatus());
+        project.setStatus(ProjectTypeEnum.REPAIR.getType().equals(project.getProjectType())
+                ? ProjectMainStatusEnum.PRODUCING.getStatus() : ProjectMainStatusEnum.OPENED.getStatus());
         project.setReceivedAmount(BigDecimal.ZERO);
         project.setTotalCostAmount(BigDecimal.ZERO);
         ProjectProfitCalculator.refresh(project);
@@ -87,6 +101,22 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
                     + ": expected 1 inserted row, actual rows=" + insertedRows);
         }
         projectCustomIndexService.refreshIndex(OBJECT_CODE, project.getId(), createReqVO.getCustomData());
+        if (ProjectTypeEnum.REPAIR.getType().equals(project.getProjectType())) {
+            try {
+                projectOperationLogService.createOperationLog(ProjectOperationLogCreateReqDTO.builder()
+                        .objectCode(ProjectBizTypeConstants.PROJECT).bizId(project.getId()).projectId(project.getId())
+                        .actionType("repair_project_start").actionName("维修项目创建并开始")
+                        .operatorUserId(getLoginUserId())
+                        .operatorDeptId(getLoginUserDeptId())
+                        .beforeSnapshot(Collections.singletonMap("projectExists", false))
+                        .afterSnapshot(snapshot(project)).build());
+            } catch (RuntimeException ex) {
+                log.error("维修项目创建失败：开始阶段操作日志写入失败，项目编号={}", project.getId(), ex);
+                throw exception0(
+                        PROJECT_STATUS_PRECONDITION_FAILED.getCode(), "维修项目创建失败：开始阶段操作日志写入失败");
+            }
+            log.info("维修项目创建并开始：项目编号={}", project.getId());
+        }
         return project.getId();
     }
 
@@ -97,7 +127,12 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
         validateProjectType(updateReqVO.getProjectType(), false);
         validateContractAmount(updateReqVO.getContractAmount());
         ProjectBaseDO dbProject = validateProjectExistsForUpdate(updateReqVO.getId());
+        ProjectCustomerDO customer = customerAssociationService.requireCustomer(updateReqVO.getCustomerId());
         if (updateReqVO.getProductQty().compareTo(dbProject.getProductQty()) != 0) {
+            if (!projectProcessTaskMapper.selectGeneratedProjectIds(Collections.singletonList(dbProject.getId())).isEmpty()) {
+                log.warn("项目数量修改失败：项目已生成工序，项目编号={}", dbProject.getId());
+                throw exception(PROJECT_PRODUCT_QUANTITY_CHANGE_FORBIDDEN).setMessage("项目数量修改失败：已生成工序，产品数量不可修改");
+            }
             boolean acceptanceExists = projectAcceptanceRecordMapper.existsByProjectId(updateReqVO.getId());
             boolean inboundExists = projectProductInboundMapper.existsByProjectId(updateReqVO.getId());
             if (acceptanceExists || inboundExists) {
@@ -120,11 +155,16 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
         }
         ProjectProfitCalculator.refresh(updateObj);
         updateObj.setProgressPercent(dbProject.getProgressPercent());
-        int updatedRows = projectBaseMapper.updateById(updateObj);
+        // 仅项目表单明确清空该日期时写入NULL，避免全局ALWAYS策略影响其它局部更新。
+        int updatedRows = updateObj.getReturnToFactoryDate() == null && dbProject.getReturnToFactoryDate() != null
+                ? projectBaseMapper.update(updateObj, new UpdateWrapper<ProjectBaseDO>()
+                        .eq("id", updateObj.getId()).set("return_to_factory_date", null))
+                : projectBaseMapper.updateById(updateObj);
         if (updatedRows != 1) {
             throw new IllegalStateException("Failed to update project " + updateReqVO.getId()
                     + ": expected 1 updated row, actual rows=" + updatedRows);
         }
+        customerAssociationService.recordChange(dbProject.getId(), dbProject.getCustomerId(), customer);
         projectCustomIndexService.refreshIndex(OBJECT_CODE, updateReqVO.getId(), updateReqVO.getCustomData());
     }
 
@@ -241,6 +281,7 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
         snapshot.put("profitRate", project.getProfitRate());
         snapshot.put("progressPercent", project.getProgressPercent());
         snapshot.put("startDate", project.getStartDate());
+        snapshot.put("returnToFactoryDate", project.getReturnToFactoryDate());
         snapshot.put("planFinishDate", project.getPlanFinishDate());
         snapshot.put("finishDate", project.getFinishDate());
         snapshot.put("warrantyStartDate", project.getWarrantyStartDate());
@@ -291,7 +332,7 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
         }
         BigDecimal normalized = contractAmount.stripTrailingZeros();
         int integerDigits = normalized.precision() - normalized.scale();
-        if (contractAmount.compareTo(BigDecimal.ZERO) <= 0
+        if (contractAmount.signum() < 0
                 || contractAmount.scale() > 2
                 || integerDigits > 16) {
             throw exception(PROJECT_CONTRACT_AMOUNT_INVALID);

@@ -46,11 +46,12 @@ import VueDOMPurifyHTML from 'vue-dompurify-html' // 解决v-html 的安全隐�
 import { setupWangEditorPlugin } from '@/views/bpm/model/form/PrintTemplate'
 
 import print from 'vue3-print-nb' // 打印插件
+import { recoverModuleLoad, reportModuleLoadFailure } from '@/utils/moduleLoadRecovery'
 
 // 处理 Vite 预加载模块失败（如重新构建后 chunk 哈希变化），自动刷新页面
 window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault()
-  window.location.reload()
+  recoverModuleLoad(event, window.location.pathname + window.location.search + window.location.hash)
 })
 
 // 创建实例
@@ -86,6 +87,6 @@ const setupAll = async () => {
   app.mount('#app')
 }
 
-setupAll()
+setupAll().catch(reportModuleLoadFailure)
 
 Logger.prettyPrimary(`欢迎使用`, import.meta.env.VITE_APP_TITLE)

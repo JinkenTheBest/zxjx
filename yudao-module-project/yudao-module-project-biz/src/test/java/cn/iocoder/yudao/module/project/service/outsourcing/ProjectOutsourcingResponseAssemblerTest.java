@@ -183,6 +183,7 @@ class ProjectOutsourcingResponseAssemblerTest extends BaseMockitoUnitTest {
         assembler.fillReconciliations(Collections.singletonList(response));
 
         assertEquals("ORDER-11", response.getOrderNo());
+        assertEquals("历史订单供应商", response.getVendorNameSnapshot());
         assertEquals("确认人", response.getConfirmedByName());
         assertEquals("冲销人", response.getReversedByName());
         assertEquals("记录操作人", log.getOperatorUserName());

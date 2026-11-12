@@ -59,8 +59,14 @@
     <el-divider />
 
     <!-- 按照分类，展示其所属的模型列表 -->
-    <div class="px-15px">
+    <div v-loading="loading" class="px-15px min-h-80px">
+      <div v-if="errorMessage" class="flex items-center gap-12px" role="alert">
+        <el-alert :title="errorMessage" type="error" show-icon :closable="false" />
+        <el-button @click="getList">重新加载</el-button>
+      </div>
+      <el-empty v-else-if="!loading && !categoryGroup.length" description="暂无流程分类，请先新建分类" />
       <draggable
+        v-else
         :disabled="!isCategorySorting"
         v-model="categoryGroup"
         item-key="id"
@@ -105,6 +111,7 @@ defineOptions({ name: 'BpmModel' })
 const { push } = useRouter()
 const message = useMessage() // 消息弹窗
 const loading = ref(true) // 列表的加载中
+const errorMessage = ref('')
 const isCategorySorting = ref(false) // 是否 category 正处于排序状态
 const queryParams = reactive({
   name: undefined
@@ -184,6 +191,7 @@ const handleCategorySortSubmit = async () => {
 /** 加载数据 */
 const getList = async () => {
   loading.value = true
+  errorMessage.value = ''
   try {
     // 查询模型 + 分裂的列表
     const modelList = await ModelApi.getModelList(queryParams.name)
@@ -194,14 +202,18 @@ const getList = async () => {
       ...category,
       modelList: modelList.filter((model: any) => model.categoryName == category.name)
     }))
+  } catch (cause) {
+    console.error('流程模型列表加载失败：', cause)
+    errorMessage.value = '流程模型加载失败，请检查网络后重新加载'
   } finally {
     loading.value = false
   }
 }
 
 /** 初始化 **/
+onMounted(getList)
 onActivated(() => {
-  getList()
+  if (!loading.value) getList()
 })
 </script>
 

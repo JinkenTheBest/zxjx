@@ -18,6 +18,33 @@ import static org.mockito.Mockito.when;
 
 class ProjectApplicationProcessConfigServiceImplTest extends BaseMockitoUnitTest {
 
+    @Test
+    void generalPlanMustBeConfiguredSeparatelyFromPurchase() {
+        when(objectDefMapper.selectByObjectCode("project_plan_approval")).thenReturn(ProjectObjectDefDO.builder()
+                .enableProcess(true).defaultProcessKey("purchase_flow").build());
+        assertEquals("purchase_flow", projectApplicationProcessConfigService.getPlanApprovalProcessKey());
+        assertFalse(projectApplicationProcessConfigService.isGeneralPlanConfigured());
+        assertServiceException(() -> projectApplicationProcessConfigService.getGeneralPlanApprovalProcessKey(),
+                PROCESS_CONFIG_KEY_EMPTY);
+        when(objectDefMapper.selectByObjectCode("project_general_plan_approval")).thenReturn(ProjectObjectDefDO.builder()
+                .enableProcess(true).defaultProcessKey("general_flow").build());
+        assertTrue(projectApplicationProcessConfigService.isGeneralPlanConfigured());
+        assertEquals("general_flow", projectApplicationProcessConfigService.getGeneralPlanApprovalProcessKey());
+        assertTrue(projectApplicationProcessConfigService.matchesPlanApprovalProcessKey("general_flow"));
+        assertTrue(projectApplicationProcessConfigService.matchesPlanApprovalProcessKey("purchase_flow"));
+        assertEquals(java.util.Arrays.asList("purchase_flow", "general_flow"),
+                projectApplicationProcessConfigService.getPlanApprovalProcessKeys());
+    }
+
+    @Test
+    void disabledGeneralPlanCannotSubmitOrFallBackToPurchase() {
+        when(objectDefMapper.selectByObjectCode("project_general_plan_approval")).thenReturn(ProjectObjectDefDO.builder()
+                .enableProcess(false).defaultProcessKey("general_flow").build());
+        assertFalse(projectApplicationProcessConfigService.isGeneralPlanConfigured());
+        assertServiceException(() -> projectApplicationProcessConfigService.getGeneralPlanApprovalProcessKey(),
+                PROCESS_CONFIG_DISABLED);
+    }
+
     @InjectMocks
     private ProjectApplicationProcessConfigServiceImpl projectApplicationProcessConfigService;
 

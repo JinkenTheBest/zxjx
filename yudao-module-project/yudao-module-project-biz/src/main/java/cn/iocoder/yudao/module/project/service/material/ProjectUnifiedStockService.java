@@ -1,6 +1,10 @@
 package cn.iocoder.yudao.module.project.service.material;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.project.dal.dataobject.warehouse.ProjectWarehouseDO;
+import cn.iocoder.yudao.module.project.service.warehouse.ProjectWarehouseService;
+import lombok.extern.slf4j.Slf4j;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectStockBalanceDO;
@@ -13,22 +17,23 @@ import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.Resource;
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_NOT_EXISTS;
-import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_STOCK_NOT_ENOUGH;
 
-/** 物料总量与唯一实仓余额的事务内一致性；所有入口先锁物料，再锁余额。 */
+/** 物料总量与各真实仓余额的事务内一致性；所有入口先锁物料，再锁余额。 */
+@Slf4j
 @Service
 @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
 public class ProjectUnifiedStockService {
     @Resource private ProjectMaterialMapper materialMapper;
     @Resource private ProjectStockBalanceMapper balanceMapper;
+    @Resource private ProjectWarehouseService warehouseService;
 
     public ProjectMaterialDO lockMaterial(Long id) {
         ProjectMaterialDO material = materialMapper.selectByIdForUpdate(id);
@@ -38,9 +43,10 @@ public class ProjectUnifiedStockService {
 
     /** 实仓余额已经变更，按同一增量更新物料总量并补流水快照。 */
     public void recordScopedChange(ProjectStockLedgerDO ledger) {
-        ProjectSingleWarehouse.normalize(ledger.getWarehouseCode());
-        ledger.setWarehouseCode(ProjectSingleWarehouse.CODE);
-        ledger.setWarehouseName(ProjectSingleWarehouse.NAME);
+        ProjectWarehouseDO warehouse = warehouseService.requireAvailableByCode(
+                ProjectSingleWarehouse.normalize(ledger.getWarehouseCode()), "库存记账");
+        ledger.setWarehouseCode(warehouse.getCode());
+        ledger.setWarehouseName(warehouse.getName());
         ProjectMaterialDO material = lockMaterial(ledger.getMaterialId());
         BigDecimal before = decimal(material.getCurrentStock());
         BigDecimal available = decimal(material.getAvailableStock());
@@ -56,81 +62,62 @@ public class ProjectUnifiedStockService {
         fillTotals(ledger, before, after, available, afterAvailable);
     }
 
-    /** 档案调整与领料都记入唯一默认仓库，保留业务来源和前后快照。 */
+    /** 旧总量调用方也必须给出所选仓库；不得推断归属或摊到其他仓库。 */
     public void recordMaterialChange(ProjectMaterialDO before, ProjectMaterialDO after, ProjectStockLedgerDO ledger) {
+        ProjectWarehouseDO warehouse = warehouseService.requireAvailableByCode(
+                ProjectSingleWarehouse.normalize(ledger.getWarehouseCode()), "库存记账");
+        lockMaterial(after.getId());
         BigDecimal beforeQty = before == null ? BigDecimal.ZERO : decimal(before.getCurrentStock());
         BigDecimal beforeAvailable = before == null ? BigDecimal.ZERO : decimal(before.getAvailableStock());
         BigDecimal afterQty = decimal(after.getCurrentStock());
         BigDecimal afterAvailable = decimal(after.getAvailableStock());
         validate(afterQty, afterAvailable);
-        ProjectStockBalanceDO common = balanceMapper.selectByScopeForUpdate(after.getId(), ProjectSingleWarehouse.PROJECT_ID, ProjectSingleWarehouse.CODE);
-        if (common == null) {
-            common = ProjectStockBalanceDO.builder().materialId(after.getId()).projectId(ProjectSingleWarehouse.PROJECT_ID)
-                    .warehouseCode(ProjectSingleWarehouse.CODE).warehouseName(ProjectSingleWarehouse.NAME)
-                    .currentQty(BigDecimal.ZERO).availableQty(BigDecimal.ZERO).lockedQty(BigDecimal.ZERO)
-                    .unit(after.getUnit()).version(1).build();
-            requireWrite(balanceMapper.insert(common));
-        }
         List<ProjectStockBalanceDO> balances = lockedBalances(after.getId());
         verifyTotals(balances, beforeQty, beforeAvailable);
-        Long commonId = common.getId();
-        balances.sort(Comparator.comparing((ProjectStockBalanceDO row) -> !row.getId().equals(commonId))
-                .thenComparing(ProjectStockBalanceDO::getId));
-        Map<Long, Map<String, Object>> snapshots = new LinkedHashMap<>();
-        for (ProjectStockBalanceDO row : balances) snapshots.put(row.getId(), scopeSnapshot(row));
+        ProjectStockBalanceDO selected = null;
+        for (ProjectStockBalanceDO row : balances) {
+            if (warehouse.getCode().equals(row.getWarehouseCode())) selected = row;
+        }
+        BigDecimal change = afterQty.subtract(beforeQty);
         BigDecimal availableChange = afterAvailable.subtract(beforeAvailable);
-        BigDecimal unavailableChange = afterQty.subtract(afterAvailable).subtract(beforeQty.subtract(beforeAvailable));
-        adjustBucket(balances, availableChange, true);
-        adjustBucket(balances, unavailableChange, false);
-        List<Map<String, Object>> changes = new ArrayList<>();
-        for (ProjectStockBalanceDO row : balances) {
-            Map<String, Object> snapshot = snapshots.get(row.getId());
-            if (((BigDecimal) snapshot.get("beforeQty")).compareTo(row.getCurrentQty()) == 0
-                    && ((BigDecimal) snapshot.get("beforeAvailableQty")).compareTo(row.getAvailableQty()) == 0) continue;
-            row.setLockedQty(row.getCurrentQty().subtract(row.getAvailableQty()));
-            row.setVersion((row.getVersion() == null ? 0 : row.getVersion()) + 1);
-            requireWrite(balanceMapper.updateById(row));
-            snapshot.put("afterQty", row.getCurrentQty());
-            snapshot.put("afterAvailableQty", row.getAvailableQty());
-            changes.add(snapshot);
+        if (selected == null) {
+            if (change.signum() < 0 || availableChange.signum() < 0) {
+                throw failure("库存记账失败：所选仓库库存不足");
+            }
+            selected = ProjectStockBalanceDO.builder().materialId(after.getId())
+                    .projectId(ProjectSingleWarehouse.PROJECT_ID).warehouseCode(warehouse.getCode())
+                    .warehouseName(warehouse.getName()).currentQty(BigDecimal.ZERO)
+                    .availableQty(BigDecimal.ZERO).lockedQty(BigDecimal.ZERO)
+                    .unit(after.getUnit()).version(0).build();
+            balances.add(selected);
         }
+        Map<String, Object> snapshot = scopeSnapshot(selected);
+        selected.setCurrentQty(decimal(selected.getCurrentQty()).add(change));
+        selected.setAvailableQty(decimal(selected.getAvailableQty()).add(availableChange));
+        validate(selected.getCurrentQty(), selected.getAvailableQty());
+        selected.setLockedQty(selected.getCurrentQty().subtract(selected.getAvailableQty()));
+        selected.setWarehouseName(warehouse.getName());
+        selected.setVersion((selected.getVersion() == null ? 0 : selected.getVersion()) + 1);
+        requireWrite(selected.getId() == null ? balanceMapper.insert(selected) : balanceMapper.updateById(selected));
         verifyTotals(balances, afterQty, afterAvailable);
-        ledger.setWarehouseCode(ProjectSingleWarehouse.CODE);
-        ledger.setWarehouseName(ProjectSingleWarehouse.NAME);
+        snapshot.put("afterQty", selected.getCurrentQty());
+        snapshot.put("afterAvailableQty", selected.getAvailableQty());
+        ledger.setWarehouseCode(warehouse.getCode());
+        ledger.setWarehouseName(warehouse.getName());
         ledger.setQuantityScope("material");
-        ledger.setScopeChanges(JsonUtils.toJsonString(changes));
+        ledger.setScopeChanges(JsonUtils.toJsonString(java.util.Collections.singletonList(snapshot)));
         fillTotals(ledger, beforeQty, afterQty, beforeAvailable, afterAvailable);
+        log.info("库存总量变动同步完成：物料={}，仓库={}，变动数量={}", after.getId(), warehouse.getCode(), change);
     }
-
-    private void adjustBucket(List<ProjectStockBalanceDO> balances, BigDecimal change, boolean available) {
-        if (change.signum() >= 0) {
-            ProjectStockBalanceDO common = balances.get(0);
-            common.setCurrentQty(decimal(common.getCurrentQty()).add(change));
-            if (available) common.setAvailableQty(decimal(common.getAvailableQty()).add(change));
-            return;
-        }
-        BigDecimal remaining = change.negate();
-        for (ProjectStockBalanceDO row : balances) {
-
-            BigDecimal current = decimal(row.getCurrentQty());
-            BigDecimal free = decimal(row.getAvailableQty());
-            BigDecimal amount = remaining.min(available ? free : current.subtract(free));
-            row.setCurrentQty(current.subtract(amount));
-            if (available) row.setAvailableQty(free.subtract(amount));
-            remaining = remaining.subtract(amount);
-            if (remaining.signum() == 0) return;
-        }
-        throw exception(MATERIAL_STOCK_NOT_ENOUGH);
-    }
-
     private List<ProjectStockBalanceDO> lockedBalances(Long materialId) {
         // 调用方已先锁物料；避免租户SQL改写将ORDER BY移到FOR UPDATE之后。
         List<ProjectStockBalanceDO> balances = balanceMapper.selectList(new LambdaQueryWrapperX<ProjectStockBalanceDO>()
                 .eq(ProjectStockBalanceDO::getMaterialId, materialId).last("FOR UPDATE"));
         for (ProjectStockBalanceDO row : balances) {
             if (!ProjectSingleWarehouse.PROJECT_ID.equals(row.getProjectId())
-                    || !ProjectSingleWarehouse.CODE.equals(row.getWarehouseCode())) {
-                throw new IllegalStateException("存在未归并的库存余额，已取消操作，请先完成默认仓库归并");
+                    || !ProjectSingleWarehouse.isPhysical(row.getWarehouseCode())
+                    || warehouseService.getWarehouseByCode(row.getWarehouseCode()) == null) {
+                throw failure("库存核对失败：存在未归属真实仓库的历史余额，请先核对库存归属");
             }
         }
         balances.sort(Comparator.comparing(ProjectStockBalanceDO::getId));
@@ -146,7 +133,7 @@ public class ProjectUnifiedStockService {
             free = free.add(decimal(row.getAvailableQty()));
         }
         if (sum.compareTo(current) != 0 || free.compareTo(available) != 0)
-            throw new IllegalStateException("物料总库存与默认仓库余额不一致，已取消操作，请先核对库存");
+            throw failure("库存核对失败：物料总库存与各真实仓余额合计不一致，已取消操作");
     }
 
     private Map<String, Object> scopeSnapshot(ProjectStockBalanceDO row) {
@@ -168,11 +155,16 @@ public class ProjectUnifiedStockService {
 
     private void validate(BigDecimal current, BigDecimal available) {
         if (current.signum() < 0 || available.signum() < 0 || available.compareTo(current) > 0)
-            throw exception(MATERIAL_STOCK_NOT_ENOUGH);
+            throw failure("库存记账失败：所选仓库当前库存或可用库存不足");
     }
 
     private void requireWrite(int rows) {
-        if (rows != 1) throw new IllegalStateException("库存同步写入失败，已取消操作");
+        if (rows != 1) throw failure("库存记账失败：库存同步写入数量异常，已取消操作");
+    }
+
+    private ServiceException failure(String message) {
+        log.warn(message);
+        return new ServiceException(BAD_REQUEST.getCode(), message);
     }
 
     private BigDecimal decimal(BigDecimal value) { return value == null ? BigDecimal.ZERO : value; }

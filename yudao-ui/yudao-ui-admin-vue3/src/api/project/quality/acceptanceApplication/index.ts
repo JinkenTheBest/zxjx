@@ -1,5 +1,7 @@
 import request from '@/config/axios'
 
+export const ACCEPTANCE_APPLICATION_CHANGED = 'acceptance-application-changed'
+
 export interface ProjectAcceptanceApplicationPageReqVO extends PageParam {
   acceptanceNo?: string
   projectId?: string
@@ -10,13 +12,21 @@ export interface ProjectAcceptanceApplicationPageReqVO extends PageParam {
 
 export interface ProjectAcceptanceApplicationCreateReqVO {
   projectId: string
-  requestId?: string
+  requestId: string
   batchQty: string
   sourceAcceptanceId?: string
   reworkId?: string
   attachmentUrls?: string[]
   customData?: Record<string, unknown>
   remark?: string
+}
+
+export interface ProjectAcceptanceApplicationCapacityVO {
+  projectId: string
+  projectType: 'REPAIR' | 'PROCESS'
+  productQty: string
+  appliedQty: string
+  remainingQty: string
 }
 
 export interface ProjectAcceptanceApplicationProcessReqVO {
@@ -32,7 +42,15 @@ export interface ProjectAcceptanceApplicationProcessReqVO {
   remark?: string
 }
 
+export interface AcceptanceProgress {
+  inboundStatus: string
+  qualifiedQty?: string | number
+  inboundQty?: string | number
+  reworkStatus: string
+}
+
 export interface ProjectAcceptanceApplicationVO {
+  currentProgress?: AcceptanceProgress
   projectName?: string
   processName?: string
   sourceAcceptanceNo?: string
@@ -79,6 +97,10 @@ export interface ProjectAcceptanceReinspectionOptionVO {
 }
 
 export const ProjectAcceptanceApplicationApi = {
+  getAcceptanceApplicationCapacity: async (projectId: string) =>
+    await request.get<ProjectAcceptanceApplicationCapacityVO>({
+      url: '/project/acceptance-application/capacity', params: { projectId }
+    }),
   getAcceptanceApplicationPage: async (params: ProjectAcceptanceApplicationPageReqVO) =>
     await request.get<PageResult<ProjectAcceptanceApplicationVO[]>>({
       url: '/project/acceptance-application/page',

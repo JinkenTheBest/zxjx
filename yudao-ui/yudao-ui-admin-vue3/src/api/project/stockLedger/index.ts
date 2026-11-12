@@ -1,6 +1,7 @@
 import request from '@/config/axios'
 
 export interface ProjectStockLedgerPageReqVO extends PageParam {
+  warehouseId?: string
   ledgerId?: string
   materialId?: string
   projectId?: string

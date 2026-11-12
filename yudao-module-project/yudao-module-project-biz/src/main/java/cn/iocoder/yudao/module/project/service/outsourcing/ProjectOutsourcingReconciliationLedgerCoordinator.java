@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsour
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingReconciliationLossDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingVirtualOutflowAllocationDO;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostLedgerMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectStockLedgerMapper;
 import cn.iocoder.yudao.module.project.service.cost.ProjectCostLedgerPostReqDTO;
 import cn.iocoder.yudao.module.project.service.cost.ProjectCostLedgerPostingService;
@@ -43,6 +44,9 @@ public class ProjectOutsourcingReconciliationLedgerCoordinator {
     private static final String COST_LOSS = "outsourcing_loss";
     private static final String COST_ADJUSTMENT = "outsourcing_adjustment";
 
+    @javax.annotation.Resource
+    private ProjectBaseMapper projectBaseMapper;
+
     private final ProjectStockBatchPostingService stockPostingService;
     private final ProjectStockLedgerMapper stockLedgerMapper;
     private final ProjectCostLedgerPostingService costPostingService;
@@ -67,6 +71,15 @@ public class ProjectOutsourcingReconciliationLedgerCoordinator {
             ProjectOutsourcingSettlementCalculator.Summary summary, String adjustmentReason) {
         postOriginalCost(reconciliation, COST_SERVICE, summary.getServiceNetAmount(), reconciliation.getRemark());
         postOriginalCost(reconciliation, COST_LOSS, summary.getCompanyLossCost(), reconciliation.getRemark());
+        postOriginalCost(reconciliation, COST_ADJUSTMENT, summary.getAdjustmentAmount(), adjustmentReason);
+    }
+
+    public void postRepairCosts(ProjectOutsourcingReconciliationDO reconciliation,
+            ProjectOutsourcingSettlementCalculator.Summary summary, String adjustmentReason) {
+        if (summary.getCompanyLossCost().signum() != 0 || summary.getVendorLossDeduction().signum() != 0) {
+            throw exception(OUTSOURCING_PERSISTENCE_FAILED);
+        }
+        postOriginalCost(reconciliation, COST_SERVICE, summary.getServiceNetAmount(), reconciliation.getRemark());
         postOriginalCost(reconciliation, COST_ADJUSTMENT, summary.getAdjustmentAmount(), adjustmentReason);
     }
 
@@ -106,6 +119,10 @@ public class ProjectOutsourcingReconciliationLedgerCoordinator {
     public List<LockedCost> lockOriginalCosts(ProjectOutsourcingReconciliationDO reconciliation,
             List<ProjectOutsourcingReconciliationLossDO> losses,
             List<ProjectOutsourcingReconciliationChargeDO> charges) {
+        // 冲销必须在锁原台账之前取得项目锁，与入账及当前读汇总保持相同顺序。
+        if (projectBaseMapper.selectByIdForUpdate(reconciliation.getProjectId()) == null) {
+            throw exception(cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_NOT_EXISTS);
+        }
         Map<String, BigDecimal> amounts = deriveCostAmounts(reconciliation, losses, charges);
         List<ExpectedCost> expected = new ArrayList<>();
         locateOriginalCost(expected, reconciliation, COST_SERVICE, amounts.get(COST_SERVICE));
@@ -210,6 +227,10 @@ public class ProjectOutsourcingReconciliationLedgerCoordinator {
     private Map<String, BigDecimal> deriveCostAmounts(ProjectOutsourcingReconciliationDO reconciliation,
             List<ProjectOutsourcingReconciliationLossDO> losses,
             List<ProjectOutsourcingReconciliationChargeDO> charges) {
+        // 冲销必须在锁原台账之前取得项目锁，与入账及当前读汇总保持相同顺序。
+        if (projectBaseMapper.selectByIdForUpdate(reconciliation.getProjectId()) == null) {
+            throw exception(cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_NOT_EXISTS);
+        }
         Map<String, BigDecimal> amounts = new LinkedHashMap<>();
         amounts.put(COST_SERVICE, BigDecimal.ZERO);
         amounts.put(COST_LOSS, BigDecimal.ZERO);

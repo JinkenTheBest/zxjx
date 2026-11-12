@@ -32,7 +32,8 @@ const virtualIds = {
   upload: '@pc-acceptance-application-upload',
   quantity: '@pc-acceptance-application-quantity',
   utils: '@pc-acceptance-application-utils',
-  dateDisplay: '@pc-acceptance-application-date-display'
+  dateDisplay: '@pc-acceptance-application-date-display',
+  technical: '@pc-acceptance-application-technical'
 }
 
 const LARGE_ID = '9007199254740993'
@@ -42,7 +43,7 @@ const state = {
   permissions: new Set([
     'project:acceptance-application:query',
     'project:acceptance-application:create',
-    'project:acceptance-record:create'
+    'project:acceptance-application:process'
   ]),
   pageCalls: [],
   getCalls: [],
@@ -104,7 +105,7 @@ const compilePage = async () => {
   let source = await readFile(pageFile, 'utf8')
   source = source.replace(
     '<script lang="ts" setup>',
-    `<script lang="ts" setup>\nimport { ref, reactive, computed, onMounted, nextTick } from '${virtualIds.vue}'\nimport { useMessage } from '${virtualIds.element}'`
+    `<script lang="ts" setup>\nimport { ref, reactive, computed, onMounted, nextTick, watch } from '${virtualIds.vue}'\nimport { useMessage } from '${virtualIds.element}'`
   )
   for (const [from, to] of Object.entries({
     '@/api/project/quality/acceptanceApplication': virtualIds.api,
@@ -112,7 +113,8 @@ const compilePage = async () => {
     '@/components/UploadFile/index.vue': virtualIds.upload,
     '@/views/project/shared/quantity.mjs': virtualIds.quantity,
     '@/utils': virtualIds.utils,
-    '@/utils/dateDisplay': virtualIds.dateDisplay
+    '@/utils/dateDisplay': virtualIds.dateDisplay,
+    '@/views/project/shared/ProjectTechnicalFiles.vue': virtualIds.technical
   })) {
     source = source.replaceAll(`'${from}'`, `'${to}'`)
   }
@@ -139,12 +141,20 @@ const compilePage = async () => {
 const virtualPlugin = {
   name: 'pc-acceptance-application-page-test-virtuals',
   resolveId(id) {
+    if (id === './useApplicationCapacity') return path.join(pcRoot, 'src/views/project/quality/acceptanceApplication/useApplicationCapacity.ts')
+    if (id === 'vue') return virtualIds.vue
+    if (id === '@/api/project/quality/acceptanceApplication') return virtualIds.api
     if (Object.values(virtualIds).includes(id)) return id
     if (id.endsWith('/quality/acceptanceApplication/index.vue')) return pagePrefix + pageFile
     return undefined
   },
   async load(id) {
+    if (id.replaceAll('\\', '/').endsWith('/acceptanceApplication/useApplicationCapacity.ts')) {
+      const source = (await readFile(id, 'utf8')).replaceAll("'@/api/project/quality/acceptanceApplication'", `'${virtualIds.api}'`).replaceAll("'vue'", `'${virtualIds.vue}'`)
+      return ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext } }).outputText
+    }
     if (id === virtualIds.vue) return vueBridge
+    if (id === virtualIds.technical) return 'export default { render() { return null } }'
     if (id === virtualIds.element)
       return `export const useMessage = () => ({ success: (message) => globalThis.__acceptanceApplication.messages.push(['success', message]), warning: (message) => globalThis.__acceptanceApplication.messages.push(['warning', message]), error: (message) => globalThis.__acceptanceApplication.messages.push(['error', message]) })`
     if (id === virtualIds.permission)
@@ -162,6 +172,8 @@ const virtualPlugin = {
       return `export const formatDisplayDateTime = (value, emptyText = '—') => value || emptyText`
     if (id === virtualIds.api)
       return `export const ProjectAcceptanceApplicationApi = {
+        getAcceptanceApplicationCapacity: async (id) => { const state = globalThis.__acceptanceApplication; if (state.capacityFailure) throw new Error('数量读取失败'); return state.capacityResponse || { projectId: id, projectType: 'REPAIR', productQty: '100.0000', appliedQty: '40.0000', remainingQty: '60.0000' } },
+        getReinspectionOptionList: async () => [],
         getAcceptanceApplicationPage: async (params) => { const state = globalThis.__acceptanceApplication; state.pageCalls.push((${snapshot.toString()})(params)); if (state.failures.list) throw new Error('列表加载失败'); return { list: state.list, total: state.responseTotal } },
         getAcceptanceApplication: async (id) => { const state = globalThis.__acceptanceApplication; state.getCalls.push(id); return state.list.find((row) => row.id === id) ?? ${JSON.stringify(initialRow)} },
         createAcceptanceApplication: async (data) => { const state = globalThis.__acceptanceApplication; state.createCalls.push(data); if (state.failures.create) { const failure = state.failures.create; if (failure === 'once') state.failures.create = false; throw new Error('创建失败') }; return state.createResponse },
@@ -267,7 +279,7 @@ before(async () => {
 })
 after(async () => { await server?.close() })
 
-const resetState = (permissions = ['project:acceptance-application:query', 'project:acceptance-application:create', 'project:acceptance-record:create']) => {
+const resetState = (permissions = ['project:acceptance-application:query', 'project:acceptance-application:create', 'project:acceptance-application:process']) => {
   state.permissions = new Set(permissions)
   state.pageCalls = []
   state.getCalls = []
@@ -287,6 +299,8 @@ const resetState = (permissions = ['project:acceptance-application:query', 'proj
   state.selectOptions = new Map()
   state.requestSequence = 0
   state.createResponse = LARGE_ID
+  state.capacityResponse = undefined
+  state.capacityFailure = false
   state.formOpen = false
   state.detailOpen = false
   state.failures = { list: false, create: false, submit: false, process: false }
@@ -345,18 +359,59 @@ const serialTest = (name, fn) => test(name, async () => {
   }
 })
 
+serialTest('PH2-020 维修申请读取累计容量且不能超过剩余数量', async () => {
+  const { vm, root } = mountPage(); await flush()
+  await state.buttons.get('acceptance-application-create').click(); await flush()
+  state.fields.get('form-projectId')(LARGE_PROJECT_ID); await flush()
+  assert.match(treeText(root), /累计已申请/)
+  assert.match(treeText(root), /60\.0000/)
+  state.fields.get('form-batchQty')('60.0001')
+  await state.buttons.get('acceptance-application-submit').click(); await flush()
+  assert.equal(state.createCalls.length, 0)
+  assert.match(vm.$.setupState.formErrors.batchQty, /剩余可申请数量/)
+  state.fields.get('form-batchQty')('60.0000')
+  await state.buttons.get('acceptance-application-submit').click(); await flush()
+  assert.equal(state.createCalls[0].batchQty, '60.0000')
+})
+
+serialTest('PH2-020 加工手工初验被拦截并引导末道完成', async () => {
+  const { root } = mountPage(); await flush()
+  state.capacityResponse = { projectId: LARGE_PROJECT_ID, projectType: 'PROCESS', productQty: '100', appliedQty: '0', remainingQty: '100' }
+  await state.buttons.get('acceptance-application-create').click(); await flush()
+  state.fields.get('form-projectId')(LARGE_PROJECT_ID); await flush()
+  state.fields.get('form-batchQty')('100')
+  await state.buttons.get('acceptance-application-submit').click(); await flush()
+  assert.equal(state.createCalls.length, 0)
+  assert.match(treeText(root), /末道工序完成时自动提交/)
+})
+
+serialTest('PH2-020 容量读取失败拒绝提交，重试读取成功后可提交', async () => {
+  const { vm } = mountPage(); await flush()
+  state.capacityFailure = true
+  await state.buttons.get('acceptance-application-create').click(); await flush()
+  state.fields.get('form-projectId')(LARGE_PROJECT_ID); await flush()
+  state.fields.get('form-batchQty')('1')
+  await state.buttons.get('acceptance-application-submit').click(); await flush()
+  assert.equal(state.createCalls.length, 0)
+  assert.match(vm.$.setupState.formErrors.projectId, /数量读取/)
+  state.capacityFailure = false
+  await state.buttons.get('acceptance-capacity-retry').click(); await flush()
+  await state.buttons.get('acceptance-application-submit').click(); await flush()
+  assert.equal(state.createCalls.length, 1)
+})
+
 serialTest('真实菜单树中的验收申请叶子可按路径保留并解析到页面', async () => {
   const businessMenu = await server.ssrLoadModule('/src/store/modules/businessMenu.mjs')
   const routerHelper = await server.ssrLoadModule('/src/utils/routerHelper.ts')
   const menus = [{ id: 7800, parentId: 0, path: '/project', children: [{ id: 7946, parentId: 7800, path: 'acceptance-application', name: '验收申请', component: '', componentName: '', type: 2, visible: true, alwaysShow: true, children: [{ id: 7947, parentId: 7946, path: '', name: '新增', permission: 'project:acceptance-application:create', type: 3 }, { id: 7948, parentId: 7946, path: '', name: '提交处理', permission: 'project:acceptance-application:update', type: 3 }] }] }]
   const filtered = businessMenu.filterBusinessMenus(menus, new Set(['project:acceptance-application:query']))
-  const leaf = filtered[0]?.children.flatMap((group) => group.children || []).find((route) => route.path === '/project/acceptance-application')
+  const leaf = filtered.flatMap((group) => group.children || []).find((route) => route.path === '/project/acceptance-application')
   assert.ok(leaf)
   assert.equal(leaf.name, '验收申请')
   assert.equal(leaf.component, 'project/quality/acceptanceApplication/index')
   assert.equal(leaf.componentName, 'ProjectAcceptanceApplication')
   const generatedRoutes = routerHelper.generateRoute(filtered)
-  const generatedPage = generatedRoutes[0]?.children?.[0]?.children?.[0]
+  const generatedPage = generatedRoutes.flatMap((group) => group.children || []).find((route) => route.path === '/project/acceptance-application')
   assert.equal(generatedPage?.path, '/project/acceptance-application')
   assert.equal(typeof generatedPage?.component, 'function')
   const router = createRouter({ history: createMemoryHistory(), routes: generatedRoutes })
@@ -417,6 +472,7 @@ serialTest('创建入口区分初验与复验，复验双来源高位 Long 严�
   assert.equal(vm.$.setupState.formData.acceptanceType, 'initial')
   assert.ok(state.fields.has('form-acceptanceType'))
   state.fields.get('form-projectId')?.(LARGE_PROJECT_ID)
+  await flush()
   state.fields.get('form-batchQty')?.('12.5000')
   await state.buttons.get('acceptance-application-submit').click()
   await flush()
@@ -429,6 +485,7 @@ serialTest('创建入口区分初验与复验，复验双来源高位 Long 严�
   state.fields.get('form-acceptanceType')?.('reinspection')
   await flush()
   state.fields.get('form-projectId')?.(LARGE_PROJECT_ID)
+  await flush()
   state.fields.get('form-batchQty')?.('12.5000')
   state.fields.get('form-sourceAcceptanceId')?.(LARGE_ID)
   state.fields.get('form-reworkId')?.(LARGE_PROJECT_ID)
@@ -451,6 +508,7 @@ serialTest('创建入口区分初验与复验，复验双来源高位 Long 严�
   state.fields.get('form-acceptanceType')?.('reinspection')
   await flush()
   state.fields.get('form-projectId')?.(LARGE_PROJECT_ID)
+  await flush()
   state.fields.get('form-batchQty')?.('12.5000')
   state.fields.get('form-sourceAcceptanceId')?.(LARGE_ID)
   await state.buttons.get('acceptance-application-submit').click()
@@ -465,6 +523,7 @@ serialTest('同一新建表单失败重试复用冻结 requestId，关闭后重�
   await state.buttons.get('acceptance-application-create').click()
   await flush()
   state.fields.get('form-projectId')?.(LARGE_PROJECT_ID)
+  await flush()
   state.fields.get('form-batchQty')?.('12.5000')
   state.failures.create = 'once'
   await state.buttons.get('acceptance-application-submit').click()
@@ -481,6 +540,7 @@ serialTest('同一新建表单失败重试复用冻结 requestId，关闭后重�
   await state.buttons.get('acceptance-application-create').click()
   await flush()
   state.fields.get('form-projectId')?.(LARGE_PROJECT_ID)
+  await flush()
   state.fields.get('form-batchQty')?.('12.5000')
   await state.buttons.get('acceptance-application-submit').click()
   await flush()
@@ -493,13 +553,14 @@ serialTest('创建接口返回数字 ID 时不误报失败或诱导重复创建'
   await state.buttons.get('acceptance-application-create').click()
   await flush()
   state.fields.get('form-projectId')?.(LARGE_PROJECT_ID)
+  await flush()
   state.fields.get('form-batchQty')?.('30')
   state.createResponse = 12345
   await state.buttons.get('acceptance-application-submit').click()
   await flush()
   assert.equal(state.createCalls.length, 1)
   assert.equal(state.formOpen, false)
-  assert.ok(state.messages.some(([type, message]) => type === 'success' && message === '验收申请已创建'))
+  assert.ok(state.messages.some(([type, message]) => type === 'success' && message === '验收申请已提交，等待检验'))
   assert.equal(state.messages.some(([type]) => type === 'error'), false)
 })
 
@@ -559,6 +620,7 @@ serialTest('真实验收申请页面查询、分页、权限与创建提交行�
   await state.buttons.get('acceptance-application-create').click()
   await flush()
   state.fields.get('form-projectId')?.(LARGE_PROJECT_ID)
+  await flush()
   state.fields.get('form-batchQty')?.('12.5000')
   state.fields.get('form-remark')?.('新建验收申请')
   await state.buttons.get('acceptance-application-submit').click()
@@ -633,6 +695,7 @@ serialTest('无查询权限不请求，列表失败保留旧数据并可重试�
   await state.buttons.get('acceptance-application-create').click()
   await flush()
   state.fields.get('form-projectId')?.(LARGE_PROJECT_ID)
+  await flush()
   state.fields.get('form-batchQty')?.('12.5000')
   state.failures.create = true
   await Promise.all([state.buttons.get('acceptance-application-submit').click(), state.buttons.get('acceptance-application-submit').click()])
@@ -656,4 +719,23 @@ serialTest('验收申请页面挂载新版质量层级并保留列表操作区',
   assert.ok(findNodes(root, (node) => node.props?.class === 'quality-page__data-card').length > 0)
   assert.equal(state.tableData[0].acceptanceNo, 'AC-2026-0001')
   assert.equal(state.buttons.has('acceptance-application-create'), true)
+})
+
+serialTest('PH2-020 详情保留四位数量并回显整个项目申请容量', async () => {
+  const { root } = mountPage(); await flush()
+  state.list[0].batchQty = '0.0001'
+  await state.buttons.get(`acceptance-application-detail-${LARGE_ID}`).click(); await flush()
+  assert.match(treeText(root), /0\.0001/)
+  assert.match(treeText(root), /累计已申请/)
+  assert.match(treeText(root), /60\.0000/)
+})
+
+serialTest('PH2-021 初验详情显示末道来源并保留完整名称提示', async () => {
+  const { root } = mountPage(); await flush()
+  state.list[0].processTaskId = LARGE_ID
+  state.list[0].processName = '末道装配与检验'
+  await state.buttons.get(`acceptance-application-detail-${LARGE_ID}`).click(); await flush()
+  assert.match(treeText(root), /来源工序/)
+  assert.match(treeText(root), /末道装配与检验/)
+  assert.ok(findNodes(root, node => node.props?.title === '末道装配与检验').length > 0)
 })

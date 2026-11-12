@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.bpm.service.task;
 
+import cn.iocoder.yudao.module.bpm.api.event.BpmTaskApproveBeforeEvent;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.convert.Convert;
 import cn.hutool.core.io.FileUtil;
@@ -580,6 +581,8 @@ public class BpmTaskServiceImpl implements BpmTaskService {
         if (instance == null) {
             throw exception(PROCESS_INSTANCE_NOT_EXISTS);
         }
+        BpmTaskApproveBeforeEvent beforeEvent = new BpmTaskApproveBeforeEvent(this).setTask(task).setInstance(instance);
+        applicationEventPublisher.publishEvent(beforeEvent);
         // 1.3 校验签名
         BpmnModel bpmnModel = modelService.getBpmnModelByDefinitionId(task.getProcessDefinitionId());
         Boolean signEnable = parseSignEnable(bpmnModel, task.getTaskDefinitionKey());
@@ -635,6 +638,8 @@ public class BpmTaskServiceImpl implements BpmTaskService {
         if (CollUtil.isNotEmpty(reqVO.getVariables())) { // 合并前端传递的流程变量，以前端为准
             processVariables.putAll(reqVO.getVariables());
         }
+        // 领域服务锁内确认的变量不得被旧实例快照或客户端重新覆盖。
+        processVariables.putAll(beforeEvent.getAuthoritativeVariables());
         if (userId != null) {
             processVariables.put(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_OPERATOR_USER_ID, userId);
         } else {

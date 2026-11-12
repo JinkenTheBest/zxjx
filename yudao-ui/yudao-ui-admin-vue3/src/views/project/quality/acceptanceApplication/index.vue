@@ -120,15 +120,18 @@
         <el-table-column align="center" label="验收类型" prop="acceptanceType" width="100">
           <template #default="{ row }">{{ getAcceptanceTypeLabel(row.acceptanceType) }}</template>
         </el-table-column>
-        <el-table-column align="center" label="项目名称" prop="projectName" width="190"><template #default="{ row }">{{ row.projectName || (row.projectId ? '名称不可用' : '—') }}</template></el-table-column>
+        <el-table-column align="center" label="项目名称" prop="projectName" width="190" show-overflow-tooltip><template #default="{ row }">{{ row.projectName || (row.projectId ? '名称不可用' : '—') }}</template></el-table-column>
         <el-table-column align="center" label="申请人" prop="applicantUserName" width="110"><template #default="{ row }">{{ row.applicantUserName || (row.applicantUserId ? '名称不可用' : '未记录申请人') }}</template></el-table-column>
         <el-table-column align="center" label="申请时间" prop="applyTime" width="180" :formatter="(row) => displayDateTime(row.applyTime, '未记录申请时间')" />
-        <el-table-column align="right" label="批次数量" prop="batchQty" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
+        <el-table-column align="right" label="批次数量" prop="batchQty" width="120" show-overflow-tooltip />
         <el-table-column align="center" label="结果" prop="result" width="90">
           <template #default="{ row }"><span :class="`quality-status quality-status--${row.result || 'unknown'}`">{{ getInspectionResult(row) }}</span></template>
         </el-table-column>
-        <el-table-column align="center" label="状态" prop="status" width="110">
+        <el-table-column align="center" label="原申请状态" prop="status" width="120">
           <template #default="{ row }"><span :class="`quality-status quality-status--${row.status}`">{{ getStatusLabel(row.status) }}</span></template>
+        </el-table-column>
+        <el-table-column label="当前进度" min-width="260">
+          <template #default="{ row }"><AcceptanceProgress :progress="row.currentProgress" /></template>
         </el-table-column>
         <el-table-column align="center" fixed="right" label="操作" width="210">
           <template #default="{ row }">
@@ -179,30 +182,38 @@
         <el-button plain type="primary" @click="retryDetail">重试</el-button>
       </div>
       <article v-if="detail" class="application-detail">
+<ProjectTechnicalFiles :project-id="detail.projectId" :refresh-key="detail" />
         <header class="application-detail__header">
           <div>
             <span>验收申请</span>
-            <strong>{{ detail.acceptanceNo || '单号不可用' }}</strong>
+            <strong class="application-ellipsis" :title="detail.acceptanceNo">{{ detail.acceptanceNo || '单号不可用' }}</strong>
             <small>第 {{ detail.roundNo || '-' }} 轮</small>
           </div>
           <div class="application-detail__status">
-            <span :class="`quality-status quality-status--${detail.status}`">{{ getStatusLabel(detail.status) }}</span>
+            <span :class="`quality-status quality-status--${detail.status}`">原申请状态：{{ getStatusLabel(detail.status) }}</span>
             <span :class="`quality-status quality-status--${detail.result || 'unknown'}`">{{ getInspectionResult(detail) }}</span>
           </div>
         </header>
 
+        <section class="application-detail__section">
+          <h3>当前进度</h3>
+          <AcceptanceProgress :progress="detail.currentProgress" />
+        </section>
         <div class="application-detail__metrics">
-          <div><span>批次数量</span><strong>{{ formatDecimalDisplay(detail.batchQty) }}</strong></div>
-          <div><span>合格数量</span><strong>{{ formatDecimalDisplay(detail.qualifiedQty, '-') }}</strong></div>
-          <div><span>不合格数量</span><strong>{{ formatDecimalDisplay(detail.unqualifiedQty, '-') }}</strong></div>
+          <div><span>批次数量</span><strong>{{ detail.batchQty ?? '—' }}</strong></div>
+          <div><span>合格数量</span><strong>{{ detail.qualifiedQty ?? '—' }}</strong></div>
+          <div><span>不合格数量</span><strong>{{ detail.unqualifiedQty ?? '—' }}</strong></div>
           <div><span>整单返修</span><strong>{{ detail.fullRework ? '是' : '否' }}</strong></div>
         </div>
 
+        <p v-if="detailCapacity">项目数量 {{ displayQuantity(detailCapacity.productQty) }} · 累计已申请 {{ displayQuantity(detailCapacity.appliedQty) }} · 剩余可申请 {{ displayQuantity(detailCapacity.remainingQty) }}</p>
+        <el-alert v-if="detailCapacityError" :title="detailCapacityError" type="error" :closable="false" />
         <section class="application-detail__section">
           <div class="application-detail__section-title"><span>01</span><h3>申请与来源</h3></div>
           <dl class="application-detail__grid">
             <div><dt>申请类型</dt><dd>{{ getAcceptanceTypeLabel(detail.acceptanceType) }}</dd></div>
-            <div><dt>项目名称</dt><dd>{{ detail.projectName || (detail.projectId ? '名称不可用' : '—') }}</dd></div>
+            <div><dt>项目名称</dt><dd class="application-ellipsis" :title="detail.projectName">{{ detail.projectName || (detail.projectId ? '名称不可用' : '—') }}</dd></div>
+            <div v-if="detail.processTaskId"><dt>来源工序</dt><dd class="application-ellipsis" :title="detail.processName || detail.processTaskId">{{ detail.processName || detail.processTaskId }}</dd></div>
             <div><dt>申请人</dt><dd>{{ detail.applicantUserName || (detail.applicantUserId ? '名称不可用' : '未记录申请人') }}</dd></div>
             <div><dt>申请时间</dt><dd>{{ displayDateTime(detail.applyTime, '未记录申请时间') }}</dd></div>
             <div><dt>来源验收申请单号</dt><dd>{{ detail.sourceAcceptanceNo || (detail.sourceAcceptanceId ? '单号不可用' : '—') }}</dd></div>
@@ -309,12 +320,27 @@
         <el-form-item :error="formErrors.projectId" label="项目" prop="projectId">
           <ProjectSelect
             v-model="formData.projectId"
+            :project-type="formData.acceptanceType === 'initial' ? 'REPAIR' : undefined"
             data-field="form-projectId"
             placeholder="请先选择项目"
             scope="tenant"
             @change="handleAcceptanceProjectChange"
           />
         </el-form-item>
+        <div v-if="formData.acceptanceType === 'initial'" class="application-form__wide application-capacity">
+          <div class="application-capacity__note">
+            <p>加工初验在末道工序完成时自动提交；此处办理维修分批初验。</p>
+            <p>维修首批提交即锁定整个项目普通工费，未验收部分也不能追加；返工工费另行登记。</p>
+          </div>
+          <p v-if="capacityLoading">正在读取验收申请数量…</p>
+          <el-alert v-else-if="capacityError" :title="capacityError" type="error" :closable="false" />
+          <el-button v-if="capacityError" data-test="acceptance-capacity-retry" @click="reloadCapacity">重试数量读取</el-button>
+          <div v-if="applicationCapacity" class="application-capacity__metrics">
+            <div><span>项目数量</span><strong>{{ displayQuantity(applicationCapacity.productQty) }}</strong></div>
+            <div><span>累计已申请</span><strong>{{ displayQuantity(applicationCapacity.appliedQty) }}</strong></div>
+            <div class="application-capacity__remaining"><span>剩余可申请</span><strong>{{ displayQuantity(applicationCapacity.remainingQty) }}</strong></div>
+          </div>
+        </div>
         <el-form-item :error="formErrors.batchQty" label="批次数量" prop="batchQty">
           <el-input v-model="formData.batchQty" :disabled="formData.acceptanceType === 'reinspection'" :placeholder="formData.acceptanceType === 'reinspection' ? '由返工记录回填' : '请输入初验批次数量'" data-field="form-batchQty" inputmode="decimal" />
         </el-form-item>
@@ -407,11 +433,15 @@
 </template>
 
 <script lang="ts" setup>
+import AcceptanceProgress from './AcceptanceProgress.vue'
+import { useEmitt } from '@/hooks/web/useEmitt'
+import ProjectTechnicalFiles from '@/views/project/shared/ProjectTechnicalFiles.vue'
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
 import type { FormInstance } from 'element-plus'
 import {
   ProjectAcceptanceApplicationApi,
+  ACCEPTANCE_APPLICATION_CHANGED,
   type ProjectAcceptanceApplicationCreateReqVO,
   type ProjectAcceptanceApplicationPageReqVO,
   type ProjectAcceptanceApplicationProcessReqVO,
@@ -421,10 +451,13 @@ import {
 import { generateUUID } from '@/utils'
 import { checkPermi } from '@/utils/permission'
 import { sumScaledQuantities, toScaledQuantity } from '@/views/project/shared/quantity.mjs'
+import { useApplicationCapacity } from './useApplicationCapacity'
 
 defineOptions({ name: 'ProjectAcceptanceApplication' })
 
 const LONG_MAX = '9223372036854775807'
+const displayQuantity = (value: string | number) => String(value).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1')
+const { emitter } = useEmitt()
 const statusOptions = [
   { value: 'draft', label: '草稿' },
   { value: 'submitted', label: '待检验' },
@@ -530,6 +563,10 @@ const detailLoading = ref(false)
 const detailErrorMessage = ref('')
 const detailId = ref<string>()
 const detail = ref<ProjectAcceptanceApplicationVO>()
+const { capacity: detailCapacity, error: detailCapacityError } = useApplicationCapacity(
+  () => detail.value?.projectId,
+  () => detailDialogVisible.value && detail.value?.acceptanceType === 'initial'
+)
 const detailRequestId = ref(0)
 const loadDetail = async (id: string) => {
   const requestId = ++detailRequestId.value
@@ -571,6 +608,7 @@ const submitApplication = async (id: string) => {
     if ((await ProjectAcceptanceApplicationApi.submitAcceptanceApplication({ id })) !== true)
       throw new Error('验收申请提交未成功')
     message.success('验收申请已提交')
+    emitter.emit(ACCEPTANCE_APPLICATION_CHANGED)
     await getList()
     if (detailId.value === id) await loadDetail(id)
   } catch (error) {
@@ -624,6 +662,10 @@ const formData = reactive<FormData>({
   customData: {},
   remark: ''
 })
+const { capacity: applicationCapacity, loading: capacityLoading, error: capacityError, reload: reloadCapacity } = useApplicationCapacity(
+  () => formData.projectId,
+  () => formDialogVisible.value && formMode.value === 'create' && formData.acceptanceType === 'initial'
+)
 const reinspectionOptions = ref<ProjectAcceptanceReinspectionOptionVO[]>([])
 const reinspectionOptionsLoading = ref(false)
 const reinspectionOptionsError = ref('')
@@ -802,6 +844,15 @@ const validateForm = () => {
     else formData.projectId = project.value
   }
   if (!isDecimal(formData.batchQty, true)) formErrors.batchQty = '批次数量必须大于 0，且最多填写 4 位小数'
+  if (formMode.value === 'create' && formData.acceptanceType === 'initial') {
+    if (capacityLoading.value || capacityError.value || !applicationCapacity.value) {
+      formErrors.projectId = capacityError.value || '请等待验收数量读取完成后再提交'
+    } else if (applicationCapacity.value.projectType !== 'REPAIR') {
+      formErrors.projectId = '加工初验在末道工序完成时自动提交'
+    } else if (!formErrors.batchQty && toScaledQuantity(formData.batchQty) > toScaledQuantity(applicationCapacity.value.remainingQty)) {
+    formErrors.batchQty = `本次数量超过剩余可申请数量 ${displayQuantity(applicationCapacity.value.remainingQty)}`
+    }
+  }
   if (formMode.value === 'create' && formData.acceptanceType === 'reinspection') {
     const sourceAcceptance = normalizeLong(formData.sourceAcceptanceId)
     const rework = normalizeLong(formData.reworkId)
@@ -852,6 +903,7 @@ const submitForm = async () => {
       const id = await ProjectAcceptanceApplicationApi.createAcceptanceApplication(data)
       if (!id || !normalizeLong(id).value) throw new Error('验收申请创建未返回有效 ID')
       message.success('验收申请已提交，等待检验')
+      emitter.emit(ACCEPTANCE_APPLICATION_CHANGED)
     } else {
       const data: ProjectAcceptanceApplicationProcessReqVO = {
         id: formData.id || '',
@@ -868,6 +920,7 @@ const submitForm = async () => {
       if ((await ProjectAcceptanceApplicationApi.processAcceptanceApplication(data)) !== true)
         throw new Error('验收申请处理未成功')
       message.success('验收申请已处理')
+      emitter.emit(ACCEPTANCE_APPLICATION_CHANGED)
     }
     const updatedId = formData.id
     closeForm(true)
@@ -1035,6 +1088,8 @@ onMounted(() => {
 .quality-status--unknown { color: var(--ui-navy-800, #173f73); background: #edf3fb; }
 
 .application-detail { display: grid; gap: 14px; }
+.application-ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.application-detail__header > div:first-child { min-width: 0; }
 .application-detail__header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px; border-radius: 14px; color: #fff; background: var(--ui-navy-950, #06244a); }
 .application-detail__header > div:first-child { display: grid; gap: 4px; }
 .application-detail__header span,
@@ -1082,6 +1137,15 @@ onMounted(() => {
 .application-form__section-title strong { color: var(--ui-navy-950, #06244a); font-size: 14px; }
 .application-form__section-title small { color: var(--ui-text-secondary, #60738d); font-size: 12px; }
 .application-form__wide { grid-column: 1 / -1; }
+.application-capacity { display: grid; gap: 16px; margin-bottom: 24px; }
+.application-capacity__note { display: grid; gap: 8px; padding: 14px 16px; border-radius: 8px; background: #f8fafc; color: var(--ui-text-secondary, #60738d); font-size: 13px; line-height: 1.8; }
+.application-capacity__note p { margin: 0; }
+.application-capacity__metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.application-capacity__metrics > div { display: grid; align-content: start; gap: 10px; min-width: 0; padding: 16px; border-radius: 8px; background: #f6f8fb; }
+.application-capacity__metrics span { color: var(--ui-text-secondary, #60738d); font-size: 13px; }
+.application-capacity__metrics strong { color: var(--ui-navy-950, #06244a); font-size: 24px; line-height: 1.3; overflow-wrap: anywhere; }
+.application-capacity__metrics .application-capacity__remaining { background: #eaf3ff; }
+.application-capacity__remaining strong { color: var(--ui-blue-600, #2878e8); }
 .application-form :deep(.el-form-item__label) { color: var(--ui-text, #102a4c); font-size: 13px; font-weight: 600; }
 .application-form__section > :deep(.el-form-item:last-child) { margin-bottom: 0; }
 

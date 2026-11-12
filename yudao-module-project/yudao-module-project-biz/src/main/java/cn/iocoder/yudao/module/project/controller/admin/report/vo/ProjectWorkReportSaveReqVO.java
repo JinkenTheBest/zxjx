@@ -3,9 +3,7 @@ package cn.iocoder.yudao.module.project.controller.admin.report.vo;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
-import javax.validation.constraints.DecimalMax;
 import javax.validation.constraints.DecimalMin;
-import javax.validation.constraints.NotEmpty;
 import javax.validation.constraints.NotNull;
 import javax.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -29,37 +27,29 @@ public class ProjectWorkReportSaveReqVO {
     private Long processTaskId;
 
     @Schema(description = "Reporter user ID", requiredMode = Schema.RequiredMode.REQUIRED, example = "3001")
-    @NotNull(message = "Reporter cannot be empty")
     private Long reportUserId;
 
     @Schema(description = "Reporter department ID", requiredMode = Schema.RequiredMode.REQUIRED, example = "4001")
-    @NotNull(message = "Reporter department cannot be empty")
     private Long reportDeptId;
 
     @Schema(description = "Report date", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "Report date cannot be empty")
     private LocalDate reportDate;
 
-    @Schema(description = "Work hours", requiredMode = Schema.RequiredMode.REQUIRED, example = "4.50")
-    @NotNull(message = "Work hours cannot be empty")
-    @DecimalMin(value = "0.0001", message = "Work hours must be greater than 0")
+    @Schema(description = "历史兼容字段，服务端忽略客户端工时")
     private BigDecimal workHours;
 
-    @Schema(description = "Completed quantity", example = "2.0000")
-    @DecimalMin(value = "0.0000", message = "Completed quantity cannot be negative")
+    @Schema(description = "本次完成数量", requiredMode = Schema.RequiredMode.REQUIRED, example = "2.0000")
+    @NotNull(message = "数量报工失败：本次数量不能为空")
+    @DecimalMin(value = "0", inclusive = false, message = "数量报工失败：本次数量必须大于0")
     @javax.validation.constraints.Digits(integer = 14, fraction = 4,
-            message = "Completed quantity supports up to 14 integer digits and 4 decimals")
+            message = "数量报工失败：本次数量最多14位整数和4位小数")
     private BigDecimal completedQty;
 
-    @Schema(description = "Process progress after this report", requiredMode = Schema.RequiredMode.REQUIRED,
-            example = "45.5000")
-    @NotNull(message = "Progress cannot be empty")
-    @DecimalMin(value = "0.0000", message = "Progress cannot be less than 0")
-    @DecimalMax(value = "100.0000", message = "Progress cannot be greater than 100")
+    @Schema(description = "历史兼容字段，服务端按数量计算进度")
     private BigDecimal progressPercent;
 
-    @Schema(description = "Report content", requiredMode = Schema.RequiredMode.REQUIRED, example = "Disassembly done")
-    @NotEmpty(message = "Report content cannot be empty")
+    @Schema(description = "选填工作内容", example = "Disassembly done")
     private String reportContent;
 
     @Schema(description = "Problem description", example = "Waiting for spare parts")

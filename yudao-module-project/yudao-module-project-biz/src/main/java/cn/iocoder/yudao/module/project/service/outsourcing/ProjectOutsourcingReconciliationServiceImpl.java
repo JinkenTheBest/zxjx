@@ -1,16 +1,16 @@
 package cn.iocoder.yudao.module.project.service.outsourcing;
 
 import cn.iocoder.yudao.module.project.service.project.ProjectStatsService;
+import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.project.service.outsourcing.policy.ProjectOutsourcingVirtualFlowPolicy;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingCommandDedupDO;
-import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingIssueLotFactDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingIssueItemDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingOrderDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingOrderItemDO;
-import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingReceiptServiceFactDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingReceiptItemDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingReconciliationCancelSnapshotDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingReconciliationChargeDO;
@@ -23,14 +23,12 @@ import cn.iocoder.yudao.module.project.dal.mysql.operationlog.ProjectOperationLo
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingIssueItemMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingOrderItemMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingOrderMapper;
-import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingOutputCostAllocationMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingReceiptItemMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingReconciliationCancelSnapshotMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingReconciliationChargeMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingReconciliationLossMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingReconciliationMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingVirtualOutflowAllocationMapper;
-import cn.iocoder.yudao.module.project.service.material.ProjectStockMutationDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingActionDTO;
@@ -56,8 +54,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_ORDER_ITEM_INVALID;
@@ -80,11 +76,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
     private static final String REVERSED = "REVERSED";
     private static final String PENDING_RECONCILIATION = "PENDING_RECONCILIATION";
     private static final String RECONCILED = "RECONCILED";
-    private static final String PARTIALLY_RECEIVED = "PARTIALLY_RECEIVED";
-    private static final String IN_PROGRESS = "IN_PROGRESS";
-    private static final String RELEASED = "RELEASED";
     private static final String OTHER_ADJUSTMENT = "OTHER_ADJUSTMENT";
-    private static final String PROCESSED_OUTPUT = "PROCESSED_OUTPUT";
     private static final BigDecimal ZERO_MONEY = new BigDecimal("0.00");
     private static final BigDecimal ZERO_QUANTITY = new BigDecimal("0.0000");
 
@@ -96,13 +88,14 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
     @Resource private ProjectOutsourcingOrderItemMapper orderItemMapper;
     @Resource private ProjectOutsourcingIssueItemMapper issueItemMapper;
     @Resource private ProjectOutsourcingReceiptItemMapper receiptItemMapper;
-    @Resource private ProjectOutsourcingOutputCostAllocationMapper outputCostAllocationMapper;
+
     @Resource private ProjectOutsourcingVirtualOutflowAllocationMapper virtualAllocationMapper;
     @Resource private ProjectStockLedgerMapper stockLedgerMapper;
     @Resource private ProjectCostLedgerMapper costLedgerMapper;
     @Resource private ProjectOperationLogMapper operationLogMapper;
     @Resource private ProjectOutsourcingReconciliationDedupCoordinator dedupCoordinator;
-    @Resource private ProjectOutsourcingReconciliationPostingPlanner postingPlanner;
+    @Resource private ProjectOutsourcingRepairSettlementPlanner repairSettlementPlanner;
+    @Resource private ProjectOutsourcingRepairQuantityService repairQuantityService;
     @Resource private ProjectOutsourcingReconciliationLedgerCoordinator ledgerCoordinator;
     @Resource private ProjectStatsService projectStatsService;
     @Resource private ProjectOutsourcingReconciliationPolicy reconciliationPolicy;
@@ -126,7 +119,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         ProjectOutsourcingOrderDO order = requireLockedOrder(request.getOrderId());
         reconciliationPolicy.requireDraftableOrder(order);
         List<ProjectOutsourcingOrderItemDO> orderItems = orderItemMapper.selectListByOrderIdForUpdate(order.getId());
-        reconciliationPolicy.validateLossInputs(request.getLosses(), indexItems(orderItems));
+        requireNoLosses(request.getLosses());
         ProjectOutsourcingReconciliationDO reconciliation = ProjectOutsourcingReconciliationDO.builder()
                 .reconciliationNo(request.getReconciliationNo()).orderId(order.getId())
                 .projectId(order.getProjectId()).status(DRAFT).activeSlot(1)
@@ -149,7 +142,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
                 chargeMapper.selectListByReconciliationId(reconciliation.getId());
         List<ProjectOutsourcingReconciliationCancelSnapshotDO> persistedSnapshots =
                 cancelSnapshotMapper.selectListByReconciliationId(reconciliation.getId());
-        createLog(reconciliation, "outsourcing_reconciliation_create", "Create outsourcing reconciliation",
+        createLog(reconciliation, "outsourcing_reconciliation_create", "创建外协对账",
                 null, operatorUserId, Collections.emptyMap(),
                 snapshotAssembler.snapshot(reconciliation, persistedLosses, persistedCharges, persistedSnapshots));
         dedupCoordinator.complete(command, reconciliation.getId(), DRAFT);
@@ -172,7 +165,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         reconciliationPolicy.requireDraft(reconciliation);
         reconciliationPolicy.requireDraftableOrder(order);
         List<ProjectOutsourcingOrderItemDO> orderItems = orderItemMapper.selectListByOrderIdForUpdate(order.getId());
-        reconciliationPolicy.validateLossInputs(request.getLosses(), indexItems(orderItems));
+        requireNoLosses(request.getLosses());
         List<ProjectOutsourcingReconciliationChargeDO> oldCharges =
                 chargeMapper.selectListByReconciliationIdForUpdate(reconciliation.getId());
         List<ProjectOutsourcingReconciliationLossDO> oldLosses =
@@ -197,7 +190,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
                 chargeMapper.selectListByReconciliationId(reconciliation.getId());
         List<ProjectOutsourcingReconciliationCancelSnapshotDO> persistedSnapshots =
                 cancelSnapshotMapper.selectListByReconciliationId(reconciliation.getId());
-        createLog(reconciliation, "outsourcing_reconciliation_update", "Update outsourcing reconciliation",
+        createLog(reconciliation, "outsourcing_reconciliation_update", "修改外协对账",
                 null, operatorUserId, before,
                 snapshotAssembler.snapshot(reconciliation, persistedLosses, persistedCharges, persistedSnapshots));
         dedupCoordinator.complete(command, reconciliation.getId(), DRAFT);
@@ -231,7 +224,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         requireExactRows(chargeMapper.deleteByReconciliationId(reconciliationId), charges.size());
         requireExactRows(lossMapper.deleteByReconciliationId(reconciliationId), losses.size());
         requireSingleRow(reconciliationMapper.softDeleteDraftAndReleaseSlot(reconciliationId, operatorUserId));
-        createLog(reconciliation, "outsourcing_reconciliation_delete", "Delete outsourcing reconciliation",
+        createLog(reconciliation, "outsourcing_reconciliation_delete", "删除外协对账",
                 reason, operatorUserId, snapshotAssembler.snapshot(reconciliation, losses, charges, snapshots),
                 Collections.emptyMap());
         dedupCoordinator.complete(command, reconciliationId, "DELETED");
@@ -256,7 +249,6 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         reconciliationPolicy.requireDraftableOrder(order);
 
         List<ProjectOutsourcingOrderItemDO> orderItems = orderItemMapper.selectListByOrderIdForUpdate(order.getId());
-        Map<Long, ProjectOutsourcingOrderItemDO> itemById = indexItems(orderItems);
         List<ProjectOutsourcingReconciliationLossDO> losses =
                 lossMapper.selectListByReconciliationIdForUpdate(reconciliationId);
         List<ProjectOutsourcingReconciliationChargeDO> draftCharges =
@@ -266,33 +258,22 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         if (!draftSnapshots.isEmpty()) {
             throw exception(OUTSOURCING_RECONCILIATION_STATUS_INVALID);
         }
-        reconciliationPolicy.validatePersistedLosses(losses, itemById);
+        requireNoLosses(losses);
         String adjustmentReason = reconciliationPolicy.requireDraftAdjustment(
                 reconciliation.getAdjustmentAmount(), draftCharges);
 
-        List<Long> inputIds = itemIds(orderItems, "INPUT");
-        List<Long> allIds = itemIds(orderItems, null);
-        List<Long> processedIds = settlementItemIds(orderItems, PROCESSED_OUTPUT);
-        List<ProjectOutsourcingIssueLotFactDO> issueFacts =
-                issueItemMapper.selectConfirmedIssueLotFactsByOrderItemIdsForUpdate(inputIds);
-        Map<Long, BigDecimal> receiptAllocated = virtualAllocationMapper
-                .sumConfirmedReceiptAllocatedQuantityBySourceIssueItemIdsForUpdate(issueItemIds(issueFacts));
-        Map<Long, BigDecimal> receiptQuantities =
-                receiptItemMapper.sumConfirmedNetQuantityByOrderItemIdsForUpdate(allIds);
-        List<ProjectOutsourcingReceiptServiceFactDO> processedFacts = outputCostAllocationMapper
-                .selectConfirmedReceiptServiceFactsByOrderItemIdsForUpdate(processedIds);
-
-        ProjectOutsourcingReconciliationPostingPlanner.Plan plan = postingPlanner.prepare(
-                reconciliation, order, orderItems, losses, issueFacts, receiptAllocated,
-                receiptQuantities, processedFacts, adjustmentReason);
+        Map<Long, BigDecimal> receiptQuantities = receiptItemMapper
+                .sumConfirmedNetQuantityByOrderItemIdsForUpdate(itemIds(orderItems, null));
+        ProjectOutsourcingRepairSettlementPlanner.Plan plan = repairSettlementPlanner.prepare(
+                reconciliation, orderItems, repairQuantityService.issued(orderItems), receiptQuantities, adjustmentReason);
         ProjectOutsourcingSettlementCalculator.Summary summary = plan.getSummary();
 
         requireExactRows(chargeMapper.deleteByReconciliationId(reconciliationId), draftCharges.size());
-        persistLossFacts(plan.getLossValuations(), operatorUserId);
+
         persistCharges(plan.getCharges());
         applyCancellationSnapshots(plan.getCancelSnapshots());
-        ledgerCoordinator.postLossStock(action.getRequestId(), reconciliationId, plan.getStockMutations());
-        ledgerCoordinator.postOriginalCosts(reconciliation, summary, adjustmentReason);
+
+        ledgerCoordinator.postRepairCosts(reconciliation, summary, adjustmentReason);
         projectStatsService.recalculateProjectCost(reconciliation.getProjectId());
 
         LocalDateTime confirmedAt = LocalDateTime.now();
@@ -308,7 +289,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
                 chargeMapper.selectListByReconciliationId(reconciliationId);
         List<ProjectOutsourcingReconciliationCancelSnapshotDO> persistedSnapshots =
                 cancelSnapshotMapper.selectListByReconciliationId(reconciliationId);
-        createLog(reconciliation, "outsourcing_reconciliation_confirm", "Confirm outsourcing reconciliation",
+        createLog(reconciliation, "outsourcing_reconciliation_confirm", "确认外协对账",
                 reason, operatorUserId,
                 snapshotAssembler.snapshot(visible, losses, draftCharges, draftSnapshots),
                 snapshotAssembler.snapshotWithSummary(
@@ -344,13 +325,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
                 chargeMapper.selectListByReconciliationIdForUpdate(reconciliationId);
         List<ProjectOutsourcingReconciliationCancelSnapshotDO> snapshots =
                 cancelSnapshotMapper.selectListByReconciliationIdForUpdate(reconciliationId);
-        List<ProjectOutsourcingVirtualOutflowAllocationDO> frozenAllocations =
-                virtualAllocationMapper.selectListByOutflowForUpdate(BUSINESS_TYPE, reconciliationId);
-        ledgerCoordinator.validateFrozenAllocations(losses, frozenAllocations);
-
-        List<ProjectStockMutationDTO> reverseStock = ledgerCoordinator.lockAndBuildReverseStock(
-                reconciliation, order, losses, indexItems(orderItems));
-        ledgerCoordinator.postReverseStock(action.getRequestId(), reconciliationId, reverseStock);
+        requireNoLosses(losses);
         List<ProjectOutsourcingReconciliationLedgerCoordinator.LockedCost> originalCosts =
                 ledgerCoordinator.lockOriginalCosts(reconciliation, losses, charges);
         ledgerCoordinator.postReverseCosts(reconciliation, originalCosts, reason);
@@ -358,10 +333,10 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         restoreCancellationSnapshots(snapshots, orderItems);
         requireSingleRow(reconciliationMapper.markReversed(
                 reconciliationId, action.getRequestId(), operatorUserId, LocalDateTime.now(), reason));
-        recomputeOrderAfterReverse(order, orderItems);
+        repairQuantityService.refreshOrderStatus(order, orderItems);
         reconciliation.setStatus(REVERSED);
         reconciliation.setActiveSlot(null);
-        createLog(reconciliation, "outsourcing_reconciliation_reverse", "Reverse outsourcing reconciliation",
+        createLog(reconciliation, "outsourcing_reconciliation_reverse", "冲销外协对账",
                 reason, operatorUserId, snapshotAssembler.snapshot(visible, losses, charges, snapshots),
                 snapshotAssembler.snapshot(reconciliation, losses, charges, snapshots));
         dedupCoordinator.complete(command, reconciliationId, REVERSED);
@@ -386,6 +361,10 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         List<ProjectOutsourcingOrderItemDO> orderItems = orderItemMapper.selectListByOrderId(order.getId());
         List<ProjectOutsourcingReconciliationLossDO> losses =
                 lossMapper.selectListByReconciliationId(id);
+        // 原费用与反向费用均限定本单来源 ID，沿用租户和项目数据权限。
+        List<ProjectCostLedgerDO> costLedgers = new ArrayList<>(
+                costLedgerMapper.selectListBySource(COST_SOURCE_TYPE, id));
+        costLedgers.addAll(costLedgerMapper.selectListBySource("outsourcing_reconciliation_reverse", id));
         return ProjectOutsourcingReconciliationDetailDTO.builder()
                 .reconciliation(reconciliation)
                 .orderType(order.getOrderType())
@@ -395,7 +374,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
                 .inputQuantityFacts(buildInputQuantityFacts(order.getOrderType(), orderItems, losses))
                 .lossAllocations(virtualAllocationMapper.selectListByOutflow(BUSINESS_TYPE, id))
                 .stockLedgers(stockLedgerMapper.selectListByBiz(BUSINESS_TYPE, id))
-                .costLedgers(costLedgerMapper.selectListBySource(COST_SOURCE_TYPE, id))
+                .costLedgers(costLedgers)
                 .operationLogs(operationLogMapper.selectListByObjectCodeAndBizId(OBJECT_CODE, id))
                 .build();
     }
@@ -476,30 +455,6 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         return result;
     }
 
-    private void persistLossFacts(
-            List<ProjectOutsourcingReconciliationPostingPlanner.LossValuation> prepared,
-            Long operatorUserId) {
-        for (ProjectOutsourcingReconciliationPostingPlanner.LossValuation value : prepared) {
-            requireSingleRow(lossMapper.updateValuation(
-                    value.getLoss().getId(), value.getUnitCost(), value.getAmount(), operatorUserId));
-            value.getLoss().setUnitCost(value.getUnitCost());
-            value.getLoss().setAmount(value.getAmount());
-            for (ProjectOutsourcingAllocationService.VirtualOutflowAllocation allocation : value.getAllocations()) {
-                ProjectOutsourcingVirtualOutflowAllocationDO row =
-                        ProjectOutsourcingVirtualOutflowAllocationDO.builder().outflowType(BUSINESS_TYPE)
-                                .outflowId(value.getLoss().getReconciliationId())
-                                .outflowItemId(value.getLoss().getId())
-                                .sourceIssueItemId(allocation.getSourceIssueItemId())
-                                .sourceStockLedgerId(allocation.getSourceStockLedgerId())
-                                .quantity(allocation.getQuantity()).unitCost(allocation.getUnitCost())
-                                .amount(allocation.getAmount()).build();
-                row.setTenantId(TenantContextHolder.getRequiredTenantId());
-                requireSingleRow(virtualAllocationMapper.insert(row));
-                requireGeneratedId(row.getId());
-            }
-        }
-    }
-
     private void persistCharges(List<ProjectOutsourcingReconciliationChargeDO> charges) {
         for (ProjectOutsourcingReconciliationChargeDO charge : charges) {
             charge.setTenantId(TenantContextHolder.getRequiredTenantId());
@@ -533,37 +488,6 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         }
     }
 
-    private void recomputeOrderAfterReverse(ProjectOutsourcingOrderDO order,
-                                            List<ProjectOutsourcingOrderItemDO> orderItems) {
-        List<Long> outputIds = itemIds(orderItems, "OUTPUT");
-        Map<Long, BigDecimal> receipts = receiptItemMapper
-                .sumConfirmedNetQuantityByOrderItemIdsForUpdate(outputIds);
-        boolean hasReceipt = receipts.values().stream().anyMatch(value -> value != null && value.signum() > 0);
-        String target;
-        if (hasReceipt) {
-            boolean complete = true;
-            for (ProjectOutsourcingOrderItemDO item : orderItems) {
-                if (!"OUTPUT".equals(item.getItemRole())) {
-                    continue;
-                }
-                BigDecimal cancelled = item.getCancelledQuantity() == null
-                        ? BigDecimal.ZERO : item.getCancelledQuantity();
-                BigDecimal required = item.getPlannedQuantity().subtract(cancelled);
-                BigDecimal received = receipts.getOrDefault(item.getId(), BigDecimal.ZERO);
-                complete &= received.compareTo(required) >= 0;
-            }
-            target = complete ? PENDING_RECONCILIATION : PARTIALLY_RECEIVED;
-        } else {
-            List<ProjectOutsourcingIssueLotFactDO> issues = issueItemMapper
-                    .selectConfirmedIssueLotFactsByOrderItemIdsForUpdate(itemIds(orderItems, "INPUT"));
-            boolean hasIssue = issues.stream().anyMatch(value -> value.getIssuedQuantity() != null
-                    && value.getIssuedQuantity().signum() > 0);
-            target = hasIssue ? IN_PROGRESS : RELEASED;
-        }
-        statePolicy.validateOrderTransition(RECONCILED, target);
-        requireSingleRow(orderMapper.updateStatus(order.getId(), RECONCILED, target));
-    }
-
     private void transitionOrderToReconciled(ProjectOutsourcingOrderDO order) {
         String current = order.getStatus();
         if (!PENDING_RECONCILIATION.equals(current)) {
@@ -572,6 +496,13 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         }
         statePolicy.validateOrderTransition(PENDING_RECONCILIATION, RECONCILED);
         requireSingleRow(orderMapper.updateStatus(order.getId(), PENDING_RECONCILIATION, RECONCILED));
+    }
+
+    private void requireNoLosses(List<?> losses) {
+        if (losses != null && !losses.isEmpty()) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "外协维修对账失败：不允许登记损耗，未修好产品请登记返回" );
+        }
     }
 
     private void persistDraftChildren(Long id, List<ProjectOutsourcingReconciliationLossDTO> losses,
@@ -616,24 +547,6 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         return ids;
     }
 
-    private List<Long> settlementItemIds(List<ProjectOutsourcingOrderItemDO> items, String basis) {
-        List<Long> ids = new ArrayList<>();
-        for (ProjectOutsourcingOrderItemDO item : items) {
-            if (basis.equals(item.getSettlementBasis())) {
-                ids.add(item.getId());
-            }
-        }
-        return ids;
-    }
-
-    private List<Long> issueItemIds(List<ProjectOutsourcingIssueLotFactDO> facts) {
-        Set<Long> ids = new TreeSet<>();
-        for (ProjectOutsourcingIssueLotFactDO fact : facts) {
-            ids.add(fact.getIssueItemId());
-        }
-        return new ArrayList<>(ids);
-    }
-
     private ProjectOutsourcingReconciliationDO requireVisible(Long id) {
         ProjectOutsourcingReconciliationDO value = reconciliationMapper.selectVisibleById(id);
         if (value == null) {
@@ -666,6 +579,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         if (value == null) {
             throw exception(OUTSOURCING_ORDER_NOT_EXISTS);
         }
+        ProjectOutsourcingVirtualFlowPolicy.requireWritable(value);
         return value;
     }
 

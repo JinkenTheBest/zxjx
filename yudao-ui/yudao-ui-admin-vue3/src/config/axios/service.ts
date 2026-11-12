@@ -51,6 +51,19 @@ const service: AxiosInstance = axios.create({
   }
 })
 
+const normalizeFailure = (cause: unknown, action = '本次操作'): Error => {
+  const message = getBusinessErrorMessage(cause, action)
+  const failure = cause instanceof Error ? cause : new Error(message)
+  const response = (failure as AxiosError<{ msg?: unknown; message?: unknown }>).response
+  console.error('请求失败原始原因：', failure.message, response?.data?.msg || response?.data?.message)
+  failure.message = message
+  if (response?.data && typeof response.data === 'object' && !Array.isArray(response.data)) {
+    response.data.msg = message
+    if ('message' in response.data) response.data.message = message
+  }
+  return failure
+}
+
 // request拦截器
 service.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
@@ -98,160 +111,162 @@ service.interceptors.request.use(
         }
       } catch (error) {
         console.error('请求数据加密失败:', error)
-        throw error
+        throw new Error('请求数据处理失败：加密未完成，请重试')
       }
     }
     return config
   },
   (error: AxiosError) => {
     // Do something with request error
-    console.log(error) // for debug
-    return Promise.reject(error)
+    return Promise.reject(normalizeFailure(error, '发送请求'))
   }
 )
 
 // response 拦截器
 service.interceptors.response.use(
   async (response: AxiosResponse<any>) => {
-    let { data } = response
-    const config = response.config
-    const suppressBusinessError = Boolean((config as any).suppressBusinessError)
-    if (!data) {
-      // 返回“[HTTP]请求没有返回值”;
-      throw new Error()
-    }
+    try {
+      let { data } = response
+      const config = response.config
+      const suppressBusinessError = Boolean((config as any).suppressBusinessError)
+      if (!data) {
+        // 返回“[HTTP]请求没有返回值”;
+        throw new Error('服务响应读取失败：未收到响应数据，请重试')
+      }
 
-    // 检查是否需要解密响应数据
-    const encryptHeader = ApiEncrypt.getEncryptHeader()
-    const isEncryptResponse =
-      response.headers[encryptHeader] === 'true' ||
-      response.headers[encryptHeader.toLowerCase()] === 'true'
-    if (isEncryptResponse && typeof data === 'string') {
-      try {
-        // 解密响应数据
-        data = ApiEncrypt.decryptResponse(data)
-      } catch (error) {
-        console.error('响应数据解密失败:', error)
-        throw new Error('响应数据解密失败: ' + (error as Error).message)
-      }
-    }
-
-    // 未设置状态码则默认成功状态
-    // 二进制数据则直接返回，例如说 Excel 导出
-    if (
-      response.request.responseType === 'blob' ||
-      response.request.responseType === 'arraybuffer'
-    ) {
-      // 注意：如果导出的响应为 json，说明可能失败了，不直接返回进行下载
-      if (response.data.type !== 'application/json') {
-        return response.data
-      }
-      data = await new Response(response.data).json()
-    }
-    const code = data.code ?? result_code
-    // 获取错误信息
-    const msg = data.msg || errorCode[code] || errorCode['default']
-    if (ignoreMsgs.indexOf(msg) !== -1) {
-      // 如果是忽略的错误码，直接返回 msg 异常
-      return Promise.reject(msg)
-    } else if (code === 401) {
-      if ((config as any)[replayedRequestKey]) {
-        return await handleAuthorized()
-      }
-      // 如果未认证，并且未进行刷新令牌，说明可能是访问令牌过期了
-      if (!isRefreshToken) {
-        const failedAccessToken = getAccessToken()
-        const failedRefreshToken = getRefreshToken()
-        isRefreshToken = true
+      // 检查是否需要解密响应数据
+      const encryptHeader = ApiEncrypt.getEncryptHeader()
+      const isEncryptResponse =
+        response.headers[encryptHeader] === 'true' ||
+        response.headers[encryptHeader.toLowerCase()] === 'true'
+      if (isEncryptResponse && typeof data === 'string') {
         try {
-          // 1. 如果获取不到刷新令牌，则只能执行登出操作
-          if (!getRefreshToken()) {
-            return await handleAuthorized(failedAccessToken)
-          }
-          // 2. 进行刷新访问令牌
-          const refreshTokenRes = await refreshToken()
-          if (
-            getAccessToken() !== failedAccessToken ||
-            getRefreshToken() !== failedRefreshToken
-          ) {
-            throw new Error('认证会话已切换，终止旧请求')
-          }
-          // 2.1 刷新成功，则回放队列的请求 + 当前请求
-          setToken(refreshTokenRes.data.data)
-          config.headers!.Authorization = 'Bearer ' + getAccessToken()
-          const queuedRequests = requestList
-          requestList = []
-          queuedRequests.forEach(({ resolve }) => {
-            resolve()
-          })
-          ;(config as any)[replayedRequestKey] = true
-          if ((config!.headers || {}).isEncrypt) {
-            (config!.headers || {}).isEncrypted = true
-          }
-          return service(config)
+          // 解密响应数据
+          data = ApiEncrypt.decryptResponse(data)
         } catch (error) {
-          const queuedRequests = requestList
-          requestList = []
-          queuedRequests.forEach(({ reject }) => {
-            reject(error)
-          })
-          if (
-            getAccessToken() !== failedAccessToken ||
-            getRefreshToken() !== failedRefreshToken
-          ) {
-            return Promise.reject(error)
+          console.error('响应数据解密失败:', error)
+          throw new Error('服务响应读取失败：解密未完成，请重试')
+        }
+      }
+
+      // 未设置状态码则默认成功状态
+      // 二进制数据则直接返回，例如说 Excel 导出
+      if (
+        response.request.responseType === 'blob' ||
+        response.request.responseType === 'arraybuffer'
+      ) {
+        // 注意：如果导出的响应为 json，说明可能失败了，不直接返回进行下载
+        if (response.data.type !== 'application/json') {
+          return response.data
+        }
+        data = await new Response(response.data).json()
+      }
+      const code = data.code ?? result_code
+      // 获取错误信息
+      const msg = data.msg || errorCode[code] || errorCode['default']
+      if (code !== 0 && code !== 200) console.error('业务请求失败：', msg)
+      if (ignoreMsgs.indexOf(msg) !== -1) {
+        // 如果是忽略的错误码，直接返回 msg 异常
+        return Promise.reject(msg)
+      } else if (code === 401) {
+        if ((config as any)[replayedRequestKey]) {
+          return await handleAuthorized()
+        }
+        // 如果未认证，并且未进行刷新令牌，说明可能是访问令牌过期了
+        if (!isRefreshToken) {
+          const failedAccessToken = getAccessToken()
+          const failedRefreshToken = getRefreshToken()
+          isRefreshToken = true
+          try {
+            // 1. 如果获取不到刷新令牌，则只能执行登出操作
+            if (!getRefreshToken()) {
+              return await handleAuthorized(failedAccessToken)
+            }
+            // 2. 进行刷新访问令牌
+            const refreshTokenRes = await refreshToken()
+            if (
+              getAccessToken() !== failedAccessToken ||
+              getRefreshToken() !== failedRefreshToken
+            ) {
+              throw new Error('认证会话已切换，终止旧请求')
+            }
+            // 2.1 刷新成功，则回放队列的请求 + 当前请求
+            setToken(refreshTokenRes.data.data)
+            config.headers!.Authorization = 'Bearer ' + getAccessToken()
+            const queuedRequests = requestList
+            requestList = []
+            queuedRequests.forEach(({ resolve }) => {
+              resolve()
+            })
+            ;(config as any)[replayedRequestKey] = true
+            if ((config!.headers || {}).isEncrypt) {
+              (config!.headers || {}).isEncrypted = true
+            }
+            return service(config)
+          } catch (error) {
+            const refreshError = normalizeFailure(error, '刷新登录状态')
+            const queuedRequests = requestList
+            requestList = []
+            queuedRequests.forEach(({ reject }) => {
+              reject(refreshError)
+            })
+            if (
+              getAccessToken() !== failedAccessToken ||
+              getRefreshToken() !== failedRefreshToken
+            ) {
+              return Promise.reject(refreshError)
+            }
+            // 提示是否要登出。即不回放当前请求！不然会形成递归
+            return await handleAuthorized(failedAccessToken)
+          } finally {
+            requestList = []
+            isRefreshToken = false
           }
-          // 提示是否要登出。即不回放当前请求！不然会形成递归
-          return await handleAuthorized(failedAccessToken)
-        } finally {
-          requestList = []
-          isRefreshToken = false
-        }
-      } else {
-        // 添加到队列，等待刷新获取到新的令牌
-        return new Promise((resolve, reject) => {
-          requestList.push({
-            resolve: () => {
-              ;(config as any)[replayedRequestKey] = true
-              config.headers!.Authorization = 'Bearer ' + getAccessToken() // 让每个请求携带自定义token 请根据实际情况自行修改
-              resolve(service(config))
-            },
-            reject
+        } else {
+          // 添加到队列，等待刷新获取到新的令牌
+          return new Promise((resolve, reject) => {
+            requestList.push({
+              resolve: () => {
+                ;(config as any)[replayedRequestKey] = true
+                config.headers!.Authorization = 'Bearer ' + getAccessToken() // 让每个请求携带自定义token 请根据实际情况自行修改
+                resolve(service(config))
+              },
+              reject
+            })
           })
-        })
-      }
-    } else if (code === 500) {
-      const businessMessage = getBusinessErrorMessage(msg)
-      if (!suppressBusinessError) ElMessage.error(businessMessage)
-      return Promise.reject(new Error(businessMessage))
-    } else if (code === 901) {
-      const businessMessage = getBusinessErrorMessage(msg)
-      if (!suppressBusinessError) ElMessage.error(businessMessage)
-      return Promise.reject(new Error(businessMessage))
-    } else if (code !== 0 && code !== 200) {
-      if (msg === '无效的刷新令牌') {
-        // hard coding：忽略这个提示，直接登出
-        console.log(msg)
-        return handleAuthorized()
-      } else {
+        }
+      } else if (code === 500) {
+        const businessMessage = getBusinessErrorMessage(msg)
+        if (!suppressBusinessError) ElMessage.error(businessMessage)
+        return Promise.reject(new Error(businessMessage))
+      } else if (code === 901) {
+        const businessMessage = getBusinessErrorMessage(msg)
+        if (!suppressBusinessError) ElMessage.error(businessMessage)
+        return Promise.reject(new Error(businessMessage))
+      } else if (code !== 0 && code !== 200) {
+        if (msg === '无效的刷新令牌') {
+          // hard coding：忽略这个提示，直接登出
+          console.log(msg)
+          return handleAuthorized()
+        }
+        const businessMessage = getBusinessErrorMessage(msg, undefined, code)
         if (!suppressBusinessError) {
-          ElNotification.error({
-            title: '操作未完成',
-            message: getBusinessErrorMessage(msg)
-          })
+          ElNotification.error({ title: '操作未完成', message: businessMessage })
         }
+        return Promise.reject(Object.assign(new Error(businessMessage), { code }))
+      } else {
+        return data
       }
-      return Promise.reject(new Error(getBusinessErrorMessage(msg)))
-    } else {
-      return data
+    } catch (cause) {
+      throw normalizeFailure(cause, '读取服务响应')
     }
   },
   (error: AxiosError) => {
-    console.error('Request failed', error)
+    const failure = normalizeFailure(error)
     if (!(error.config as any)?.suppressBusinessError) {
-      ElMessage.error(getBusinessErrorMessage(error))
+      ElMessage.error(failure.message)
     }
-    return Promise.reject(error)
+    return Promise.reject(failure)
   }
 )
 

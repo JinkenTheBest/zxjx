@@ -29,8 +29,9 @@ public class ProjectBaseSaveReqVO {
     @Schema(description = "项目类型：维修/制作", example = "REPAIR", allowableValues = {"REPAIR", "PROCESS"})
     private String projectType;
 
-    @Schema(description = "客户名称", example = "山西某煤矿")
-    private String customerName;
+    @Schema(description = "客户 ID", requiredMode = Schema.RequiredMode.REQUIRED)
+    @NotNull(message = "项目客户关联失败：必须选择客户")
+    private Long customerId;
 
     @Schema(description = "产品名称", example = "液压支架")
     private String productName;
@@ -58,8 +59,8 @@ public class ProjectBaseSaveReqVO {
     @NotEmpty(message = "项目状态不能为空")
     private String status;
 
-    @Schema(description = "合同金额，正数且最多两位小数", example = "120000.00")
-    @DecimalMin(value = "0.01", message = "合同金额必须大于 0")
+    @Schema(description = "合同金额，可留空，非负且最多两位小数", example = "120000.00")
+    @DecimalMin(value = "0", message = "合同金额不能小于 0")
     @Digits(integer = 16, fraction = 2, message = "合同金额最多 16 位整数且 2 位小数")
     private BigDecimal contractAmount;
 
@@ -80,6 +81,9 @@ public class ProjectBaseSaveReqVO {
 
     @Schema(description = "开工日期")
     private LocalDate startDate;
+
+    @Schema(description = "回厂日期（选填）")
+    private LocalDate returnToFactoryDate;
 
     @Schema(description = "计划完工日期")
     private LocalDate planFinishDate;

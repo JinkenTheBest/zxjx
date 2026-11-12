@@ -1,0 +1,111 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import ts from 'typescript'
+import * as Vue from 'vue'
+import * as VueRouter from 'vue-router'
+import { parse, compileScript } from 'vue/compiler-sfc'
+import { createLatestRequest } from '../../src/views/project/foundation/latestRequest.mjs'
+import * as rules from '../../src/views/project/materialRequisition/materialRequisitionRules.mjs'
+
+// Real API modules/SFCs; lifecycle cases use real Router/RouterView/KeepAlive.
+// HTTP, Element controls and unrelated child components remain explicit test adapters.
+const read = path => readFileSync(new URL(`../../src/${path}`, import.meta.url), 'utf8')
+const ID = '9223372036854775806', GROUP = '9223372036854775805', OTHER = '9223372036854775804'
+const monthly = (groupId = GROUP) => ({ groupId, expenseMonth: '2026-10', expenseType: 'manufacturing', version: '7', confirmedTotalAmount: '600.00', totalBasis: '0.00', projectAmount: '0.00', companyAmount: '600.00', allocatedTotal: '600.00', allocations: [] })
+const company = (sourceType = 'MONTHLY_EXPENSE', sourceDocumentId = GROUP) => ({ id: ID, sourceType, sourceDocumentId, sourceId: sourceDocumentId, sourceDocumentNo: sourceType === 'MATERIAL_REQUISITION' ? 'LL-真实-01' : null, sourceExpenseMonth: '2026-10', sourceExpenseType: 'manufacturing', costType: sourceType === 'MATERIAL_REQUISITION' ? 'material' : '车间费用', amount: '600.00', occurDate: '2026-10-01', operatorUserId: '186', createTime: '2026-10-29' })
+const record = { id: ID, groupId: GROUP, expenseMonth: '2026-10', expenseType: 'manufacturing', totalAmount: '100.00', status: 'pending' }
+const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
+const host = {
+  patchProp: (node, key, old, value) => { node.props[key] = value },
+  insert(node, parent, anchor) { if (node.parent) host.remove(node); node.parent = parent; const i = anchor ? parent.children.indexOf(anchor) : -1; if (i < 0) parent.children.push(node); else parent.children.splice(i, 0, node) },
+  remove(node) { if (node.parent) node.parent.children.splice(node.parent.children.indexOf(node), 1); node.parent = null },
+  createElement: type => ({ type, props: {}, children: [], text: '' }), createText: text => ({ type: '#text', props: {}, children: [], text }), createComment: () => ({ type: '#comment', props: {}, children: [], text: '' }),
+  setText: (node, text) => { node.text = text }, setElementText: (node, text) => { node.text = text; node.children = [] }, parentNode: node => node.parent, nextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1], setScopeId() {}, insertStaticContent() { throw new Error('禁止静态HTML替身') }
+}
+const renderer = Vue.createRenderer(host)
+const find = (node, predicate) => [...(predicate(node) ? [node] : []), ...node.children.flatMap(child => find(child, predicate))]
+const text = node => [node.text || '', ...node.children.map(text)].join(' ')
+const button = (root, label) => find(root, n => n.type === 'button' && text(n).includes(label))[0]
+const flush = async () => { for (let i = 0; i < 12; i++) { await Promise.resolve(); await Vue.nextTick() } }
+const click = async node => { assert.ok(node, '真实SFC须显示来源按钮'); assert.equal(!!node.props.disabled, false); await node.props.onClick(); await flush() }
+function mount(page = 'monthly', options = {}) {
+  const state = { permissions: Vue.reactive(new Set(options.permissions || ['project:company-cost:query', 'project:material-requisition:query', 'project:monthly-expense:query', 'project:monthly-expense:update', 'project:monthly-expense:confirm'])), calls: [], routes: [], queue: options.queue || {}, company: options.company || company(), route: Vue.reactive({ name: 'ProjectMaterialRequisition', fullPath: '/project/material-requisition', query: options.query || {} }), warnings: [] }
+  const request = async args => {
+    state.calls.push(structuredClone(args)); const endpoint = args.url.split('/').at(-1), key = `${args.url.includes('company-cost') ? 'company-' : ''}${endpoint}`
+    if (state.queue[key]?.length) { const result = state.queue[key].shift(); if (result instanceof Error) throw result; return await result }
+    if (args.url.includes('company-cost')) return endpoint === 'page' ? { list: [state.company], total: 1 } : endpoint === 'summary' ? { totalAmount: '600.00', totalCount: 1 } : state.company
+    if (endpoint === 'group-get') return monthly(args.params.groupId)
+    if (endpoint === 'history-page') return { list: [{ id: '88', actionType: 'monthly_expense_update', operateTime: '2026-10-29', beforeSnapshot: { monthly: { ...monthly(args.params.groupId), companyAmount: '500.00' } }, afterSnapshot: { monthly: monthly(args.params.groupId) } }], total: 1 }
+    return { record, monthly: monthly() }
+  }
+  let router = { push: async value => { state.routes.push(value) } }
+  const routing = options.realRouting ? VueRouter : { useRoute: () => state.route, useRouter: () => router }
+  const imports = { vue: Vue, 'vue-router': routing, '@/config/axios': { __esModule: true, default: { get: request, post: request, put: request } }, '@/utils/permission': { checkPermi: permissions => permissions.some(p => state.permissions.has(p)) }, '@/utils/numberDisplay': { formatDecimalDisplay: value => String(value) }, '@/views/project/foundation/latestRequest.mjs': { createLatestRequest }, './materialRequisitionRules.mjs': rules, '../warehouse/warehouseBatchDisplay': { formatBatchAmount: value => String(value) }, '@/views/project/shared/businessDisplay': { formatBusinessName: (name, id) => name || String(id) }, '@/views/project/shared/confirmProjectAction.mjs': { confirmProjectAction: async () => true } }
+  const evaluate = source => {
+    const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, module = { exports: {} }
+    const globals = { ...Object.fromEntries(Object.entries(Vue).filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key) && key !== 'default')), useRouter: routing.useRouter, useRoute: routing.useRoute, useMessage: () => ({ success() {}, confirm: async () => true }) }
+    new Function('require', 'module', 'exports', ...Object.keys(globals), code)(name => { assert.ok(name in imports, `未声明依赖 ${name}`); return imports[name] }, module, module.exports, ...Object.values(globals))
+    return module.exports
+  }
+  imports['@/utils/dateDisplay'] = evaluate(read('utils/dateDisplay.ts'))
+  imports['@/api/project/companyCost'] = evaluate(read('api/project/companyCost/index.ts'))
+  imports['@/api/project/monthlyExpense'] = evaluate(read('api/project/monthlyExpense/index.ts'))
+  const Plain = { inheritAttrs: false, setup: (_, { attrs, slots }) => () => Vue.h('div', attrs, slots.default?.()) }
+  const blank = { __esModule: true, default: Plain }
+  for (const name of ['ProjectApplicationApprovalActions', 'ProjectAttachmentPanel', 'ProjectOperationLogPanel', 'ProjectApprovalTracePanel', 'FilterUserSelect', 'FilterDeptSelect', 'ApprovalProcessSettings']) imports[`@/views/project/shared/${name}.vue`] = blank
+  imports['./MaterialRequisitionForm.vue'] = blank; imports['./MaterialRequisitionOutboundResult.vue'] = blank; imports['./CompanyCostForm.vue'] = blank
+  imports['@/api/project/materialRequisition'] = { ProjectMaterialRequisitionApi: { getRequisitionPage: async args => { state.calls.push({ url: 'material-page', params: args }); return { list: [], total: 0 } }, getRequisition: async id => { state.calls.push({ url: 'material-get', params: { id } }); return state.queue.material?.length ? await state.queue.material.shift() : { id, requisitionNo: 'LL-真实-01', ownerType: 'COMPANY', items: [] } }, getVersionChain: async id => { state.calls.push({ url: 'material-version', params: { id } }); return state.queue.version?.length ? await state.queue.version.shift() : [] } } }
+  const component = path => { const { descriptor } = parse(read(path)); return evaluate(compileScript(descriptor, { id: path, inlineTemplate: true, templateOptions: { compilerOptions: { hoistStatic: false } } }).content).default }
+  const Monthly = component('views/project/monthlyExpense/MonthlyExpenseDetail.vue')
+  imports['../monthlyExpense/MonthlyExpenseDetail.vue'] = { __esModule: true, default: Monthly }
+  const Detail = component('views/project/companyCost/CompanyCostDetail.vue')
+  imports['./CompanyCostDetail.vue'] = { __esModule: true, default: Detail }
+  let Root = page === 'monthly' ? Monthly : page === 'detail' ? Detail : component(`views/project/${page === 'material' ? 'materialRequisition' : 'companyCost'}/index.vue`)
+  if (options.realRouting) {
+    router = VueRouter.createRouter({ history: VueRouter.createMemoryHistory(), routes: [{ path: '/', component: Plain }, { path: '/project/material-requisition', name: 'ProjectMaterialRequisition', component: Root }, { path: '/foreign', name: 'Foreign', component: Plain }] })
+    Root = { setup: () => () => Vue.h(VueRouter.RouterView, null, { default: ({ Component, route }) => options.keepAlive ? Vue.h(Vue.KeepAlive, { include: ['ProjectMaterialRequisition'] }, () => Component ? Vue.cloneVNode(Component, { key: route.fullPath }) : null) : Component ? Vue.cloneVNode(Component, { key: route.fullPath }) : null }) }
+  }
+  const app = renderer.createApp(Root)
+  if (options.realRouting) { app.use(router); void router.push('/') }
+  for (const name of ['ContentWrap', 'ElForm', 'ElFormItem', 'ElTag', 'ElDescriptions', 'ElDescriptionsItem', 'ElInput', 'ElSelect', 'ElOption', 'ElDatePicker', 'ElEmpty', 'Pagination', 'ProjectSelect', 'Icon']) app.component(name, Plain)
+  app.component('ElButton', { inheritAttrs: false, props: ['disabled'], setup: (props, { attrs, slots }) => () => Vue.h('button', { ...attrs, disabled: props.disabled }, slots.default?.()) })
+  app.component('ElAlert', { props: ['title'], setup: props => () => Vue.h('alert', props.title) })
+  for (const name of ['Dialog', 'ElDrawer']) app.component(name, { props: ['modelValue', 'title'], emits: ['update:modelValue', 'closed'], setup: (props, { slots, emit }) => () => props.modelValue ? Vue.h('dialog', { title: props.title, onClose: () => { emit('update:modelValue', false); emit('closed') } }, [slots.header?.(), slots.default?.(), slots.footer?.()]) : null })
+  app.component('ElTable', { props: ['data'], setup: (props, { slots }) => { Vue.provide('rows', Vue.computed(() => props.data || [])); return () => Vue.h('table', slots.default?.()) } })
+  app.component('ElTableColumn', { props: ['prop', 'label'], setup: (props, { slots }) => { const rows = Vue.inject('rows'); return () => Vue.h('column', [props.label, ...rows.value.map((row, $index) => Vue.h('cell', slots.default?.({ row, $index }) || String(row[props.prop] ?? '')))]) } })
+  app.directive('loading', {}); app.directive('hasPermi', {}); app.config.warnHandler = warning => state.warnings.push(warning); app.config.errorHandler = error => { throw error }
+  const root = { type: 'root', props: {}, children: [] }, vm = app.mount(root)
+  return { root, vm, state, router, api: imports['@/api/project/companyCost'], unmount: () => { app.unmount(); assert.deepEqual(state.warnings, [], '真实SFC挂载不得遗漏依赖或产生Vue警告') } }
+}
+
+test('分组真实API/SFC按groupId查询当前与历史，保留600与历史500，无record及编辑确认', async () => {
+  const h = mount(); try { assert.equal(typeof h.vm.openGroup, 'function'); await h.vm.openGroup(GROUP); await flush(); assert.match(text(h.root), /600.00/); assert.equal(button(h.root, '修改金额'), undefined); assert.equal(button(h.root, '确认费用'), undefined); assert.deepEqual(h.state.calls[0], { url: '/project/monthly-expense/group-get', params: { groupId: GROUP } }); await click(button(h.root, '操作历史')); assert.ok(h.state.calls.some(c => c.url.endsWith('/history-page') && c.params.groupId === GROUP)); assert.equal(h.state.calls.some(c => c.url.endsWith('/get')), false); await click(button(h.root, '查看变更')); assert.match(text(h.root), /500.00/); assert.match(text(h.root), /600.00/); } finally { h.unmount() }
+})
+test('旧record模式仍按不同recordId读取并保留原编辑确认', async () => { const h = mount(); try { await h.vm.open(ID); await flush(); assert.equal(h.state.calls[0].params.id, ID); assert.ok(button(h.root, '修改金额')); assert.ok(button(h.root, '确认费用')); } finally { h.unmount() } })
+test('分组无权限与非法长ID不请求，不用record兜底', async () => { const h = mount('monthly', { permissions: [] }); try { await h.vm.openGroup(GROUP); assert.equal(h.state.calls.length, 0); assert.match(text(h.root), /权限/); h.state.permissions.add('project:monthly-expense:query'); for (const id of [0, Number(GROUP), '', 'x', '9223372036854775808']) { await h.vm.openGroup(id); assert.equal(h.state.calls.length, 0); assert.match(text(h.root), /标识/); } } finally { h.unmount() } })
+test('分组错误/缺结果/错归属显性中文，不展示技术异常', async () => { const h = mount(); try { for (const result of [new Error('SQL_PRIVATE'), null, monthly(OTHER)]) { h.state.queue['group-get'] = [result]; await h.vm.openGroup(GROUP); await flush(); assert.match(text(h.root), /查询失败/); assert.doesNotMatch(text(h.root), /SQL_PRIVATE/); assert.doesNotMatch(text(h.root), /600.00/); } } finally { h.unmount() } })
+test('分组关闭、换源与撤权后的晚响应不覆盖', async () => { const h = mount(); try { const a = deferred(); h.state.queue['group-get'] = [a.promise]; const loading = h.vm.openGroup(GROUP); await flush(); find(h.root, n => n.type === 'dialog')[0].props.onClose(); a.resolve(monthly()); await loading; await flush(); assert.doesNotMatch(text(h.root), /600.00/); const b = deferred(); h.state.queue['group-get'] = [b.promise]; const old = h.vm.openGroup(GROUP); await h.vm.openGroup(OTHER); b.resolve(monthly()); await old; await flush(); assert.ok(h.state.calls.some(c => c.params.groupId === OTHER)); const c = deferred(); h.state.queue['group-get'] = [c.promise]; const denied = h.vm.openGroup(GROUP); h.state.permissions.clear(); c.resolve(monthly()); await denied; await flush(); assert.doesNotMatch(text(h.root), /600.00/); assert.match(text(h.root), /查询失败|权限/); } finally { h.unmount() } })
+test('列表来源显示真实单号并精确导航实际领料路由，派生material为中文', async () => { const h = mount('list', { company: company('MATERIAL_REQUISITION', ID) }); try { await flush(); await click(button(h.root, 'LL-真实-01')); assert.deepEqual(h.state.routes, [{ name: 'ProjectMaterialRequisition', query: { id: ID } }]); assert.match(text(h.root), /材料/); assert.doesNotMatch(text(h.root), /\bmaterial\b/); } finally { h.unmount() } })
+test('公司详情来源组打开真实group，不将groupId当作recordId', async () => { const h = mount('detail'); try { await h.vm.open(ID); await flush(); await click(button(h.root, '2026-10')); assert.ok(h.state.calls.some(c => c.url.endsWith('/group-get') && c.params.groupId === GROUP)); assert.equal(h.state.calls.some(c => c.url === '/project/monthly-expense/get'), false); } finally { h.unmount() } })
+test('只有公司权限不打开源；未知/缺ID来源明确中文', async () => { const h = mount('detail', { permissions: ['project:company-cost:query'] }); try { await assert.rejects(h.vm.openSource(company()), /权限/); assert.equal(h.state.calls.length, 0); h.state.permissions.add('project:monthly-expense:query'); for (const value of [company('OTHER'), company('MONTHLY_EXPENSE', undefined), company('MONTHLY_EXPENSE', Number(GROUP))]) { if (value.sourceType === 'MONTHLY_EXPENSE' && typeof value.sourceDocumentId !== 'number') delete value.sourceDocumentId; await assert.rejects(h.vm.openSource(value), /来源/); } assert.equal(h.state.calls.length, 0); } finally { h.unmount() } })
+test('公司详情撤权晚响应不展示，手工自由类型无来源跳转', async () => { const h = mount('detail', { company: { ...company('MANUAL'), costType: 'material' } }); try { const a = deferred(); h.state.queue['company-get'] = [a.promise]; const load = h.vm.open(ID); h.state.permissions.clear(); a.resolve(company()); await load; await flush(); assert.doesNotMatch(text(h.root), /600.00/); h.state.permissions.add('project:company-cost:query'); await h.vm.open(ID); await flush(); assert.match(text(h.root), /material/); assert.equal(button(h.root, '查看来源'), undefined); } finally { h.unmount() } })
+test('真实领料SFC接路由长ID并读取详情；缺原权限不请求源', async () => { const h = mount('material', { query: { id: ID } }); try { await flush(); assert.ok(h.state.calls.some(c => c.url === 'material-get' && c.params.id === ID)); assert.match(text(h.root), /LL-真实-01/); } finally { h.unmount() } const denied = mount('material', { query: { id: ID }, permissions: ['project:company-cost:query'] }); try { await flush(); assert.equal(denied.state.calls.some(c => c.url === 'material-get' || c.url === 'material-version'), false); assert.match(text(denied.root), /权限/); } finally { denied.unmount() } })
+test('列表读取失败与来源失败各自展示，旧表格不绕过列表失败分支', async () => { const h = mount('list', { company: company('MATERIAL_REQUISITION', ID) }); try { await flush(); assert.match(text(h.root), /LL-真实-01/); h.state.queue['company-page'] = [new Error('OFFLINE')]; await click(button(h.root, '刷新')); assert.match(text(h.root), /列表查询失败/); assert.doesNotMatch(text(h.root), /LL-真实-01/); } finally { h.unmount() } })
+test('无领料query的来源路由不额外请求领料列表', async () => { const h = mount('material', { query: { id: ID }, permissions: ['project:company-cost:query'] }); try { await flush(); assert.deepEqual(h.state.calls, []); } finally { h.unmount() } })
+test('领料版本链在撤权后晚返回不得展示', async () => { const later = deferred(); const h = mount('material', { query: { id: ID }, queue: { version: [later.promise] } }); try { await flush(); h.state.permissions.clear(); later.resolve([{ id: ID, requisitionNo: '不应泄漏的版本' }]); await flush(); assert.doesNotMatch(text(h.root), /不应泄漏/); assert.match(text(h.root), /权限/); } finally { h.unmount() } })
+test('领料详情撤权后重试不得再发源请求', async () => { const later = deferred(); const h = mount('material', { query: { id: ID }, queue: { material: [later.promise] } }); try { await flush(); h.state.permissions.clear(); later.resolve({ id: ID, requisitionNo: '不应泄漏的详情', items: [] }); await flush(); const count = h.state.calls.length; await click(button(h.root, '重试详情')); assert.equal(h.state.calls.length, count); assert.doesNotMatch(text(h.root), /不应泄漏/); } finally { h.unmount() } })
+test('领料切至无效来源后旧版本晚响应不得覆盖', async () => { const later = deferred(); const h = mount('material', { query: { id: ID }, queue: { version: [later.promise] } }); try { await flush(); h.state.route.query.id = 'bad'; await flush(); later.resolve([{ id: ID, requisitionNo: '旧来源版本' }]); await flush(); assert.match(text(h.root), /来源标识无效/); assert.doesNotMatch(text(h.root), /旧来源版本/); } finally { h.unmount() } })
+test('来源只接受明确类型，继承属性不是来源类型', () => { const h = mount(); try { for (const sourceType of ['UNKNOWN', 'toString', '__proto__']) { const value = company(sourceType, ID); assert.equal(h.api.companyCostSourceLabel(sourceType), '未知来源'); assert.throws(() => h.api.companyCostSourceTarget(value), /来源类型无效/); } } finally { h.unmount() } })
+test('来源单号非字符串或缺失须返回中文缺失提示', () => { const h = mount(); try { for (const sourceDocumentNo of [99, {}, null, ' ']) { const value = { ...company('MATERIAL_REQUISITION', ID), sourceDocumentNo }; assert.equal(h.api.companyCostSourceReference(value), '公司领料来源资料缺失'); assert.throws(() => h.api.companyCostSourceTarget(value), /来源资料缺失/); } } finally { h.unmount() } })
+test('来源月费类型不能使用对象继承属性', () => { const h = mount(); try { const value = { ...company(), sourceExpenseType: 'toString' }; assert.equal(h.api.companyCostSourceReference(value), '月费来源资料缺失'); assert.throws(() => h.api.companyCostSourceTarget(value), /来源资料缺失/); } finally { h.unmount() } })
+test('切换分组后旧响应不能将新组700覆盖为旧组500', async () => { const h = mount(); try { const later = deferred(); h.state.queue['group-get'] = [later.promise, { ...monthly(OTHER), companyAmount: '700.00', confirmedTotalAmount: '700.00', allocatedTotal: '700.00' }]; const old = h.vm.openGroup(GROUP); await h.vm.openGroup(OTHER); later.resolve({ ...monthly(), companyAmount: '500.00', confirmedTotalAmount: '500.00', allocatedTotal: '500.00' }); await old; await flush(); assert.match(text(h.root), /700.00/); assert.doesNotMatch(text(h.root), /500.00/); } finally { h.unmount() } })
+test('合法自由单号以资料缺失结尾仍能打开，不能以展示文案判状态', async () => { const h = mount('list', { company: { ...company('MATERIAL_REQUISITION', ID), sourceDocumentNo: 'LL-资料缺失' } }); try { await flush(); await click(button(h.root, 'LL-资料缺失')); assert.deepEqual(h.state.routes, [{ name: 'ProjectMaterialRequisition', query: { id: ID } }]); assert.throws(() => h.api.companyCostSourceTarget({ ...h.state.company, sourceDocumentNo: '' }), /来源资料缺失/); } finally { h.unmount() } })
+for (const keepAlive of [true, false]) test(`真实Router/KeepAlive=${keepAlive}：A到B再foreign只请求各自一次，返回A重新打开`, async () => {
+  const h = mount('material', { realRouting: true, keepAlive }); const go = async (name, id) => { await h.router.push({ name, query: { id } }); await flush() }
+  try { await h.router.isReady(); await go('ProjectMaterialRequisition', ID); await go('ProjectMaterialRequisition', GROUP); await go('Foreign', OTHER); assert.deepEqual(h.state.calls.filter(c => c.url === 'material-get').map(c => c.params.id), [ID, GROUP]); assert.deepEqual(h.state.calls.filter(c => c.url === 'material-version').map(c => c.params.id), [ID, GROUP]); await go('ProjectMaterialRequisition', ID); assert.deepEqual(h.state.calls.filter(c => c.url === 'material-get').map(c => c.params.id), [ID, GROUP, ID]); assert.match(text(h.root), /LL-真实-01/); } finally { h.unmount() }
+})
+test('真实Router缓存离开时隔离在途详情/版本，同ID返回后不能显示旧响应', async () => {
+  const detail = deferred(), version = deferred(), h = mount('material', { realRouting: true, keepAlive: true, queue: { material: [detail.promise], version: [version.promise] } })
+  try { await h.router.isReady(); await h.router.push({ name: 'ProjectMaterialRequisition', query: { id: ID } }); await flush(); await h.router.push({ name: 'Foreign', query: { id: ID } }); await flush(); detail.resolve({ id: ID, requisitionNo: '离开后的旧详情', items: [] }); version.resolve([{ id: ID, requisitionNo: '离开后的旧版本' }]); await flush(); await h.router.push({ name: 'ProjectMaterialRequisition', query: { id: ID } }); await flush(); assert.deepEqual(h.state.calls.filter(c => c.url === 'material-get').map(c => c.params.id), [ID, ID]); assert.match(text(h.root), /LL-真实-01/); assert.doesNotMatch(text(h.root), /离开后的旧/); } finally { h.unmount() }
+})

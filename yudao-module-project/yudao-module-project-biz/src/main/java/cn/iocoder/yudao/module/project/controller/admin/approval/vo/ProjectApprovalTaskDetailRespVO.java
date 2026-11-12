@@ -19,6 +19,12 @@ public class ProjectApprovalTaskDetailRespVO {
     @Schema(description = "Project application summary")
     private ProjectApprovalTaskRespVO application;
 
+    @Schema(description = "入库数量冲销本次申请与全部历史申请")
+    private cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectInboundReversalDetailRespVO inboundReversal;
+
+    @Schema(description = "库存成本调整完整只读详情")
+    private cn.iocoder.yudao.module.project.controller.admin.stockcost.vo.ProjectStockCostAdjustmentRespVO.Detail stockCostAdjustment;
+
     @Schema(description = "Yudao BPM approval detail")
     private BpmApprovalDetailRespVO approvalDetail;
 
@@ -36,5 +42,8 @@ public class ProjectApprovalTaskDetailRespVO {
 
     @Schema(description = "当前计划审批的采购明细")
     private List<ProjectPlanPurchaseItemVO> purchaseItems;
+
+    @Schema(description = "当前待办是否允许当前用户填写采购单价")
+    private Boolean canPricePurchase = false;
 
 }

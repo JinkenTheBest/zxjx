@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.project.service.material;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.project.dal.dataobject.warehouse.ProjectWarehouseDO;
+import cn.iocoder.yudao.module.project.service.warehouse.ProjectWarehouseService;
+import lombok.extern.slf4j.Slf4j;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectStockBalanceDO;
@@ -38,11 +41,13 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCI
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_STOCK_NOT_ENOUGH;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_WAREHOUSE_INVALID;
 
+@Slf4j
 @Service
 @Validated
 public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPostingService {
 
     @Resource private ProjectUnifiedStockService unifiedStockService;
+    @Resource private ProjectWarehouseService warehouseService;
 
     private static final String ACTION_POST = "POST";
     private static final String ACTION_REVERSE = "REVERSE";
@@ -52,7 +57,6 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
 
     private static final Comparator<ProjectStockMutationDTO> MUTATION_ORDER =
             Comparator.comparing(ProjectStockMutationDTO::getMaterialId)
-                    .thenComparing(ProjectStockMutationDTO::getProjectId)
                     .thenComparing(ProjectStockMutationDTO::getWarehouseCode)
                     .thenComparing(ProjectStockMutationDTO::getIdempotencyKey);
 
@@ -77,15 +81,16 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
                         .execute(status -> postBatchInTransaction(reqDTO, tenantId));
             } catch (DuplicateKeyException exception) {
                 if (attempt == MAX_TRANSACTION_ATTEMPTS) {
-                    throw conflict("stock batch concurrent unique-key conflict");
+                    throw conflict("并发请求唯一键冲突，请重试");
                 }
             } catch (ConcurrencyFailureException exception) {
                 if (attempt == MAX_TRANSACTION_ATTEMPTS) {
-                    throw exception;
+                    log.warn("库存记账失败：并发锁冲突，已达到重试上限", exception);
+                    throw new ServiceException(OUTSOURCING_PERSISTENCE_FAILED.getCode(), "库存记账失败：并发冲突，请稍后重试");
                 }
             }
         }
-        throw new IllegalStateException("stock batch transaction retry exhausted unexpectedly");
+        throw parameterFailure("库存记账失败：并发重试次数已用尽");
     }
 
     private ProjectStockBatchPostResultDTO postBatchInTransaction(ProjectStockBatchPostReqDTO reqDTO,
@@ -114,40 +119,44 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
 
         validateOutgoingStock(mutations, balances);
         Map<String, Long> ledgerIdByIdempotencyKey = applyMutations(reqDTO, mutations, balances, tenantId);
+        log.info("批量库存记账完成：业务单据={}，明细数={}", reqDTO.getBizId(), mutations.size());
         return buildResult(reqDTO.getRequestId(), ledgerIdByIdempotencyKey,
                 warehouseNamesFromMutations(mutations));
     }
 
     private List<ProjectStockMutationDTO> normalizeAndValidate(ProjectStockBatchPostReqDTO reqDTO) {
         if (reqDTO == null) {
-            throw parameterFailure("stock batch request must not be null");
+            throw parameterFailure("库存请求不能为空");
         }
         reqDTO.setRequestId(requireParameterText(reqDTO.getRequestId(), "requestId"));
         reqDTO.setAction(requireParameterText(reqDTO.getAction(), "action").toUpperCase());
         reqDTO.setBizType(requireParameterText(reqDTO.getBizType(), "bizType"));
         if (!ACTION_POST.equals(reqDTO.getAction()) && !ACTION_REVERSE.equals(reqDTO.getAction())) {
-            throw parameterFailure("stock batch action must be POST or REVERSE");
+            throw parameterFailure("库存操作类型必须为记账或冲销");
         }
         if (reqDTO.getBizId() == null) {
-            throw parameterFailure("stock batch bizId must not be null");
+            throw parameterFailure("业务单据编号不能为空");
         }
         if (reqDTO.getMutations() == null || reqDTO.getMutations().isEmpty()) {
-            throw parameterFailure("stock batch mutations must not be empty");
+            throw parameterFailure("库存明细不能为空");
         }
 
         Set<String> idempotencyKeys = new HashSet<>();
         Set<Long> reverseSourceIds = new HashSet<>();
+        Map<String, Long> warehouseIdsByCode = new HashMap<>();
         List<ProjectStockMutationDTO> mutations = new ArrayList<>(reqDTO.getMutations().size());
         for (ProjectStockMutationDTO mutation : reqDTO.getMutations()) {
             if (mutation == null) {
-                throw parameterFailure("stock batch mutation must not be null");
+                throw parameterFailure("库存明细行不能为空");
             }
             if (mutation.getMaterialId() == null) {
-                throw parameterFailure("stock batch materialId must not be null");
+                throw parameterFailure("库存明细物料不能为空");
             }
             mutation.setProjectId(defaultProjectId(mutation.getProjectId()));
-            mutation.setWarehouseCode(normalizeWarehouseCode(mutation.getWarehouseCode()));
-            mutation.setWarehouseName(ProjectSingleWarehouse.NAME);
+            ProjectWarehouseDO warehouse = warehouseService.getWarehouseByCode(
+                    normalizeWarehouseCode(mutation.getWarehouseCode()));
+            mutation.setWarehouseCode(warehouse.getCode());
+            warehouseIdsByCode.put(warehouse.getCode(), warehouse.getId());
             mutation.setExistingScopeRequired(false);
             mutation.setDirection(requireParameterText(mutation.getDirection(), "direction")
                     .toLowerCase(Locale.ROOT));
@@ -155,28 +164,35 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
             mutation.setIdempotencyKey(requireParameterText(mutation.getIdempotencyKey(), "idempotencyKey"));
             if (!DIRECTION_IN.equals(mutation.getDirection())
                     && !DIRECTION_OUT.equals(mutation.getDirection())) {
-                throw parameterFailure("stock batch direction must be in or out");
+                throw parameterFailure("库存方向必须为入库或出库");
             }
             if (mutation.getQuantity() == null || mutation.getQuantity().compareTo(BigDecimal.ZERO) <= 0) {
-                throw parameterFailure("stock batch quantity must be positive");
+                throw parameterFailure("库存数量必须大于零");
             }
             if (mutation.getUnitPrice() == null || mutation.getAmount() == null) {
-                throw parameterFailure("stock batch unitPrice and amount must not be null");
+                throw parameterFailure("库存单价及金额不能为空");
             }
             if (!idempotencyKeys.add(mutation.getIdempotencyKey())) {
-                throw conflict("duplicate idempotencyKey: " + mutation.getIdempotencyKey());
+                throw conflict("请求包含重复幂等键：" + mutation.getIdempotencyKey());
             }
             if (ACTION_REVERSE.equals(reqDTO.getAction())) {
                 if (mutation.getReverseSourceLedgerId() == null) {
-                    throw reverseFailure("reverse source ledger id must not be null");
+                    throw reverseFailure("原流水编号不能为空");
                 }
                 if (!reverseSourceIds.add(mutation.getReverseSourceLedgerId())) {
-                    throw reverseFailure("reverse source ledger id must be unique");
+                    throw reverseFailure("原流水编号不能重复");
                 }
             } else if (mutation.getReverseSourceLedgerId() != null) {
-                throw parameterFailure("stock POST mutation must not have reverse source ledger id");
+                throw parameterFailure("普通记账不能包含冲销原流水");
             }
             mutations.add(mutation);
+        }
+        Map<Long, ProjectWarehouseDO> warehouses = warehouseService.requireAvailableInOrder(
+                warehouseIdsByCode.values(), "库存记账");
+        for (ProjectStockMutationDTO mutation : mutations) {
+            ProjectWarehouseDO warehouse = warehouses.get(warehouseIdsByCode.get(mutation.getWarehouseCode()));
+            mutation.setWarehouseCode(warehouse.getCode());
+            mutation.setWarehouseName(warehouse.getName());
         }
         mutations.sort(MUTATION_ORDER);
         validateScopeMetadata(mutations);
@@ -192,7 +208,7 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
                     || !existing.getUnit().equals(mutation.getUnit())
                     || !Objects.equals(existing.getExistingScopeRequired(),
                             mutation.getExistingScopeRequired()))) {
-                throw conflict("stock scope metadata conflict: " + key);
+                throw conflict("同一仓库物料的单位或信息不一致：" + key);
             }
         }
     }
@@ -214,7 +230,7 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
             return null;
         }
         if (existingCount != mutations.size()) {
-            throw conflict("partial stock batch idempotency conflict");
+            throw conflict("批量库存仅部分明细已记账");
         }
 
         Map<String, Long> ledgerIdByIdempotencyKey = new LinkedHashMap<>(mutations.size());
@@ -222,7 +238,7 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
         for (int i = 0; i < mutations.size(); i++) {
             ProjectStockLedgerDO ledger = existing.get(i);
             if (!matchesPersistedPayload(reqDTO, mutations.get(i), ledger) || ledger.getId() == null) {
-                throw conflict("stock batch idempotency payload conflict");
+                throw conflict("同一幂等键的仓库、物料或业务内容不一致");
             }
             ledgerIdByIdempotencyKey.put(mutations.get(i).getIdempotencyKey(), ledger.getId());
             warehouseNameByIdempotencyKey.put(mutations.get(i).getIdempotencyKey(), ledger.getWarehouseName());
@@ -238,7 +254,7 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
                 && Objects.equals(reqDTO.getBizId(), ledger.getBizId())
                 && Objects.equals(mutation.getMaterialId(), ledger.getMaterialId())
                 && Objects.equals(mutation.getProjectId(), ledger.getProjectId())
-                && ProjectSingleWarehouse.isPhysical(ledger.getWarehouseCode())
+                && Objects.equals(mutation.getWarehouseCode(), ledger.getWarehouseCode())
 
                 && Objects.equals(mutation.getDirection(), ledger.getDirection())
                 && decimalEquals(signedQuantity(mutation), ledger.getChangeQty())
@@ -257,7 +273,7 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
             previousMaterialId = mutation.getMaterialId();
             ProjectMaterialDO material = materialMapper.selectByIdForUpdate(previousMaterialId);
             if (material == null) {
-                throw parameterFailure("stock material not found: " + previousMaterialId);
+                throw parameterFailure("物料不存在：" + previousMaterialId);
             }
             if (ACTION_REVERSE.equals(action)) {
                 continue;
@@ -266,7 +282,7 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
             for (ProjectStockMutationDTO candidate : mutations) {
                 if (previousMaterialId.equals(candidate.getMaterialId())
                         && !candidate.getUnit().equals(lockedUnit)) {
-                    throw parameterFailure("stock material unit conflict: " + previousMaterialId);
+                    throw parameterFailure("物料单位与档案不一致：" + previousMaterialId);
                 }
             }
         }
@@ -300,7 +316,9 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
                     .version(1)
                     .build();
             balance.setTenantId(tenantId);
-            requireSingleRow(balanceMapper.ensureScopeExists(balance), "stock balance ensure");
+            int rows = balanceMapper.ensureScopeExists(balance);
+            // 已存在且无需更新的余额可返回0；随后仍须锁定到真实余额行才能继续。
+            if (rows != 0 && rows != 1) requireSingleRow(rows, "余额确保写入");
         }
     }
 
@@ -316,7 +334,7 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
                     throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil
                             .exception(OUTSOURCING_WAREHOUSE_INVALID);
                 }
-                throw new IllegalStateException("stock balance lock returned no row: " + key);
+                throw parameterFailure("库存记账失败：锁定后未找到仓库余额：" + key);
             }
             balances.put(key, balance);
         }
@@ -347,7 +365,7 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
                     ? ledgerMapper.selectByReverseSourceIdForUpdate(sourceId)
                     : ledgerMapper.selectOne(ProjectStockLedgerDO::getReverseSourceId, sourceId);
             if (reverse != null) {
-                throw reverseFailure("reverse source ledger already reversed: " + sourceId);
+                throw reverseFailure("原流水已经冲销：" + sourceId);
             }
         }
     }
@@ -355,15 +373,15 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
     private void validateReverseSource(ProjectStockMutationDTO mutation, ProjectStockLedgerDO source) {
         Long sourceId = mutation.getReverseSourceLedgerId();
         if (source == null) {
-            throw reverseFailure("reverse source ledger not found: " + sourceId);
+            throw reverseFailure("未找到原流水：" + sourceId);
         }
         if (Boolean.TRUE.equals(source.getReverseFlag())) {
-            throw reverseFailure("reverse source ledger cannot itself be a reverse: " + sourceId);
+            throw reverseFailure("不能再次冲销反向流水：" + sourceId);
         }
         if (!Objects.equals(mutation.getMaterialId(), source.getMaterialId())
                 || !Objects.equals(mutation.getProjectId(), defaultProjectId(source.getProjectId()))
-                || !ProjectSingleWarehouse.isPhysical(source.getWarehouseCode())) {
-            throw reverseFailure("reverse source ledger scope mismatch: " + sourceId);
+                || !Objects.equals(mutation.getWarehouseCode(), source.getWarehouseCode())) {
+            throw reverseFailure("仓库、物料或项目与原流水不一致：" + sourceId);
         }
         String expectedDirection;
         if (DIRECTION_IN.equals(source.getDirection())) {
@@ -371,17 +389,17 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
         } else if (DIRECTION_OUT.equals(source.getDirection())) {
             expectedDirection = DIRECTION_IN;
         } else {
-            throw reverseFailure("reverse source ledger direction is invalid: " + sourceId);
+            throw reverseFailure("原流水的出入库方向无效：" + sourceId);
         }
         if (!expectedDirection.equals(mutation.getDirection())
                 || source.getChangeQty() == null
                 || source.getChangeQty().negate().compareTo(signedQuantity(mutation)) != 0) {
-            throw reverseFailure("reverse mutation is not the exact inverse: " + sourceId);
+            throw reverseFailure("冲销方向或数量与原流水不一致：" + sourceId);
         }
         // Stock quantity carries the sign; valuation facts remain identical to the frozen source ledger.
         if (!decimalEquals(mutation.getUnitPrice(), source.getUnitPrice())
                 || !decimalEquals(mutation.getAmount(), source.getAmount())) {
-            throw reverseFailure("reverse valuation does not match source ledger: " + sourceId);
+            throw reverseFailure("冲销单价或金额与原流水不一致：" + sourceId);
         }
     }
 
@@ -400,7 +418,7 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
             BigDecimal outgoing = entry.getValue();
             if (defaultDecimal(balance.getCurrentQty()).compareTo(outgoing) < 0
                     || defaultDecimal(balance.getAvailableQty()).compareTo(outgoing) < 0) {
-                throw stockFailure("stock is insufficient for scope " + entry.getKey());
+                throw stockFailure("所选仓库库存不足：" + entry.getKey());
             }
         }
     }
@@ -418,7 +436,7 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
             balance.setCurrentQty(afterQty);
             balance.setAvailableQty(defaultDecimal(balance.getAvailableQty()).add(changeQty));
             balance.setVersion((balance.getVersion() == null ? 0 : balance.getVersion()) + 1);
-            requireSingleRow(balanceMapper.updateById(balance), "stock balance update");
+            requireSingleRow(balanceMapper.updateById(balance), "余额更新");
 
             ProjectStockLedgerDO ledger = ProjectStockLedgerDO.builder()
                     .materialId(mutation.getMaterialId())
@@ -444,9 +462,9 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
             ProjectStockLedgerAudit.fillOperator(ledger);
             ledger.setTenantId(tenantId);
             ledger.setCreateTime(LocalDateTime.now());
-            requireSingleRow(ledgerMapper.insert(ledger), "stock ledger insert");
+            requireSingleRow(ledgerMapper.insert(ledger), "流水写入");
             if (ledger.getId() == null) {
-                throw new IllegalStateException("stock ledger id must be generated after insert");
+                throw parameterFailure("库存记账失败：流水写入后未生成编号");
             }
             ledgerIdByIdempotencyKey.put(mutation.getIdempotencyKey(), ledger.getId());
         }
@@ -483,43 +501,49 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
 
     private String requireParameterText(String value, String field) {
         if (value == null || value.trim().isEmpty()) {
-            throw parameterFailure("stock batch " + field + " must not be blank");
+            throw parameterFailure(field + "不能为空");
         }
         return value.trim();
     }
 
     private String normalizeWarehouseCode(String value) {
         if (!ProjectSingleWarehouse.isPhysical(value)) {
-            throw warehouseFailure("供应商处材料不属于仓库库存，不能记入仓库余额");
+            throw warehouseFailure("请选择真实仓库，外协虚拟仓不能记入库存余额");
         }
-        return ProjectSingleWarehouse.CODE;
+        return ProjectSingleWarehouse.normalize(value);
     }
 
     private void requireSingleRow(int affectedRows, String operation) {
         if (affectedRows != 1) {
+            log.warn("库存记账失败：{}受影响行数异常，实际行数={}", operation, affectedRows);
             throw new ServiceException(OUTSOURCING_PERSISTENCE_FAILED.getCode(),
-                    operation + " affected " + affectedRows + " rows; expected exactly 1");
+                    "库存记账失败：" + operation + "受影响行数异常，已取消操作");
         }
     }
 
     private ServiceException stockFailure(String message) {
-        return new ServiceException(OUTSOURCING_STOCK_NOT_ENOUGH.getCode(), message);
+        log.warn("库存记账失败：{}", message);
+        return new ServiceException(OUTSOURCING_STOCK_NOT_ENOUGH.getCode(), "库存记账失败：" + message);
     }
 
     private ServiceException parameterFailure(String message) {
-        return new ServiceException(OUTSOURCING_ORDER_ITEM_INVALID.getCode(), message);
+        log.warn("库存记账失败：{}", message);
+        return new ServiceException(OUTSOURCING_ORDER_ITEM_INVALID.getCode(), "库存记账失败：" + message);
     }
 
     private ServiceException warehouseFailure(String message) {
-        return new ServiceException(OUTSOURCING_WAREHOUSE_INVALID.getCode(), message);
+        log.warn("库存记账失败：{}", message);
+        return new ServiceException(OUTSOURCING_WAREHOUSE_INVALID.getCode(), "库存记账失败：" + message);
     }
 
     private ServiceException conflict(String message) {
-        return new ServiceException(OUTSOURCING_IDEMPOTENCY_CONFLICT.getCode(), message);
+        log.warn("库存幂等校验失败：{}", message);
+        return new ServiceException(OUTSOURCING_IDEMPOTENCY_CONFLICT.getCode(), "库存幂等校验失败：" + message);
     }
 
     private ServiceException reverseFailure(String message) {
-        return new ServiceException(OUTSOURCING_REVERSAL_ORDER_INVALID.getCode(), message);
+        log.warn("库存冲销失败：{}", message);
+        return new ServiceException(OUTSOURCING_REVERSAL_ORDER_INVALID.getCode(), "库存冲销失败：" + message);
     }
 
     private static final class ScopeKey {
@@ -535,7 +559,7 @@ public class ProjectStockBatchPostingServiceImpl implements ProjectStockBatchPos
         }
 
         private static ScopeKey of(ProjectStockMutationDTO mutation) {
-            return new ScopeKey(mutation.getMaterialId(), ProjectSingleWarehouse.PROJECT_ID, ProjectSingleWarehouse.CODE);
+            return new ScopeKey(mutation.getMaterialId(), ProjectSingleWarehouse.PROJECT_ID, mutation.getWarehouseCode());
         }
 
         @Override

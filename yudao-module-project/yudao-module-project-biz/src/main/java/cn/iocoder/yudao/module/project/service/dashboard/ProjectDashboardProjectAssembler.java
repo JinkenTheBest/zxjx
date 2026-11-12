@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDash
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProjectStatusRespVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTaskDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
+import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectProcessStatusEnum;
 
 import java.math.BigDecimal;
@@ -100,8 +101,12 @@ final class ProjectDashboardProjectAssembler {
         if (project.getPlanFinishDate() == null || !project.getPlanFinishDate().isBefore(today)) {
             return false;
         }
-        return !ProjectProcessStatusEnum.FINISHED.getStatus().equals(project.getStatus())
-                && !ProjectProcessStatusEnum.CANCELED.getStatus().equals(project.getStatus());
+        String status = project.getStatus();
+        return !ProjectMainStatusEnum.COMPLETED.getStatus().equals(status)
+                && !ProjectMainStatusEnum.CANCELLED.getStatus().equals(status)
+                && !ProjectMainStatusEnum.VOIDED.getStatus().equals(status)
+                && !ProjectProcessStatusEnum.FINISHED.getStatus().equals(status)
+                && !ProjectProcessStatusEnum.CANCELED.getStatus().equals(status);
     }
 
     private List<ProjectDashboardProgressRespVO.ProgressBucketRespVO> buildProgressBuckets(

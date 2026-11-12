@@ -4,6 +4,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -64,7 +66,11 @@ public class ProjectReworkRespVO implements cn.iocoder.yudao.module.project.cont
     private String verifyAcceptanceNo;
 
     @Schema(description = "返修成本金额", example = "88.50")
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
     private BigDecimal costAmount;
+
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    private LocalDate feeDate;
 
     @Schema(description = "附件地址")
     private List<String> attachmentUrls;

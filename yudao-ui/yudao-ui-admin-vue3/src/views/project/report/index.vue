@@ -1,10 +1,10 @@
 <template>
   <div class="report-page">
     <header class="report-page-heading">
-      <h1>{{ selectedReportName || '项目报表中心' }}</h1>
-      <p>{{ reportResult?.description || selectedReport?.description || '查看项目经营数据，明细与汇总一目了然' }}</p>
+      <h1>{{ reportScope === 'company' ? '公司成本统计' : selectedReportName || '项目经营报表' }}</h1>
+      <p>{{ reportScope === 'company' ? '独立查看公司支出，不计入项目成本和项目利润。' : reportResult?.description || selectedReport?.description || '先选报表，再查看汇总、分类与明细。' }}</p>
     </header>
-    <div class="report-layout">
+    <nav class="report-scope" aria-label="核算范围"><button :class="{ active: reportScope === 'project' }" @click="reportScope = 'project'"><strong>项目经营</strong><span>项目成本、回款与利润</span></button><button v-if="checkPermi(['project:company-cost:query'])" :class="{ active: reportScope === 'company' }" @click="reportScope = 'company'"><strong>公司成本</strong><span>独立支出分类与明细</span></button></nav><CompanyCostOverview v-if="reportScope === 'company'" /><div v-else class="report-layout">
       <ReportDirectory :model-value="selectedReportCode" :groups="reportGroups" :loading="definitionsLoading" :error-message="definitionErrorMessage" @update:model-value="selectReport" @reload="loadDefinitions" />
       <main class="report-workspace">
         <section v-if="!selectedReportCode && !definitionsLoading" class="report-workspace__empty">
@@ -13,7 +13,7 @@
         </section>
         <template v-if="selectedReportCode">
           <ReportSummaryCards :cards="reportResult?.summaryCards" :loading="queryLoading" :report-code="reportResult?.reportCode || selectedReportCode" />
-          <ReportCriteriaPanel :key="selectedReportCode" v-model:filters="filterDrafts" v-model:group-by="groupBy" v-model:sorts="sortDrafts" v-model:cutoff-date="asOfDate" :report="selectedReport" :fields="selectedReport?.fields || []" :group-fields="groupFieldOptions" @run="runReportQuery">
+          <ReportCriteriaPanel :key="selectedReportCode" v-model:project-id="projectId" v-model:filters="filterDrafts" v-model:group-by="groupBy" v-model:sorts="sortDrafts" v-model:cutoff-date="asOfDate" v-model:month-range="monthRange" :report="selectedReport" :fields="selectedReport?.fields || []" :group-fields="groupFieldOptions" @run="runReportQuery">
             <template #actions>
               <el-button :disabled="definitionsLoading" :loading="queryLoading" class="report-query-button" type="warning" @click="runReportQuery">
                 <Icon class="mr-5px" icon="ep:search" />查询
@@ -38,13 +38,14 @@
 .report-page-heading { display: flex; align-items: center; gap: 18px; min-height: 46px; margin-bottom: 12px; }
 .report-page-heading h1 { flex-shrink: 0; margin: 0; color: var(--ui-navy-950); font-size: 22px; font-weight: 700; line-height: 1.4; }
 .report-page-heading p { margin: 0; padding-left: 18px; border-left: 1px solid var(--ui-border); color: var(--ui-text-secondary); font-size: 12px; }
-.report-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); align-items: start; gap: 14px; }
+.report-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: 14px; }
 .report-workspace { display: grid; min-width: 0; gap: 12px; }
 .report-workspace__empty { display: flex; min-height: 280px; align-items: center; justify-content: center; flex-direction: column; gap: 12px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); color: var(--ui-text-secondary); background: var(--ui-surface); }
 .report-query-button { --el-button-bg-color: var(--ui-gold-600); --el-button-border-color: var(--ui-gold-600); --el-button-text-color: #fff; }
 .report-page :deep(.el-button:focus-visible) { outline: 2px solid var(--ui-blue-600); outline-offset: 2px; }
 @media (max-width: 900px) { .report-layout { grid-template-columns: 160px minmax(0, 1fr); gap: 10px; } .report-page-heading { flex-wrap: wrap; gap: 6px; } .report-page-heading p { width: 100%; padding-left: 0; border-left: 0; line-height: 1.5; } }
 @media (max-width: 640px) { .report-layout { grid-template-columns: minmax(0, 1fr); } .report-page-heading h1 { font-size: 20px; } }
+.report-scope{display:flex;gap:12px;margin:0 0 20px}.report-scope button{display:flex;flex-direction:column;gap:6px;padding:14px 24px;min-width:200px;border:1px solid var(--ui-border);border-radius:10px;background:var(--ui-surface);color:var(--ui-text);text-align:left;cursor:pointer}.report-scope button.active{border-color:var(--ui-blue-600);box-shadow:inset 0 -3px var(--ui-blue-600)}.report-scope strong{font-size:16px}.report-scope span{font-size:12px;color:var(--ui-text-secondary)}@media(max-width:640px){.report-scope button{min-width:0;flex:1;padding:12px}}
 </style>
 <script lang="ts" setup>
 import download from '@/utils/download'
@@ -64,6 +65,8 @@ import {
 import { buildReportQueryRequest, REPORT_FIELD_CODES } from './reportRequest.mjs'
 import { buildVisibleReportCatalog, getGroupFieldOptions, getReportCatalogItem, groupReportCatalog } from './reportCatalog.mjs'
 import ReportDirectory from './ReportDirectory.vue'
+import CompanyCostOverview from '../companyCost/CompanyCostOverview.vue'
+const reportScope = ref<'project' | 'company'>('project')
 import ReportCriteriaPanel from './ReportCriteriaPanel.vue'
 import ReportResultPanel from './ReportResultPanel.vue'
 import ReportSummaryCards from './ReportSummaryCards.vue'
@@ -92,6 +95,7 @@ const selectedReportCode = ref('')
 const selectedReport = computed(() => getReportCatalogItem(visibleReports.value, selectedReportCode.value))
 const selectedReportName = computed(() => selectedReport.value?.name ?? '')
 const groupFieldOptions = computed(() => getGroupFieldOptions(selectedReport.value))
+const projectId = ref<string>()
 const filterDrafts = ref<FilterDraft[]>([])
 const groupBy = ref<string[]>([])
 const sortDrafts = ref<SortDraft[]>([])
@@ -100,6 +104,7 @@ const today = () => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 const asOfDate = ref(today())
+const monthRange = ref<string[]>([])
 const queryLoading = ref(false)
 const queryErrorMessage = ref('')
 const reportResult = ref<ProjectReportQueryRespVO>()
@@ -144,9 +149,11 @@ const loadDefinitions = async () => {
 }
 
 const handleReportChange = () => {
+  projectId.value = undefined
   filterDrafts.value = []
   groupBy.value = []
   asOfDate.value = today()
+  monthRange.value = []
   queryErrorMessage.value = ''
   exportErrorMessage.value = ''
   reportResult.value = undefined
@@ -167,10 +174,13 @@ const executeReportQuery = async (allowConcurrent: boolean) => {
   try {
     requestData = buildReportQueryRequest({
       reportCode: selectedReportCode.value,
+      projectId: projectId.value,
       filters: filterDrafts.value,
       groupBy: groupBy.value,
       sorts: sortDrafts.value,
-      asOfDate: asOfDate.value
+      asOfDate: asOfDate.value,
+      startMonth: monthRange.value?.[0],
+      endMonth: monthRange.value?.[1]
     })
   } catch (error) {
     queryErrorMessage.value = error instanceof Error ? error.message : '报表条件无效'
@@ -218,10 +228,13 @@ const handleExport = () =>
       try {
         requestData = buildReportQueryRequest({
           reportCode: exportReportCode,
+          projectId: projectId.value,
           filters: filterDrafts.value,
           groupBy: groupBy.value,
           sorts: sortDrafts.value,
-          asOfDate: asOfDate.value
+          asOfDate: asOfDate.value,
+      startMonth: monthRange.value?.[0],
+      endMonth: monthRange.value?.[1]
         })
       } catch (error) {
         exportErrorMessage.value = error instanceof Error ? error.message : '报表条件无效'

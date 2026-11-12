@@ -23,7 +23,9 @@
           <el-select v-model="queryParams.applicationType" clearable placeholder="全部业务" style="width: 220px">
             <el-option label="费用申请" value="cost_apply" />
             <el-option label="领料申请" value="material_requisition" />
-            <el-option label="计划 / 外协审批" value="plan_approval" />
+            <el-option label="计划 / 采购 / 外协审批" value="plan_approval" />
+            <el-option label="入库数量冲销" value="inbound_reversal" />
+            <el-option label="成本调整" value="stock_cost_adjustment" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -47,7 +49,7 @@
       <el-table v-loading="loading" :data="list" empty-text="暂无审批任务" stripe>
         <el-table-column label="申请单号" min-width="160" prop="applicationNo" show-overflow-tooltip />
         <el-table-column label="业务类型" width="150">
-          <template #default="{ row }">{{ applicationTypeLabel(row.applicationType) }}</template>
+          <template #default="{ row }">{{ applicationTypeLabel(row.applicationType, row.planType) }}</template>
         </el-table-column>
         <el-table-column :label="activeTab === 'done' ? '我的审批节点' : '当前节点'" min-width="150" prop="taskName" />
         <el-table-column label="项目名称" min-width="170">
@@ -90,10 +92,10 @@
         </div>
 
         <template v-else-if="detailApplication && selectedMeta">
-          <section class="approval-detail__summary">
+          <section v-if="!isStockCostAdjustment" class="approval-detail__summary">
             <div>
-              <span>{{ applicationTypeLabel(detailApplication.applicationType) }}</span>
-              <h2>{{ detailApplication.applicationNo || '申请单号不可用' }}</h2>
+              <span>{{ applicationTypeLabel(detailApplication.applicationType, detailApplication.planType) }}</span>
+              <h2 :class="{ 'approval-detail__number': isInboundReversal || isStockCostAdjustment }" :title="detailApplication.applicationNo">{{ detailApplication.applicationNo || '申请单号不可用' }}</h2>
               <p>{{ formatBusinessName(detailApplication.projectName, detailApplication.projectId) }}</p>
             </div>
             <el-tag :type="statusType(detailApplication.approvalStatus)">
@@ -101,7 +103,21 @@
             </el-tag>
           </section>
 
-          <section class="approval-detail__section">
+          <template v-if="isStockCostAdjustment">
+            <div v-if="businessDetailError" class="approval-preview-error" role="alert">
+              <el-alert :closable="false" :title="businessDetailError" show-icon type="error" />
+              <el-button plain @click="retryDetail">重新加载</el-button>
+            </div>
+            <StockCostAdjustmentDetail v-else-if="detail?.stockCostAdjustment && !detailLoading" :detail="detail.stockCostAdjustment" :active="detailVisible && activeTab === 'todo'" @completed="handleApprovalCompleted" />
+          </template>
+          <template v-else-if="isInboundReversal">
+            <div v-if="businessDetailError" class="approval-preview-error" role="alert">
+              <el-alert :closable="false" :title="businessDetailError" show-icon type="error" />
+              <el-button plain @click="retryDetail">重新加载</el-button>
+            </div>
+            <InboundReversalHistory v-else-if="detail?.inboundReversal" :application="detail.inboundReversal.application" :history="detail.inboundReversal.history" :history-tasks="detail.historyTasks" />
+          </template>
+          <section v-else class="approval-detail__section">
             <header><h3>申请详情</h3><span>业务字段</span></header>
             <div v-if="businessDetailError" class="approval-preview-error" role="alert">
               <el-alert :closable="false" :title="businessDetailError" show-icon type="warning" />
@@ -115,35 +131,39 @@
             </dl>
           </section>
 
-          <PurchaseItems v-if="businessPurchasePlan?.purchaseItems?.length && !businessDetailError" :model-value="businessPurchasePlan.purchaseItems" :project-id="businessPurchasePlan.projectId" :project-name="businessPurchasePlan.projectName" readonly />
+          <PurchasePricing v-if="businessPurchasePlan?.purchaseItems?.length && !businessDetailError" ref="purchasePricing" :items="businessPurchasePlan.purchaseItems" :task-id="selectedTask?.taskId || ''" :process-instance-id="detailApplication.processInstanceId" :enabled="activeTab === 'todo' && detail?.canPricePurchase === true" :disabled="approvalSubmitting" @refreshed="handlePricingRefreshed" />
 
           <ProjectApplicationApprovalActions
+            v-if="!isStockCostAdjustment && (!isInboundReversal || (!!detail?.inboundReversal && !detailLoading && !businessDetailError))"
+            :approve-disabled="!!purchasePricing?.blocked"
+            @busy-change="approvalSubmitting = $event"
             :application-no="detailApplication.applicationNo"
             :process-instance-id="detailApplication.processInstanceId"
             @completed="handleApprovalCompleted"
           />
 
-          <section class="approval-detail__section">
+          <section v-if="selectedGenericMeta" class="approval-detail__section">
             <ProjectApprovalTracePanel
               :key="approvalTraceRevision"
               :business-id="String(detailApplication.applicationId)"
-              :business-type="selectedMeta.traceType"
+              :business-type="selectedGenericMeta.traceType"
             />
           </section>
 
-          <section class="approval-detail__section">
+          <section v-if="selectedGenericMeta" class="approval-detail__section">
             <ProjectAttachmentPanel
-              :readonly="selectedMeta.objectCode === 'project_plan_approval'"
+              :readonly="selectedGenericMeta.objectCode === 'project_plan_approval'"
               :biz-id="String(detailApplication.applicationId)"
-              :object-code="selectedMeta.objectCode"
+              :object-code="selectedGenericMeta.objectCode"
             />
           </section>
 
           <ProjectOperationLogPanel
+            v-if="selectedGenericMeta"
             :scope="{
               type: 'object',
               projectId: String(detailApplication.projectId || ''),
-              objectCode: selectedMeta.objectCode,
+              objectCode: selectedGenericMeta.objectCode,
               bizId: String(detailApplication.applicationId)
             }"
           />
@@ -154,7 +174,12 @@
 </template>
 
 <script lang="ts" setup>
-import PurchaseItems from '../planApproval/PurchaseItems.vue'
+import PurchasePricing from './PurchasePricing.vue'
+import InboundReversalHistory from '@/views/project/material/inbound/InboundReversalHistory.vue'
+import { readInboundReversalDetail } from '@/api/project/material/inboundReversal'
+import StockCostAdjustmentDetail from '@/views/project/stockCostAdjustment/StockCostAdjustmentDetail.vue'
+import { readStockCostAdjustmentDetail } from '@/api/project/stockCostAdjustment'
+import { isUnpricedPurchase } from '../planApproval/purchaseItems'
 import { getPlanApprovalTypeLabel } from '../planApproval/planApprovalTypes'
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
 import { computed, reactive, ref } from 'vue'
@@ -183,7 +208,9 @@ type ApprovalTab = 'todo' | 'done'
 const applicationMetas = {
   cost_apply: { objectCode: 'project_cost_apply', traceType: 'cost-apply' },
   material_requisition: { objectCode: 'project_material_requisition', traceType: 'material-requisition' },
-  plan_approval: { objectCode: 'project_plan_approval', traceType: 'plan-approval' }
+  plan_approval: { objectCode: 'project_plan_approval', traceType: 'plan-approval' },
+  inbound_reversal: { objectCode: 'project_inbound_reversal', traceType: '' },
+  stock_cost_adjustment: { objectCode: 'project_stock_cost_adjustment', traceType: '' }
 } as const
 
 const activeTab = ref<ApprovalTab>('todo')
@@ -234,14 +261,29 @@ const detail = ref<ProjectApprovalTaskDetailVO>()
 const approvalTraceRevision = ref(0)
 type BusinessDetailRow = { key: string; label: string; value: string }
 const businessPurchasePlan = ref<ProjectPlanApprovalVO>()
+const purchasePricing = ref<InstanceType<typeof PurchasePricing>>()
+const approvalSubmitting = ref(false)
+const handlePricingRefreshed = (refreshed: ProjectApprovalTaskDetailVO) => {
+  detail.value = refreshed
+  if (businessPurchasePlan.value) {
+    businessPurchasePlan.value = { ...businessPurchasePlan.value, amount: refreshed.application?.amount, purchaseItems: refreshed.purchaseItems }
+    businessDetailRows.value = planDetailRows(businessPurchasePlan.value)
+  }
+}
 const businessDetailRows = ref<BusinessDetailRow[]>([])
 let detailRequestSequence = 0
 let businessDetailRequestSequence = 0
 
 const detailApplication = computed(() => detail.value?.application || selectedTask.value)
+const isInboundReversal = computed(() => detailApplication.value?.applicationType === 'inbound_reversal')
+const isStockCostAdjustment = computed(() => detailApplication.value?.applicationType === 'stock_cost_adjustment')
 const selectedMeta = computed(() => {
   const type = detailApplication.value?.applicationType
   return type ? applicationMetas[type] : undefined
+})
+const selectedGenericMeta = computed(() => {
+  const type = detailApplication.value?.applicationType
+  return type && type !== 'inbound_reversal' && type !== 'stock_cost_adjustment' ? applicationMetas[type] : undefined
 })
 const displayDate = (value: unknown) =>
   formatDisplayDate(value, value == null || value === '' ? '—' : '日期异常')
@@ -282,7 +324,7 @@ const planDetailRows = (data: ProjectPlanApprovalVO): BusinessDetailRow[] => [
   { key: 'department', label: '申请部门', value: formatBusinessName(data.applicantDeptName, data.applicantDeptId) },
   { key: 'planType', label: '计划类型', value: getPlanApprovalTypeLabel(data.planType) },
   { key: 'supplier', label: '供应商', value: textValue(data.supplier) },
-  { key: 'amount', label: '计划金额', value: displayAmount(data.amount) },
+  { key: 'amount', label: '计划金额', value: isUnpricedPurchase(data) ? '待采购定价' : displayAmount(data.amount) },
   { key: 'budget', label: '预算金额', value: displayAmount(data.budget) },
   { key: 'content', label: '计划内容', value: textValue(data.content) },
   { key: 'reason', label: '申请原因', value: textValue(data.reason) },
@@ -303,16 +345,30 @@ const loadBusinessDetail = async () => {
       rows = costDetailRows(await ProjectCostApplyApi.getCostApply(application.applicationId))
     } else if (application.applicationType === 'material_requisition') {
       rows = materialDetailRows(await ProjectMaterialRequisitionApi.getRequisition(application.applicationId))
-    } else {
+    } else if (application.applicationType === 'plan_approval') {
       const plan = await ProjectPlanApprovalApi.getPlan(application.applicationId)
       rows = planDetailRows(plan)
       if (sequence === businessDetailRequestSequence) businessPurchasePlan.value = plan
+    } else if (application.applicationType === 'inbound_reversal') {
+      detail.value!.inboundReversal = readInboundReversalDetail(detail.value!.inboundReversal!, String(application.applicationId))
+      rows = []
+    } else if (application.applicationType === 'stock_cost_adjustment') {
+      detail.value!.stockCostAdjustment = readStockCostAdjustmentDetail(detail.value!.stockCostAdjustment, String(application.applicationId))
+      rows = []
+    } else {
+      throw new Error('审批业务类型无效')
     }
     if (sequence === businessDetailRequestSequence) businessDetailRows.value = rows
-  } catch {
+  } catch (cause) {
     if (sequence !== businessDetailRequestSequence) return
     businessDetailRows.value = []
-    businessDetailError.value = '业务详情加载失败，审批轨迹与附件仍可继续查看。'
+    if (application.applicationType === 'inbound_reversal') {
+      console.error('入库数量冲销审批详情加载失败', cause)
+      businessDetailError.value = '入库数量冲销审批详情加载失败，请重新加载后办理。'
+    } else if (application.applicationType === 'stock_cost_adjustment') {
+      console.error('成本调整审批详情加载失败', cause)
+      businessDetailError.value = '成本调整审批详情加载失败，请重新加载后办理。'
+    } else businessDetailError.value = '业务详情加载失败，审批轨迹与附件仍可继续查看。'
   }
 }
 
@@ -329,6 +385,7 @@ const loadDetail = async () => {
   try {
     const data = await ProjectApprovalApi.getDetail(task.processInstanceId, task.taskId)
     if (sequence !== detailRequestSequence) return
+    if (task.applicationType === 'stock_cost_adjustment' && (data.application?.applicationType !== task.applicationType || data.application?.applicationId !== task.applicationId || data.application?.processInstanceId !== task.processInstanceId)) throw new Error('成本调整审批详情与当前申请不一致')
     detail.value = data
     await loadBusinessDetail()
   } catch {
@@ -363,20 +420,27 @@ const handleApprovalCompleted = async () => {
   }
 }
 
-const applicationTypeLabel = (type?: ProjectApprovalApplicationType) => ({
+const applicationTypeLabel = (type?: ProjectApprovalApplicationType, planType?: string) => {
+  const subtype = planType?.trim().toLowerCase()
+  if (type === 'plan_approval' && (subtype === 'purchase' || subtype === '采购')) return '采购审批'
+  return ({
   cost_apply: '费用申请',
   material_requisition: '领料申请',
-  plan_approval: '计划 / 外协审批'
+  plan_approval: '计划 / 外协审批',
+  inbound_reversal: '入库数量冲销',
+  stock_cost_adjustment: '成本调整'
 }[type || ''] || '业务审批')
+}
 const statusLabel = (status?: string) => ({
   draft: '草稿', submitted: '已提交', processing: '审批中', approved: '已通过',
   confirmed: '已确认', rejected: '已驳回', withdrawn: '已撤回', canceled: '已取消',
-  superseded: '已废弃', voided: '已作废'
+  superseded: '已废弃', voided: '已作废',
+  warehouse_pending: '待仓库核对', finance_pending: '待财务审核', posted: '已入账'
 }[status || ''] || '状态未知')
 const statusType = (status?: string) => {
-  if (status === 'approved' || status === 'confirmed') return 'success'
+  if (status === 'approved' || status === 'confirmed' || status === 'posted') return 'success'
   if (status === 'rejected' || status === 'voided') return 'danger'
-  if (status === 'processing' || status === 'submitted') return 'warning'
+  if (status === 'processing' || status === 'submitted' || status === 'warehouse_pending' || status === 'finance_pending') return 'warning'
   return 'info'
 }
 const taskStatusLabels: Record<number, string> = {
@@ -516,9 +580,13 @@ void getList()
 
 .approval-detail {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
   min-height: 180px;
   gap: 16px;
 }
+.approval-detail > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
 
 .approval-detail__summary,
 .approval-detail__section {
@@ -549,6 +617,9 @@ void getList()
   margin: 0;
   color: var(--ui-text-secondary);
 }
+
+.approval-detail__summary > div { min-width: 0; }
+.approval-detail__number { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 .approval-detail__section > header {
   margin-bottom: 14px;

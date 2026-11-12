@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.project.service.approval;
 
 import cn.iocoder.yudao.module.project.service.plan.ProjectPlanPurchaseItemService;
+import cn.iocoder.yudao.module.project.service.purchase.ProjectPurchasePricingService;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
@@ -34,6 +35,8 @@ import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialRequisi
 import cn.iocoder.yudao.module.project.dal.mysql.plan.ProjectPlanApprovalMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
 import cn.iocoder.yudao.module.project.enums.ProjectApprovalStatusEnum;
+import lombok.extern.slf4j.Slf4j;
+import org.flowable.common.engine.api.FlowableOptimisticLockingException;
 import org.flowable.task.api.Task;
 import org.flowable.task.api.history.HistoricTaskInstance;
 import org.springframework.stereotype.Service;
@@ -50,12 +53,14 @@ import java.util.Map;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.APPLICATION_APPROVAL_CONFLICT;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.APPLICATION_PROCESS_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PLAN_APPROVAL_REASON_REQUIRED;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PLAN_APPROVAL_REASON_TOO_LONG;
 
 @Service
 @Validated
+@Slf4j
 public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterService {
 
     private static final Comparator<HistoricTaskInstance> DONE_TASK_COMPARATOR = Comparator
@@ -78,18 +83,24 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
     @Resource
     private ProjectPlanPurchaseItemService purchaseItemService;
     @Resource
+    private ProjectPurchasePricingService purchasePricingService;
+    @Resource
     private ProjectAiAnalysisResultMapper projectAiAnalysisResultMapper;
     @Resource
     private ProjectMaterialRequisitionService materialRequisitionService;
     @Resource
     private ProjectMaterialRequisitionResponseAssembler materialResponseAssembler;
+    @Resource
+    private ProjectInboundReversalApprovalHelper inboundReversalHelper;
+    @Resource
+    private ProjectStockCostAdjustmentApprovalHelper stockCostHelper;
 
     @Override
     public PageResult<ProjectApprovalTaskRespVO> getTodoTaskPage(Long userId, ProjectApprovalTaskPageReqVO pageReqVO) {
         List<ProjectApprovalTaskRespVO> list = new ArrayList<>();
         Set<String> taskIds = new HashSet<>();
-        for (String applicationType : getApplicationTypes(pageReqVO.getApplicationType())) {
-            ProjectApprovalTaskPageReqVO bpmReqVO = buildBpmPageReqVO(pageReqVO, getProcessKey(applicationType));
+        for (String processKey : getProcessKeys(pageReqVO.getApplicationType())) {
+            ProjectApprovalTaskPageReqVO bpmReqVO = buildBpmPageReqVO(pageReqVO, processKey);
             // 先完整过滤本人待办，再统一分页，避免撤回任务造成空页和总数虚高。
             bpmReqVO.setPageSize(Integer.MAX_VALUE);
             PageResult<Task> pageResult = bpmTaskService.getTaskTodoPage(userId, bpmReqVO);
@@ -120,8 +131,8 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
     @Override
     public PageResult<ProjectApprovalTaskRespVO> getDoneTaskPage(Long userId, ProjectApprovalTaskPageReqVO pageReqVO) {
         Map<String, HistoricTaskInstance> latestTaskMap = new HashMap<>();
-        for (String applicationType : getApplicationTypes(pageReqVO.getApplicationType())) {
-            ProjectApprovalTaskPageReqVO bpmReqVO = buildBpmDonePageReqVO(pageReqVO, getProcessKey(applicationType));
+        for (String processKey : getProcessKeys(pageReqVO.getApplicationType())) {
+            ProjectApprovalTaskPageReqVO bpmReqVO = buildBpmDonePageReqVO(pageReqVO, processKey);
             PageResult<HistoricTaskInstance> pageResult = bpmTaskService.getTaskDonePage(userId, bpmReqVO);
             if (CollUtil.isEmpty(pageResult.getList())) {
                 continue;
@@ -150,6 +161,15 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
             if (taskRespVO == null) {
                 continue;
             }
+            // 只隔离本次新增类型，不改变旧三类之间已有的已办筛选行为。
+            if (StrUtil.isNotBlank(pageReqVO.getApplicationType())
+                    && (APPLICATION_TYPE_INBOUND_REVERSAL.equals(pageReqVO.getApplicationType())
+                    || APPLICATION_TYPE_INBOUND_REVERSAL.equals(taskRespVO.getApplicationType())
+                    || APPLICATION_TYPE_STOCK_COST_ADJUSTMENT.equals(pageReqVO.getApplicationType())
+                    || APPLICATION_TYPE_STOCK_COST_ADJUSTMENT.equals(taskRespVO.getApplicationType()))
+                    && !pageReqVO.getApplicationType().equals(taskRespVO.getApplicationType())) {
+                continue;
+            }
             fillDoneTask(taskRespVO, task);
             list.add(taskRespVO);
         }
@@ -163,6 +183,14 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
     @Override
     public ProjectApprovalTaskDetailRespVO getTaskDetail(Long userId, String processInstanceId, String taskId) {
         ProjectApprovalTaskRespVO application = validateBusinessSummary(processInstanceId);
+        if (APPLICATION_TYPE_STOCK_COST_ADJUSTMENT.equals(application.getApplicationType())) {
+            return stockCostHelper.getDetail(userId, application, taskId)
+                    .setHistoryTasks(buildHistoryTasks(processInstanceId));
+        }
+        if (APPLICATION_TYPE_INBOUND_REVERSAL.equals(application.getApplicationType())) {
+            return inboundReversalHelper.getDetail(userId, application, taskId)
+                    .setHistoryTasks(buildHistoryTasks(processInstanceId));
+        }
         BpmApprovalDetailReqVO reqVO = new BpmApprovalDetailReqVO();
         reqVO.setProcessInstanceId(processInstanceId);
         reqVO.setTaskId(taskId);
@@ -176,6 +204,10 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
                 .setVersionChain(buildVersionChain(application))
                 .setAiResult(aiResult)
                 .setMaterialItems(buildMaterialItems(application))
+                .setCanPricePurchase(APPLICATION_TYPE_PLAN_APPROVAL.equals(application.getApplicationType())
+                        && approvalDetail != null && approvalDetail.getTodoTask() != null
+                        && (StrUtil.isBlank(taskId) || taskId.equals(approvalDetail.getTodoTask().getId()))
+                        && purchasePricingService.canPricePurchase(userId, approvalDetail.getTodoTask().getId(), processInstanceId))
                 .setPurchaseItems(APPLICATION_TYPE_PLAN_APPROVAL.equals(application.getApplicationType())
                         ? purchaseItemService.getItems(application.getApplicationId()) : Collections.emptyList());
     }
@@ -198,8 +230,20 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
         validateOperatorUserId(userId);
         validateReasonLength(reqVO.getReason());
         Task task = bpmTaskService.validateTask(userId, reqVO.getId());
-        validateBusinessSummary(task.getProcessInstanceId());
-        bpmTaskService.approveTask(userId, reqVO);
+        ProjectApprovalTaskRespVO application = validateBusinessSummary(task.getProcessInstanceId());
+        if (APPLICATION_TYPE_STOCK_COST_ADJUSTMENT.equals(application.getApplicationType())) {
+            stockCostHelper.approve(userId, task, reqVO);
+            return;
+        }
+        if (APPLICATION_TYPE_INBOUND_REVERSAL.equals(application.getApplicationType())) {
+            inboundReversalHelper.validateAction(userId, task, reqVO.getVariables());
+        }
+        try {
+            bpmTaskService.approveTask(userId, reqVO);
+        } catch (FlowableOptimisticLockingException error) {
+            log.warn("审批办理失败：流程已被并发更新，任务={}，流程={}", task.getId(), task.getProcessInstanceId(), error);
+            throw exception(APPLICATION_APPROVAL_CONFLICT);
+        }
     }
 
     @Override
@@ -210,7 +254,14 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
         }
         validateReasonLength(reqVO.getReason());
         Task task = bpmTaskService.validateTask(userId, reqVO.getId());
-        validateBusinessSummary(task.getProcessInstanceId());
+        ProjectApprovalTaskRespVO application = validateBusinessSummary(task.getProcessInstanceId());
+        if (APPLICATION_TYPE_STOCK_COST_ADJUSTMENT.equals(application.getApplicationType())) {
+            stockCostHelper.reject(userId, task, reqVO);
+            return;
+        }
+        if (APPLICATION_TYPE_INBOUND_REVERSAL.equals(application.getApplicationType())) {
+            inboundReversalHelper.validateAction(userId, task, null);
+        }
         bpmTaskService.rejectTask(userId, reqVO);
     }
 
@@ -234,7 +285,29 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
         applicationTypes.add(APPLICATION_TYPE_COST_APPLY);
         applicationTypes.add(APPLICATION_TYPE_MATERIAL_REQUISITION);
         applicationTypes.add(APPLICATION_TYPE_PLAN_APPROVAL);
+        applicationTypes.add(APPLICATION_TYPE_INBOUND_REVERSAL);
+        applicationTypes.add(APPLICATION_TYPE_STOCK_COST_ADJUSTMENT);
         return applicationTypes;
+    }
+
+    private java.util.Set<String> getProcessKeys(String applicationType) {
+        java.util.Set<String> keys = new java.util.LinkedHashSet<>();
+        for (String type : getApplicationTypes(applicationType)) {
+            if (APPLICATION_TYPE_STOCK_COST_ADJUSTMENT.equals(type)) {
+                keys.addAll(stockCostHelper.getProcessKeys());
+                continue;
+            }
+            if (APPLICATION_TYPE_INBOUND_REVERSAL.equals(type)) {
+                keys.addAll(inboundReversalHelper.getProcessKeys());
+                continue;
+            }
+            keys.add(getProcessKey(type));
+            if (APPLICATION_TYPE_PLAN_APPROVAL.equals(type)
+                    && projectApplicationProcessConfigService.isGeneralPlanConfigured()) {
+                keys.add(projectApplicationProcessConfigService.getGeneralPlanApprovalProcessKey());
+            }
+        }
+        return keys;
     }
 
     private String getProcessKey(String applicationType) {
@@ -282,12 +355,17 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
     private ProjectApprovalTaskRespVO validateBusinessSummary(String processInstanceId) {
         ProjectApprovalTaskRespVO application = buildBusinessSummary(processInstanceId);
         if (application == null) {
-            throw exception(APPLICATION_PROCESS_NOT_EXISTS);
+            throw new cn.iocoder.yudao.framework.common.exception.ServiceException(
+                    APPLICATION_PROCESS_NOT_EXISTS.getCode(), "业务审批失败：申请不存在或无权访问");
         }
         return application;
     }
 
     private ProjectApprovalTaskRespVO buildBusinessSummary(String processInstanceId) {
+        ProjectApprovalTaskRespVO stockCost = stockCostHelper.buildSummary(processInstanceId);
+        if (stockCost != null) return stockCost;
+        ProjectApprovalTaskRespVO reversal = inboundReversalHelper.buildSummary(processInstanceId);
+        if (reversal != null) return reversal;
         ProjectCostApplyDO costApply = projectCostApplyMapper.selectByProcessInstanceId(processInstanceId);
         if (costApply != null) {
             return new ProjectApprovalTaskRespVO()
@@ -327,6 +405,7 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
         if (planApproval != null) {
             return new ProjectApprovalTaskRespVO()
                     .setApplicationType(APPLICATION_TYPE_PLAN_APPROVAL)
+                    .setPlanType(planApproval.getPlanType())
                     .setApplicationId(planApproval.getId())
                     .setApplicationNo(planApproval.getPlanNo())
                     .setAmount(planApproval.getAmount())

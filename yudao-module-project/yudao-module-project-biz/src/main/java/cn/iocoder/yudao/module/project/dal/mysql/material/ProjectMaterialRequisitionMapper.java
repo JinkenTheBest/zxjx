@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialRequisitionPageReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRequisitionDO;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.util.List;
@@ -14,6 +15,13 @@ import java.util.List;
  */
 @Mapper
 public interface ProjectMaterialRequisitionMapper extends BaseMapperX<ProjectMaterialRequisitionDO> {
+
+    /** 仅完整草稿编辑显式清空公司项目；审批等局部更新继续使用原非空字段策略。 */
+    default int updateDraft(ProjectMaterialRequisitionDO requisition) {
+        return update(requisition, new LambdaUpdateWrapper<ProjectMaterialRequisitionDO>()
+                .eq(ProjectMaterialRequisitionDO::getId, requisition.getId())
+                .set(requisition.getProjectId() == null, ProjectMaterialRequisitionDO::getProjectId, null));
+    }
 
     default PageResult<ProjectMaterialRequisitionDO> selectPage(ProjectMaterialRequisitionPageReqVO reqVO) {
         return selectPage(reqVO, new LambdaQueryWrapperX<ProjectMaterialRequisitionDO>()

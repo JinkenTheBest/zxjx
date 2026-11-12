@@ -18,6 +18,10 @@ export interface ProjectProcessTemplateVO {
 }
 
 export interface ProjectProcessTemplateItemVO {
+  initialLaborAmount?: string
+  targetQty?: string
+  planStartDate?: string
+  planFinishDate?: string
   id?: string
   templateId?: string
   processCode: string

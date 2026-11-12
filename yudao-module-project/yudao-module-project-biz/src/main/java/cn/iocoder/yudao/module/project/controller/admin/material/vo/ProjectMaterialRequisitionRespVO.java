@@ -42,6 +42,11 @@ public class ProjectMaterialRequisitionRespVO implements cn.iocoder.yudao.module
     @Schema(description = "项目 ID", example = "1001")
     private Long projectId;
 
+    @Schema(description = "成本归属：PROJECT项目、COMPANY公司")
+    private String ownerType;
+    @Schema(description = "原领料单的出库摘要")
+    private ProjectMaterialRequisitionOutboundRespVO.Summary outboundSummary;
+
     @Schema(description = "项目名称")
     private String projectName;
 
@@ -100,8 +105,20 @@ public class ProjectMaterialRequisitionRespVO implements cn.iocoder.yudao.module
         @Schema(description = "物料 ID", example = "3001")
         private Long materialId;
 
+        private Long warehouseId;
+
+        private String warehouseCode;
+
+        private String warehouseName;
+
         @Schema(description = "物料名称")
         private String materialName;
+
+        @Schema(description = "物料单位")
+        private String unit;
+
+        @Schema(description = "物料规格型号")
+        private String specModel;
 
         @Schema(description = "数量", example = "2.0000")
         private BigDecimal qty;

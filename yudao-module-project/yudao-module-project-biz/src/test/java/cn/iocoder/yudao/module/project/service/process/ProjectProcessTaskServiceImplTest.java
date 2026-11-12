@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.project.service.process;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.project.controller.admin.process.vo.ProjectProcessTaskPageReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessHandoverReviewDO;
@@ -24,6 +25,7 @@ import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleTransit
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import cn.iocoder.yudao.module.project.service.technical.ProjectTechnicalPrepareService;
+import cn.iocoder.yudao.module.project.service.quality.ProjectAcceptanceApplicationService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
@@ -99,6 +101,12 @@ class ProjectProcessTaskServiceImplTest extends BaseMockitoUnitTest {
     private ProjectProcessHandoverService projectProcessHandoverService;
     @Mock
     private ProjectProcessProgressService projectProcessProgressService;
+    @Mock
+    private ProjectAcceptanceApplicationService projectAcceptanceApplicationService;
+    @Mock
+    private cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseLockService monthlyExpenseLockService;
+    @Mock
+    private cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseAllocationService monthlyExpenseAllocationService;
 
     @Test
     void testGenerateFromTemplate_success() {
@@ -870,8 +878,11 @@ class ProjectProcessTaskServiceImplTest extends BaseMockitoUnitTest {
                 .ownerUserId(31L)
                 .status(ProjectProcessStatusEnum.PENDING.getStatus())
                 .build();
-        mockProjectThenTaskLock(reassignedTask,
-                project(reassignedTask.getProjectId(), ProjectMainStatusEnum.DISPATCHED));
+        ProjectProcessTaskDO snapshot = ProjectProcessTaskDO.builder()
+                .id(100L).projectId(10L).sortNo(1).ownerUserId(30L)
+                .status(ProjectProcessStatusEnum.PENDING.getStatus()).build();
+        mockProjectSnapshot(snapshot, project(snapshot.getProjectId(), ProjectMainStatusEnum.DISPATCHED));
+        when(projectProcessTaskMapper.selectByIdForUpdate(reassignedTask.getId())).thenReturn(reassignedTask);
 
         assertServiceException(() -> projectProcessTaskService.startProcessTask(reassignedTask.getId(), 30L),
                 PROCESS_TASK_OPERATOR_UNAUTHORIZED);
@@ -941,8 +952,11 @@ class ProjectProcessTaskServiceImplTest extends BaseMockitoUnitTest {
 
         projectProcessTaskService.startProcessTask(nextTask.getId(), 31L);
 
-        InOrder lockOrder = inOrder(projectProcessTaskMapper, projectBaseMapper);
+        InOrder lockOrder = inOrder(projectProcessTaskMapper, projectBaseMapper, monthlyExpenseLockService);
         lockOrder.verify(projectProcessTaskMapper).selectById(eq(nextTask.getId()));
+        lockOrder.verify(monthlyExpenseLockService).lockForMonths(
+                argThat(months -> months.size() == 1 && months.contains(java.time.YearMonth.now(java.time.ZoneId.of("Asia/Shanghai")))),
+                argThat(projectIds -> projectIds.size() == 1 && projectIds.contains(nextTask.getProjectId())));
         lockOrder.verify(projectBaseMapper).selectByIdForProcessFlowForUpdate(eq(nextTask.getProjectId()));
         lockOrder.verify(projectProcessTaskMapper).selectPreviousTask(eq(nextTask));
         lockOrder.verify(projectProcessTaskMapper).selectByIdForUpdate(eq(nextTask.getId()));
@@ -1133,16 +1147,16 @@ class ProjectProcessTaskServiceImplTest extends BaseMockitoUnitTest {
     @NullSource
     @ValueSource(strings = {"cancelled", "voided", "completed", "dispatched",
             "pending_acceptance", "unexpected_status"})
-    void testFinishProcessTask_rejectsProjectOutsideProducingBeforeTaskLock(String projectStatus) {
+    void testFinishProcessTask_rejectsUnfinishedTaskOutsideProducingAfterTaskLock(String projectStatus) {
         ProjectProcessTaskDO task = ProjectProcessTaskDO.builder()
                 .id(100L).projectId(10L).sortNo(1).ownerUserId(30L)
                 .status(ProjectProcessStatusEnum.IN_PROGRESS.getStatus()).build();
-        mockProjectSnapshot(task, ProjectBaseDO.builder().id(10L).status(projectStatus).build());
+        mockProjectThenTaskLock(task, ProjectBaseDO.builder().id(10L).status(projectStatus).build());
 
         assertServiceException(() -> projectProcessTaskService.finishProcessTask(
                 task.getId(), 30L, Collections.emptyList(), null), PROJECT_STATUS_PRECONDITION_FAILED);
 
-        verify(projectProcessTaskMapper, never()).selectByIdForUpdate(any());
+        verify(projectProcessTaskMapper).selectByIdForUpdate(task.getId());
         verify(projectProcessTaskMapper, never()).updateById(any(ProjectProcessTaskDO.class));
         verifyNoInteractions(projectProcessHandoverService, projectProcessProgressService,
                 projectLifecycleService, projectOperationLogService);
@@ -1169,20 +1183,22 @@ class ProjectProcessTaskServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void testFinishProcessTask_duplicateFinalFinishFailsBeforeSecondTransition() {
+    void testFinishProcessTask_duplicateFinalFinishLocatesInitialWithoutSecondTransition() {
         ProjectProcessTaskDO task = ProjectProcessTaskDO.builder()
                 .id(100L)
                 .projectId(10L)
                 .ownerUserId(30L)
                 .status(ProjectProcessStatusEnum.FINISHED.getStatus())
                 .build();
-        mockProjectThenTaskLock(task, project(task.getProjectId(), ProjectMainStatusEnum.PRODUCING));
+        mockProjectThenTaskLock(task, project(task.getProjectId(), ProjectMainStatusEnum.PENDING_ACCEPTANCE));
 
-        assertServiceException(() -> projectProcessTaskService.finishProcessTask(
-                100L, 30L, Collections.emptyList(), null), PROCESS_TASK_STATUS_INVALID);
+        projectProcessTaskService.finishProcessTask(100L, 30L, Collections.emptyList(), null);
+
+        verify(projectAcceptanceApplicationService).findProcessingInitial(30L, 100L);
+        verify(projectAcceptanceApplicationService, never()).createProcessingInitial(any(), any());
 
         verify(projectProcessTaskMapper, never()).updateById(any(ProjectProcessTaskDO.class));
-        verifyNoInteractions(projectProcessHandoverService, projectLifecycleService);
+        verifyNoInteractions(projectProcessHandoverService, projectLifecycleService, projectOperationLogService);
     }
 
     @Test
@@ -1205,8 +1221,11 @@ class ProjectProcessTaskServiceImplTest extends BaseMockitoUnitTest {
         ArgumentCaptor<ProjectProcessTaskDO> taskCaptor = ArgumentCaptor.forClass(ProjectProcessTaskDO.class);
         verify(projectProcessTaskMapper).updateById(taskCaptor.capture());
         assertEquals(ProjectProcessStatusEnum.IN_PROGRESS.getStatus(), taskCaptor.getValue().getStatus());
-        InOrder topologyLockOrder = inOrder(projectBaseMapper, projectProcessTaskMapper);
+        InOrder topologyLockOrder = inOrder(projectBaseMapper, projectProcessTaskMapper, monthlyExpenseLockService);
         topologyLockOrder.verify(projectProcessTaskMapper).selectById(eq(100L));
+        topologyLockOrder.verify(monthlyExpenseLockService).lockForMonths(
+                argThat(months -> months.size() == 1 && months.contains(java.time.YearMonth.now(java.time.ZoneId.of("Asia/Shanghai")))),
+                argThat(projectIds -> projectIds.size() == 1 && projectIds.contains(10L)));
         topologyLockOrder.verify(projectBaseMapper).selectByIdForProcessFlowForUpdate(eq(10L));
         topologyLockOrder.verify(projectProcessTaskMapper).selectPreviousTask(eq(task));
         topologyLockOrder.verify(projectProcessTaskMapper).selectByIdForUpdate(eq(100L));
@@ -1358,17 +1377,17 @@ class ProjectProcessTaskServiceImplTest extends BaseMockitoUnitTest {
                 .projectId(10L)
                 .sortNo(2)
                 .ownerUserId(30L)
+                .progressPercent(new BigDecimal("100.0000"))
                 .status(ProjectProcessStatusEnum.IN_PROGRESS.getStatus())
                 .build();
         mockProjectThenTaskLock(task, project(task.getProjectId(), ProjectMainStatusEnum.PRODUCING));
         when(projectProcessTaskMapper.updateById(any(ProjectProcessTaskDO.class))).thenReturn(actualRows);
 
-        IllegalStateException failure = assertThrows(IllegalStateException.class,
+        ServiceException failure = assertThrows(ServiceException.class,
                 () -> projectProcessTaskService.finishProcessTask(
                         task.getId(), 30L, Collections.emptyList(), "完工"));
 
-        assertEquals("Persistence write failed: operation=finish process task, actualRows=" + actualRows
-                + ", expectedRows=1", failure.getMessage());
+        assertEquals("工序完成失败：数据处理未完成，请稍后重试", failure.getMessage());
         verifyNoInteractions(projectProcessProgressService, projectLifecycleService, projectOperationLogService);
     }
 

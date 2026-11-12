@@ -73,6 +73,7 @@
       <div v-loading="detailLoading" class="signoff-detail">
         <section v-if="detailErrorMessage" class="signoff-state" role="alert"><span><Icon icon="ep:warning" :size="26" /></span><div><strong>签收详情暂时无法加载</strong><p>{{ detailErrorMessage }}</p></div><el-button plain type="primary" @click="retryDetail">重试加载</el-button></section>
         <template v-if="detail">
+<ProjectTechnicalFiles :project-id="detail.projectId" :refresh-key="detail" />
           <div class="signoff-detail__summary">
             <article><span>签收状态</span><strong>{{ statusLabel(detail.status) }}</strong><small>业务状态</small></article>
             <article><span>签收日期</span><strong>{{ formatDate(detail.signoffDate) }}</strong><small>{{ detail.signoffUser || '未填写签收人' }}</small></article>
@@ -152,10 +153,12 @@
 </style>
 
 <script lang="ts" setup>
+import ProjectTechnicalFiles from '@/views/project/shared/ProjectTechnicalFiles.vue'
 import { formatDisplayDate } from '@/utils/dateDisplay'
 import { normalizePositiveLong } from '@/api/project/productOutbound'
 import { formatBusinessName } from '@/views/project/shared/businessDisplay'
 import type { FormInstance } from 'element-plus'
+import { ElMessageBox } from 'element-plus'
 import {
   ProjectDeliverySignoffApi,
   type ProjectDeliverySignoffReviewRecord,
@@ -233,7 +236,10 @@ const executeAction = async (id: string, kind: 'confirm' | 'cancel') => {
     if (!actionId) throw new Error('签收记录 ID 无效')
     const current = await ProjectDeliverySignoffApi.getSignoff(actionId)
     if (current.status !== 'pending') throw new Error('签收状态已变化，仅待签收记录可以确认或取消')
-    const result = await message.prompt(kind === 'confirm' ? '请输入确认原因（可选）' : '请输入取消原因（必填）', kind === 'confirm' ? '确认客户签收' : '取消客户签收')
+    const result = await ElMessageBox.prompt(kind === 'confirm' ? '请输入确认原因（可选）' : '请输入取消原因（必填）', kind === 'confirm' ? '确认客户签收' : '取消客户签收', {
+      confirmButtonText: '确定', cancelButtonText: '取消', inputType: 'textarea',
+      inputValidator: (value) => kind === 'confirm' || Boolean(value?.trim()) || '请输入取消原因'
+    })
     const reason = String(result.value || '').trim()
     if (kind === 'cancel' && !reason) throw new Error('取消原因不能为空')
     const response = kind === 'confirm' ? await ProjectDeliverySignoffApi.confirmSignoff(actionId, reason || undefined) : await ProjectDeliverySignoffApi.cancelSignoff(actionId, reason)

@@ -76,6 +76,7 @@ import cn.iocoder.yudao.module.project.service.process.ProjectProcessTaskService
 import cn.iocoder.yudao.module.project.service.process.ProjectProcessTaskServiceImpl;
 import cn.iocoder.yudao.module.project.service.quality.ProjectAcceptanceProgressServiceImpl;
 import cn.iocoder.yudao.module.project.service.quality.ProjectAcceptanceService;
+import cn.iocoder.yudao.module.project.service.quality.ProjectAcceptanceApplicationService;
 import cn.iocoder.yudao.module.project.service.quality.ProjectAcceptanceServiceImpl;
 import cn.iocoder.yudao.module.project.service.quality.ProjectReworkService;
 import cn.iocoder.yudao.module.project.service.quality.ProjectReworkServiceImpl;
@@ -193,7 +194,14 @@ class ProjectRevisedFlowEndToEndMySqlIT extends BaseDbUnitTest {
     private DataSource dataSource;
 
     @MockBean
+    private cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseLockService monthlyExpenseLockService;
+    @MockBean
+    private cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseAllocationService monthlyExpenseAllocationService;
+    @MockBean
     private ProjectCustomIndexService projectCustomIndexService;
+    // 此旧流程测试隔离初验申请边界；PH2-021 完成事务由 ProjectProcessFinishAcceptanceMySqlIT 验证。
+    @MockBean
+    private ProjectAcceptanceApplicationService projectAcceptanceApplicationService;
 
     @Test
     void testCompleteRevisedFlowKeepsFinancialFactsOnOrders() {

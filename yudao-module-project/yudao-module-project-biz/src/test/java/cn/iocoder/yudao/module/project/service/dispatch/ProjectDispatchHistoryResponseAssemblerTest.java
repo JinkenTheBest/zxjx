@@ -18,6 +18,8 @@ import static org.mockito.Mockito.*;
 
 class ProjectDispatchHistoryResponseAssemblerTest extends BaseMockitoUnitTest {
 
+    @Mock private cn.iocoder.yudao.module.project.dal.mysql.labor.ProjectProcessLaborMapper processLaborMapper;
+
     @InjectMocks
     private ProjectDispatchHistoryResponseAssembler assembler;
     @Mock

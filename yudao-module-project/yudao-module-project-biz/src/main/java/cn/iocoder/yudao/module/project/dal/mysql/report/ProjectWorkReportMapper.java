@@ -17,6 +17,16 @@ import java.util.List;
 @Mapper
 public interface ProjectWorkReportMapper extends BaseMapperX<ProjectWorkReportDO> {
 
+    /** 仅用于已授权工序数量事实，跨历次报工人员汇总，保留租户与逻辑删除过滤。 */
+    default List<ProjectWorkReportDO> selectEffectiveForQuantity(List<Long> taskIds, boolean forUpdate) {
+        if (taskIds.isEmpty()) return Collections.emptyList();
+        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<ProjectWorkReportDO> query = new LambdaQueryWrapperX<ProjectWorkReportDO>()
+                .select(ProjectWorkReportDO::getId, ProjectWorkReportDO::getProcessTaskId, ProjectWorkReportDO::getCompletedQty)
+                .in(ProjectWorkReportDO::getProcessTaskId, taskIds).eq(ProjectWorkReportDO::getStatus, "normal");
+        if (forUpdate) query.last("FOR UPDATE");
+        return cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils.executeIgnore(() -> selectList(query));
+    }
+
     default List<ProjectWorkReportDO> selectMyProjectIds(Long reportUserId) {
         return selectList(new LambdaQueryWrapperX<ProjectWorkReportDO>()
                 .select(ProjectWorkReportDO::getProjectId)

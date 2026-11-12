@@ -49,6 +49,8 @@ class ProjectQualityResponseAssemblerTest extends BaseMockitoUnitTest {
     private ProjectReworkRecordMapper reworkRecordMapper;
     @Mock
     private AdminUserApi adminUserApi;
+    @Mock
+    private ProjectAcceptanceProgressQueryService acceptanceProgressQueryService;
 
     @Test
     void fillApplicationPageBatchesNamesAndPreservesReviewFacts() {
@@ -67,6 +69,7 @@ class ProjectQualityResponseAssemblerTest extends BaseMockitoUnitTest {
                 Arrays.asList(user(40L, "申请人甲"), user(41L, "验收人乙")));
 
         assertSame(page, assembler.fillApplication(page));
+        verify(acceptanceProgressQueryService).fill(Arrays.asList(first, second));
 
         assertEquals(17L, page.getTotal());
         assertEquals(Arrays.asList(first, second), page.getList());

@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.project.controller.admin.project.vo;
 
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
+import cn.iocoder.yudao.framework.common.validation.InEnum;
+import cn.iocoder.yudao.module.project.enums.ProjectTypeEnum;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -24,8 +26,14 @@ public class ProjectBasePageReqVO extends PageParam {
     @Schema(description = "项目名称", example = "液压支架维修项目")
     private String projectName;
 
+    @Schema(description = "项目类型", allowableValues = {"REPAIR", "PROCESS"})
+    @InEnum(value = ProjectTypeEnum.class, message = "项目查询失败：项目类型必须是 {value}")
+    private String projectType;
+
     @Schema(description = "客户名称", example = "山西某煤矿")
     private String customerName;
+
+    private Long customerId;
 
     @Schema(description = "归集合同 ID", example = "3001")
     private Long contractId;

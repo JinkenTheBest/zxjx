@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.module.project.service.outsourcing.policy;
 
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
-import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingOrderDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingOrderItemDO;
 import cn.iocoder.yudao.module.project.enums.outsourcing.ProjectOutsourcingOrderItemRoleEnum;
@@ -39,6 +38,7 @@ public class ProjectOutsourcingOrderPolicy {
         }
         request.setOrderNo(requireText(request.getOrderNo(), 64, OUTSOURCING_ORDER_STATUS_INVALID));
         request.setOrderType(trimUnicode(request.getOrderType()));
+        ProjectOutsourcingVirtualFlowPolicy.requireRepair(request.getOrderType());
         request.setRemark(optionalText(request.getRemark(), 500));
         if (request.getProjectId() == null || request.getPlanApprovalId() == null || request.getVendorId() == null
                 || !ProjectOutsourcingOrderTypeEnum.isValid(request.getOrderType())
@@ -78,7 +78,7 @@ public class ProjectOutsourcingOrderPolicy {
         int outputs = 0;
         Map<Long, ProjectOutsourcingOrderItemDO> byId = new HashMap<>();
         for (ProjectOutsourcingOrderItemDO item : items) {
-            if (item.getId() == null || item.getMaterialId() == null || !validQuantity(item.getPlannedQuantity())
+            if (item.getId() == null || !validQuantity(item.getPlannedQuantity())
                     || !ProjectOutsourcingOrderItemRoleEnum.isValid(item.getItemRole())
                     || !ProjectOutsourcingSettlementBasisEnum.isValid(item.getSettlementBasis())
                     || byId.put(item.getId(), item) != null) {
@@ -106,8 +106,7 @@ public class ProjectOutsourcingOrderPolicy {
         }
     }
 
-    public void freezeReleaseFacts(ProjectOutsourcingOrderDO order, List<ProjectOutsourcingOrderItemDO> items,
-                                   Map<Long, ProjectMaterialDO> materials) {
+    public void freezeReleaseFacts(ProjectOutsourcingOrderDO order, List<ProjectOutsourcingOrderItemDO> items) {
         Map<Long, ProjectOutsourcingOrderItemDO> repairedOutputs = new HashMap<>();
         for (ProjectOutsourcingOrderItemDO item : items) {
             if (item.getReturnOfItemId() != null) {
@@ -116,11 +115,7 @@ public class ProjectOutsourcingOrderPolicy {
         }
         items.sort(Comparator.comparing(ProjectOutsourcingOrderItemDO::getId));
         for (ProjectOutsourcingOrderItemDO item : items) {
-            ProjectMaterialDO material = materials.get(item.getMaterialId());
-            item.setMaterialCodeSnapshot(material.getMaterialCode());
-            item.setMaterialNameSnapshot(material.getMaterialName());
-            item.setSpecModelSnapshot(material.getSpecModel());
-            item.setUnitSnapshot(material.getUnit());
+            item.setUnitSnapshot(order.getProductUnitSnapshot());
             if (ProjectOutsourcingSettlementBasisEnum.FIXED.getBasis().equals(item.getSettlementBasis())) {
                 item.setSettlementQuantity(FIXED_QUANTITY);
             } else if (ProjectOutsourcingSettlementBasisEnum.PROCESSED_OUTPUT.getBasis()
@@ -156,7 +151,7 @@ public class ProjectOutsourcingOrderPolicy {
             item.setSettlementBasis(trimUnicode(item.getSettlementBasis()));
             if (!ProjectOutsourcingOrderItemRoleEnum.isValid(item.getItemRole())
                     || !ProjectOutsourcingSettlementBasisEnum.isValid(item.getSettlementBasis())
-                    || item.getMaterialId() == null || !validQuantity(item.getPlannedQuantity())
+                    || !validQuantity(item.getPlannedQuantity())
                     || !validMoney(item.getTaxIncludedUnitPrice()) || !validTaxRate(item.getTaxRate())) {
                 throw exception(OUTSOURCING_ORDER_ITEM_INVALID);
             }

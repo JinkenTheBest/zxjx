@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.project.service.cost.ProjectCostLedgerPostingServ
 import cn.iocoder.yudao.module.project.service.report.ProjectWorkReportService;
 import cn.iocoder.yudao.module.project.service.report.ProjectWorkReportServiceImpl;
 import cn.iocoder.yudao.module.project.service.technical.ProjectTechnicalPrepareService;
+import cn.iocoder.yudao.module.project.service.quality.ProjectAcceptanceApplicationService;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.junit.jupiter.api.AfterEach;
@@ -94,6 +95,10 @@ class ProjectWorkReportOperationLogMySqlIT extends BaseDbUnitTest {
     private ProjectBaseMapper projectBaseMapperSpy;
 
     @MockBean
+    private cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseLockService monthlyExpenseLockService;
+    @MockBean
+    private cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseAllocationService monthlyExpenseAllocationService;
+    @MockBean
     private ProjectTechnicalPrepareService projectTechnicalPrepareService;
     @MockBean
     private ProjectDispatchHistoryService projectDispatchHistoryService;
@@ -101,6 +106,8 @@ class ProjectWorkReportOperationLogMySqlIT extends BaseDbUnitTest {
     private ProjectLifecycleService projectLifecycleService;
     @MockBean
     private ProjectProcessHandoverService projectProcessHandoverService;
+    @MockBean
+    private ProjectAcceptanceApplicationService projectAcceptanceApplicationService;
 
     @BeforeAll
     static void requireIsolatedMySql() {

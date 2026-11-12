@@ -14,6 +14,7 @@ export interface ReceiptRecordSaveReqVO {
 export interface ReceiptRecordVO extends ReceiptRecordSaveReqVO {
   id: string
   projectName?: string
+  projectCode?: string
   approvalStatus: string
   processInstanceId?: string
   createTime?: string

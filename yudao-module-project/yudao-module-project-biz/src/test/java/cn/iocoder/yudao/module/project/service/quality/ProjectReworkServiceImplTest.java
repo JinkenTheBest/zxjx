@@ -16,7 +16,6 @@ import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceTypeEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectReworkStatusEnum;
 import cn.iocoder.yudao.module.project.service.ai.ProjectReworkSubmittedEvent;
 import cn.iocoder.yudao.module.project.service.config.ProjectCustomIndexService;
-import cn.iocoder.yudao.module.project.service.cost.ProjectCostLedgerService;
 import cn.iocoder.yudao.module.project.service.material.ProjectFulfillmentProgressService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
@@ -25,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.InOrder;
@@ -51,6 +51,7 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.ACCEPTANC
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.ACCEPTANCE_SOURCE_PROJECT_MISMATCH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -110,8 +111,6 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private ProjectCustomIndexService projectCustomIndexService;
     @Mock
-    private ProjectCostLedgerService projectCostLedgerService;
-    @Mock
     private ProjectOperationLogService projectOperationLogService;
     @Mock
     private ProjectStatsService projectStatsService;
@@ -121,9 +120,17 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
     private ApplicationEventPublisher applicationEventPublisher;
 
     @BeforeEach
-    void setUpSuccessfulWrites() {
+    void setUpSuccessfulWrites(org.junit.jupiter.api.TestInfo testInfo) {
+        if (testInfo.getTestMethod().get().getName().contains("Finish")) {
+            lenient().when(projectReworkRecordMapper.selectById(200L)).thenReturn(
+                    ProjectReworkRecordDO.builder().id(200L).projectId(10L).build());
+            lenient().when(projectBaseMapper.selectByIdForApplicationForUpdate(10L)).thenReturn(
+                    cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO.builder().id(10L).build());
+        }
         lenient().when(projectReworkRecordMapper.insert(any(ProjectReworkRecordDO.class))).thenReturn(1);
         lenient().when(projectReworkRecordMapper.updateById(any(ProjectReworkRecordDO.class))).thenReturn(1);
+        lenient().when(projectOperationLogService.createOperationLog(any(ProjectOperationLogCreateReqDTO.class)))
+                .thenReturn(1L);
     }
 
     @Test
@@ -344,38 +351,42 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void testFinishRework_movesOnlyBatchToPendingRecheckAndCollectsCost() {
+    void testFinishRework_movesOnlyBatchToPendingRecheckAndPreservesReportedCost() {
         Map<String, Object> existingCustomData = new HashMap<>();
         existingCustomData.put("source", "existing");
         ProjectReworkRecordDO rework = ProjectReworkRecordDO.builder()
                 .id(200L)
                 .projectId(10L)
                 .status(ProjectReworkStatusEnum.PENDING_RECTIFICATION.getStatus())
+                .costAmount(new BigDecimal("88.50"))
+                .feeDate(java.time.LocalDate.now().plusDays(2))
                 .customData(existingCustomData)
                 .build();
         when(projectReworkRecordMapper.selectByIdForUpdate(eq(200L))).thenReturn(rework);
         when(projectReworkRecordMapper.updateById(any(ProjectReworkRecordDO.class))).thenReturn(1);
         Map<String, Object> mergedCustomData = new HashMap<>();
         mergedCustomData.put("source", "request");
-        ProjectReworkFinishReqVO reqVO = new ProjectReworkFinishReqVO();
-        reqVO.setCostAmount(new BigDecimal("88.50"));
+        ProjectReworkFinishReqVO reqVO = finishRequest();
+        reqVO.setFeeDate(rework.getFeeDate().plusDays(1));
         reqVO.setCustomData(mergedCustomData);
+        reqVO.setAttachmentUrls(Collections.singletonList("finished.png"));
         reqVO.setRemark("返修完成");
 
         projectReworkService.finishRework(200L, 30L, reqVO);
 
         InOrder inOrder = inOrder(projectReworkRecordMapper, projectCustomIndexService,
-                projectCostLedgerService, projectStatsService, projectOperationLogService);
+                projectStatsService, projectOperationLogService);
         ArgumentCaptor<ProjectReworkRecordDO> reworkCaptor = ArgumentCaptor.forClass(ProjectReworkRecordDO.class);
         inOrder.verify(projectReworkRecordMapper).updateById(reworkCaptor.capture());
         ProjectReworkRecordDO updated = reworkCaptor.getValue();
         assertEquals(ProjectReworkStatusEnum.PENDING_RECHECK.getStatus(), updated.getStatus());
-        assertEquals(0, new BigDecimal("88.50").compareTo(updated.getCostAmount()));
+        assertNull(updated.getCostAmount());
+        assertNull(updated.getFeeDate());
         assertNotNull(updated.getFinishTime());
         assertSame(mergedCustomData, updated.getCustomData());
+        assertEquals(Collections.singletonList("finished.png"), updated.getAttachmentUrls());
         inOrder.verify(projectCustomIndexService).refreshIndex(
                 eq("project_rework_record"), eq(200L), same(mergedCustomData));
-        inOrder.verify(projectCostLedgerService).createFromRework(same(updated));
         inOrder.verify(projectStatsService).recalculateAll(eq(10L));
         verify(projectFulfillmentProgressService).reconcileAfterRework(eq(10L), eq(30L));
 
@@ -392,6 +403,9 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
                 log.getBeforeSnapshot().get("status"));
         assertEquals(ProjectReworkStatusEnum.PENDING_RECHECK.getStatus(),
                 log.getAfterSnapshot().get("status"));
+        assertEquals(rework.getCostAmount(), log.getAfterSnapshot().get("costAmount"));
+        assertEquals(rework.getFeeDate(), log.getAfterSnapshot().get("feeDate"));
+        assertEquals(Collections.singletonList("finished.png"), log.getAfterSnapshot().get("attachmentUrls"));
         assertEquals("返修完成", log.getRemark());
     }
 
@@ -405,7 +419,7 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
                 .build();
         when(projectReworkRecordMapper.selectByIdForUpdate(eq(200L))).thenReturn(rework);
         when(projectReworkRecordMapper.updateById(any(ProjectReworkRecordDO.class))).thenReturn(1);
-        ProjectReworkFinishReqVO reqVO = new ProjectReworkFinishReqVO();
+        ProjectReworkFinishReqVO reqVO = finishRequest();
         reqVO.setRemark("  " + remark + "  ");
 
         projectReworkService.finishRework(200L, 30L, reqVO);
@@ -422,34 +436,34 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void testFinishRework_longRemarkFailsBeforeLookup() {
-        ProjectReworkFinishReqVO reqVO = new ProjectReworkFinishReqVO();
+        ProjectReworkFinishReqVO reqVO = finishRequest();
         reqVO.setRemark("  " + String.join("", Collections.nCopies(501, "\uD83D\uDD27")) + "  ");
 
         ServiceException error = assertThrows(ServiceException.class,
                 () -> projectReworkService.finishRework(200L, 30L, reqVO));
         assertEquals(REWORK_STATUS_INVALID.getCode(), error.getCode());
-        assertEquals("返修完成备注不能超过 500 个字符", error.getMessage());
+        assertEquals("返工完成失败：返修完成备注不能超过 500 个字符", error.getMessage());
 
         verify(projectReworkRecordMapper, never()).selectByIdForUpdate(any());
         verify(projectCustomIndexService, never()).refreshIndex(any(), any(), any());
-        verify(projectCostLedgerService, never()).createFromRework(any(ProjectReworkRecordDO.class));
         verify(projectOperationLogService, never()).createOperationLog(any(ProjectOperationLogCreateReqDTO.class));
     }
 
-    @Test
-    void testFinishRework_negativeCostFailsBeforeLookupAndSideEffects() {
-        ProjectReworkFinishReqVO reqVO = new ProjectReworkFinishReqVO();
-        reqVO.setCostAmount(new BigDecimal("-0.01"));
+    @ParameterizedTest
+    @ValueSource(strings = {"-0.01", "0", "88.50"})
+    void testFinishRework_anySuppliedCostFailsBeforeLookupAndSideEffects(String amount) {
+        ProjectReworkFinishReqVO reqVO = finishRequest();
+        reqVO.setCostAmount(new BigDecimal(amount));
 
         ServiceException error = assertThrows(ServiceException.class,
                 () -> projectReworkService.finishRework(200L, 30L, reqVO));
 
         assertEquals(REWORK_STATUS_INVALID.getCode(), error.getCode());
-        assertEquals("返修成本金额不能小于 0", error.getMessage());
+        assertTrue(error.getMessage().startsWith("返工完成失败："));
+        assertTrue(error.getMessage().contains("逐月"));
         verify(projectReworkRecordMapper, never()).selectByIdForUpdate(any());
         verify(projectReworkRecordMapper, never()).updateById(any(ProjectReworkRecordDO.class));
         verify(projectCustomIndexService, never()).refreshIndex(any(), any(), any());
-        verify(projectCostLedgerService, never()).createFromRework(any(ProjectReworkRecordDO.class));
         verify(projectStatsService, never()).recalculateAll(any());
         verify(projectOperationLogService, never()).createOperationLog(any(ProjectOperationLogCreateReqDTO.class));
     }
@@ -464,12 +478,12 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
         when(projectReworkRecordMapper.selectByIdForUpdate(eq(200L))).thenReturn(rework);
         when(projectReworkRecordMapper.updateById(any(ProjectReworkRecordDO.class))).thenReturn(0);
 
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> projectReworkService.finishRework(200L, 30L, new ProjectReworkFinishReqVO()));
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> projectReworkService.finishRework(200L, 30L, finishRequest()));
 
-        assertEquals("Failed to finish rework 200: expected 1 updated row, actual rows=0", error.getMessage());
+        assertTrue(error.getMessage().startsWith("返工完成失败："));
+        assertFalse(error.getMessage().contains("Failed to finish rework"));
         verify(projectCustomIndexService, never()).refreshIndex(any(), any(), any());
-        verify(projectCostLedgerService, never()).createFromRework(any(ProjectReworkRecordDO.class));
         verify(projectOperationLogService, never()).createOperationLog(any(ProjectOperationLogCreateReqDTO.class));
     }
 
@@ -483,17 +497,19 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
         when(projectReworkRecordMapper.selectByIdForUpdate(eq(200L))).thenReturn(rework);
         when(projectReworkRecordMapper.updateById(any(ProjectReworkRecordDO.class))).thenReturn(2);
 
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> projectReworkService.finishRework(200L, 30L, new ProjectReworkFinishReqVO()));
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> projectReworkService.finishRework(200L, 30L, finishRequest()));
 
-        assertEquals("Failed to finish rework 200: expected 1 updated row, actual rows=2", error.getMessage());
+        assertTrue(error.getMessage().startsWith("返工完成失败："));
+        assertFalse(error.getMessage().contains("Failed to finish rework"));
         verify(projectCustomIndexService, never()).refreshIndex(any(), any(), any());
-        verify(projectCostLedgerService, never()).createFromRework(any(ProjectReworkRecordDO.class));
         verify(projectOperationLogService, never()).createOperationLog(any(ProjectOperationLogCreateReqDTO.class));
     }
 
-    @Test
-    void testFinishRework_costFailureDoesNotWriteSuccessLog() {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {0L})
+    void testFinishRework_missingOperationAuditIdFailsExplicitly(Long auditId) {
         ProjectReworkRecordDO rework = ProjectReworkRecordDO.builder()
                 .id(200L)
                 .projectId(10L)
@@ -501,15 +517,15 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
                 .build();
         when(projectReworkRecordMapper.selectByIdForUpdate(eq(200L))).thenReturn(rework);
         when(projectReworkRecordMapper.updateById(any(ProjectReworkRecordDO.class))).thenReturn(1);
-        IllegalStateException expected = new IllegalStateException("cost ledger failed");
-        doThrow(expected).when(projectCostLedgerService).createFromRework(any(ProjectReworkRecordDO.class));
+        when(projectOperationLogService.createOperationLog(any(ProjectOperationLogCreateReqDTO.class)))
+                .thenReturn(auditId);
 
-        IllegalStateException actual = assertThrows(IllegalStateException.class,
-                () -> projectReworkService.finishRework(200L, 30L, new ProjectReworkFinishReqVO()));
+        ServiceException actual = assertThrows(ServiceException.class,
+                () -> projectReworkService.finishRework(200L, 30L, finishRequest()));
 
-        assertSame(expected, actual);
-        verify(projectStatsService, never()).recalculateAll(any());
-        verify(projectOperationLogService, never()).createOperationLog(any(ProjectOperationLogCreateReqDTO.class));
+        assertTrue(actual.getMessage().startsWith("返工完成失败："));
+        verify(projectStatsService).recalculateAll(10L);
+        verify(projectOperationLogService).createOperationLog(any(ProjectOperationLogCreateReqDTO.class));
     }
 
     @Test
@@ -523,11 +539,11 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
         IllegalStateException expected = new IllegalStateException("project stats refresh failed");
         doThrow(expected).when(projectStatsService).recalculateAll(eq(10L));
 
-        IllegalStateException actual = assertThrows(IllegalStateException.class,
-                () -> projectReworkService.finishRework(200L, 30L, new ProjectReworkFinishReqVO()));
+        ServiceException actual = assertThrows(ServiceException.class,
+                () -> projectReworkService.finishRework(200L, 30L, finishRequest()));
 
-        assertSame(expected, actual);
-        verify(projectCostLedgerService).createFromRework(any(ProjectReworkRecordDO.class));
+        assertTrue(actual.getMessage().startsWith("返工完成失败："));
+        assertFalse(actual.getMessage().contains(expected.getMessage()));
         verify(projectOperationLogService, never()).createOperationLog(any(ProjectOperationLogCreateReqDTO.class));
     }
 
@@ -544,10 +560,11 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
         doThrow(expected).when(projectOperationLogService)
                 .createOperationLog(any(ProjectOperationLogCreateReqDTO.class));
 
-        IllegalStateException actual = assertThrows(IllegalStateException.class,
-                () -> projectReworkService.finishRework(200L, 30L, new ProjectReworkFinishReqVO()));
+        ServiceException actual = assertThrows(ServiceException.class,
+                () -> projectReworkService.finishRework(200L, 30L, finishRequest()));
 
-        assertSame(expected, actual);
+        assertTrue(actual.getMessage().startsWith("返工完成失败："));
+        assertFalse(actual.getMessage().contains(expected.getMessage()));
         verify(projectOperationLogService).createOperationLog(any(ProjectOperationLogCreateReqDTO.class));
     }
 
@@ -565,7 +582,7 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
                 .build();
         when(projectReworkRecordMapper.selectByIdForUpdate(eq(200L))).thenReturn(rework);
         when(projectReworkRecordMapper.updateById(any(ProjectReworkRecordDO.class))).thenReturn(1);
-        ProjectReworkFinishReqVO reqVO = new ProjectReworkFinishReqVO();
+        ProjectReworkFinishReqVO reqVO = finishRequest();
         reqVO.setCustomData(customData);
 
         projectReworkService.finishRework(200L, 30L, reqVO);
@@ -601,7 +618,7 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
                 .build();
         when(projectReworkRecordMapper.selectByIdForUpdate(eq(200L))).thenReturn(rework);
         when(projectReworkRecordMapper.updateById(any(ProjectReworkRecordDO.class))).thenReturn(1);
-        ProjectReworkFinishReqVO reqVO = new ProjectReworkFinishReqVO();
+        ProjectReworkFinishReqVO reqVO = finishRequest();
         reqVO.setCustomData(customData);
         reqVO.setAttachmentUrls(attachmentUrls);
 
@@ -639,16 +656,16 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
                 .status(ProjectReworkStatusEnum.PENDING_RECTIFICATION.getStatus())
                 .build();
         when(projectReworkRecordMapper.selectByIdForUpdate(eq(200L))).thenReturn(rework);
-        ProjectReworkFinishReqVO reqVO = new ProjectReworkFinishReqVO();
+        ProjectReworkFinishReqVO reqVO = finishRequest();
         reqVO.setCustomData(cyclicCustomData);
 
-        IllegalStateException error = assertThrows(IllegalStateException.class,
+        ServiceException error = assertThrows(ServiceException.class,
                 () -> projectReworkService.finishRework(200L, 30L, reqVO));
 
-        assertTrue(error.getMessage().contains("Cyclic customData container"));
+        assertTrue(error.getMessage().startsWith("返工完成失败："));
+        assertFalse(error.getMessage().contains("Cyclic customData container"));
         verify(projectReworkRecordMapper, never()).updateById(any(ProjectReworkRecordDO.class));
         verify(projectCustomIndexService, never()).refreshIndex(any(), any(), any());
-        verify(projectCostLedgerService, never()).createFromRework(any(ProjectReworkRecordDO.class));
         verify(projectOperationLogService, never()).createOperationLog(any(ProjectOperationLogCreateReqDTO.class));
     }
 
@@ -662,16 +679,16 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
                 .status(ProjectReworkStatusEnum.PENDING_RECTIFICATION.getStatus())
                 .build();
         when(projectReworkRecordMapper.selectByIdForUpdate(eq(200L))).thenReturn(rework);
-        ProjectReworkFinishReqVO reqVO = new ProjectReworkFinishReqVO();
+        ProjectReworkFinishReqVO reqVO = finishRequest();
         reqVO.setCustomData(customData);
 
-        IllegalStateException error = assertThrows(IllegalStateException.class,
+        ServiceException error = assertThrows(ServiceException.class,
                 () -> projectReworkService.finishRework(200L, 30L, reqVO));
 
-        assertTrue(error.getMessage().contains("Unsupported mutable customData type: java.lang.StringBuilder"));
+        assertTrue(error.getMessage().startsWith("返工完成失败："));
+        assertFalse(error.getMessage().contains("java.lang.StringBuilder"));
         verify(projectReworkRecordMapper, never()).updateById(any(ProjectReworkRecordDO.class));
         verify(projectCustomIndexService, never()).refreshIndex(any(), any(), any());
-        verify(projectCostLedgerService, never()).createFromRework(any(ProjectReworkRecordDO.class));
         verify(projectOperationLogService, never()).createOperationLog(any(ProjectOperationLogCreateReqDTO.class));
     }
 
@@ -682,9 +699,14 @@ class ProjectReworkServiceImplTest extends BaseMockitoUnitTest {
                 .status(ProjectReworkStatusEnum.RECHECK_QUALIFIED.getStatus())
                 .build());
 
-        assertServiceException(() -> projectReworkService.finishRework(200L, 30L, new ProjectReworkFinishReqVO()),
-                REWORK_STATUS_INVALID);
-        verify(projectCostLedgerService, never()).createFromRework(any(ProjectReworkRecordDO.class));
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> projectReworkService.finishRework(200L, 30L, finishRequest()));
+        assertEquals(REWORK_STATUS_INVALID.getCode(), error.getCode());
+        assertEquals("返工完成失败：" + REWORK_STATUS_INVALID.getMsg(), error.getMessage());
+    }
+
+    private ProjectReworkFinishReqVO finishRequest() {
+        return new ProjectReworkFinishReqVO();
     }
 
     @Test

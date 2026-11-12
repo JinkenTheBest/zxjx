@@ -37,6 +37,8 @@ public class ProjectQualityResponseAssembler {
     private ProjectReworkRecordMapper reworkRecordMapper;
     @Resource
     private AdminUserApi adminUserApi;
+    @Resource
+    private ProjectAcceptanceProgressQueryService acceptanceProgressQueryService;
 
     public ProjectAcceptanceApplicationRespVO fillApplication(ProjectAcceptanceApplicationRespVO response) {
         if (response != null) fillApplication(Collections.singletonList(response));
@@ -54,6 +56,7 @@ public class ProjectQualityResponseAssembler {
         if (responses == null || responses.isEmpty()) return responses;
         List<ProjectAcceptanceApplicationRespVO> records = responses.stream().filter(Objects::nonNull)
                 .collect(Collectors.toList());
+        acceptanceProgressQueryService.fill(records);
         Map<Long, String> processes = processNames(records.stream()
                 .map(ProjectAcceptanceApplicationRespVO::getProcessTaskId));
         Map<Long, String> acceptances = acceptanceNumbers(records.stream()

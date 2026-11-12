@@ -26,7 +26,7 @@ export const useRenderMenuItem = () =>
           ) {
             return (
               <ElMenuItem
-                index={onlyOneChild ? pathResolve(fullPath, onlyOneChild.path) : fullPath}
+                index={onlyOneChild ? (onlyOneChild.meta?.menuPath as string) || pathResolve(fullPath, onlyOneChild.path) : fullPath}
               >
                 {{
                   default: () => renderMenuTitle(onlyOneChild ? onlyOneChild?.meta : meta)

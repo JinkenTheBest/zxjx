@@ -14,6 +14,8 @@ import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import org.springframework.stereotype.Component;
 
 import javax.annotation.Resource;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +27,13 @@ import java.util.stream.Collectors;
 @Component
 public class ProjectProcessTaskResponseAssembler {
 
+    @Resource
+    private cn.iocoder.yudao.module.project.dal.mysql.labor.ProjectProcessLaborMapper processLaborMapper;
+
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
+
+    @Resource
+    private cn.iocoder.yudao.module.project.service.report.ProjectWorkReportQuantityService quantityService;
     @Resource
     private ProjectBaseMapper projectBaseMapper;
     @Resource
@@ -50,12 +59,31 @@ public class ProjectProcessTaskResponseAssembler {
                 .collect(Collectors.toMap(ProjectProcessTemplateDO::getId, Function.identity()));
         Map<Long, AdminUserRespDTO> users = adminUserApi.getUserMap(ids(authorizedTasks, ProjectProcessTaskDO::getOwnerUserId));
         Map<Long, DeptRespDTO> depts = deptApi.getDeptMap(ids(authorizedTasks, ProjectProcessTaskDO::getOwnerDeptId));
+        Map<Long, cn.iocoder.yudao.module.project.service.report.ProjectWorkReportQuantityService.Summary> quantities =
+                quantityService.summarizeAuthorizedTasks(authorizedTasks);
+        Map<Long, java.math.BigDecimal> additions = processLaborMapper.selectByTaskIds(ids(authorizedTasks, ProjectProcessTaskDO::getId)).stream()
+                .filter(row -> "additional".equals(row.getKind())).collect(Collectors.groupingBy(
+                        cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectProcessLaborDO::getProcessTaskId,
+                        Collectors.reducing(java.math.BigDecimal.ZERO,
+                                cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectProcessLaborDO::getAmount, java.math.BigDecimal::add)));
+        LocalDate today = LocalDate.now(BUSINESS_ZONE);
         return authorizedTasks.stream().map(task -> {
             ProjectProcessTaskRespVO response = BeanUtils.toBean(task, ProjectProcessTaskRespVO.class);
+            cn.iocoder.yudao.module.project.service.report.ProjectWorkReportQuantityService.Summary quantity = quantities.get(task.getId());
+            java.math.BigDecimal addition = additions.getOrDefault(task.getId(), java.math.BigDecimal.ZERO);
+            response.setAdditionalLaborAmount(addition);
+            response.setTotalLaborAmount(task.getInitialLaborAmount() == null ? null : task.getInitialLaborAmount().add(addition));
+            response.setReportedQty(quantity.getReportedQty());
+            response.setRemainingQty(quantity.getRemainingQty());
+            response.setQuantitySummaryError(quantity.getError());
+            Long days = ProjectProcessOverduePolicy.days(task.getPlanFinishDate(), task.getStatus(), task.getFinishTime(), today);
+            response.setOverdueDays(days);
+            response.setOverdue(days == null ? null : days > 0);
             ProjectBaseDO project = projectMap.get(task.getProjectId());
             if (project != null) {
                 response.setProjectName(project.getProjectName());
                 response.setProjectCode(project.getProjectCode());
+                response.setProjectType(project.getProjectType());
             }
             ProjectProcessTemplateDO template = templateMap.get(task.getTemplateId());
             if (template != null) response.setTemplateName(template.getTemplateName());

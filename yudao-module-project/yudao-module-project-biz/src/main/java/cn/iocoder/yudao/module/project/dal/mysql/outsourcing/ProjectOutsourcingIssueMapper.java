@@ -75,9 +75,7 @@ public interface ProjectOutsourcingIssueMapper extends BaseMapperX<ProjectOutsou
     @Select("SELECT i.id FROM project_outsourcing_issue i "
             + "WHERE i.order_id = #{orderId} AND i.tenant_id = #{tenantId} AND i.deleted = 0 "
             + "AND i.status = 'CONFIRMED' "
-            + "ORDER BY (SELECT MAX(COALESCE(ii.target_stock_ledger_id, ii.source_stock_ledger_id)) FROM project_outsourcing_issue_item ii "
-            + "WHERE ii.issue_id = i.id AND ii.tenant_id = #{tenantId} AND ii.deleted = 0) DESC, "
-            + "i.id DESC FOR UPDATE")
+            + "ORDER BY i.confirmed_at DESC, i.id DESC FOR UPDATE")
     List<Long> selectConfirmedIssueIdsByPostingOrderForUpdate(@Param("orderId") Long orderId,
                                                                @Param("tenantId") Long tenantId);
 

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.service.plan;
 
+import cn.iocoder.yudao.module.project.service.purchase.ProjectPurchaseProcessGate;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -54,6 +55,8 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
     @Resource
     private ProjectPlanPurchaseItemService purchaseItemService;
     @Resource
+    private ProjectPurchaseProcessGate purchaseProcessGate;
+    @Resource
     private ProjectBaseMapper projectBaseMapper;
     @Resource
     private BpmProcessInstanceApi processInstanceApi;
@@ -79,8 +82,10 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
         ProjectPlanApprovalDO planApproval = BeanUtils.toBean(createReqVO, ProjectPlanApprovalDO.class);
         planApproval.setPlanNo(validatePlanName(createReqVO.getPlanNo(), null));
         if (ProjectPlanPurchaseItemService.isPurchase(createReqVO.getPlanType())) {
+            ProjectPlanPurchaseItemService.validateApplicationAmount(createReqVO.getAmount());
             planApproval.setProjectId(null);
-            planApproval.setAmount(purchaseItemService.validateAndCalculate(createReqVO.getPurchaseItems()));
+            purchaseItemService.validateForApplication(createReqVO.getPurchaseItems());
+            planApproval.setAmount(null);
         }
         planApproval.setStatus(ProjectApprovalStatusEnum.DRAFT.getStatus());
         planApproval.setApplicantUserId(loginUserId);
@@ -139,8 +144,10 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
             updateObj.setRemark(dbPlanApproval.getRemark());
         }
         if (ProjectPlanPurchaseItemService.isPurchase(updateObj.getPlanType())) {
+            ProjectPlanPurchaseItemService.validateApplicationAmount(updateReqVO.getAmount());
             updateObj.setProjectId(null);
-            updateObj.setAmount(purchaseItemService.validateAndCalculate(updateReqVO.getPurchaseItems()));
+            purchaseItemService.validateForApplication(updateReqVO.getPurchaseItems());
+            updateObj.setAmount(null);
         }
         updateObj.setStatus(dbPlanApproval.getStatus());
         updateObj.setProcessInstanceId(dbPlanApproval.getProcessInstanceId());
@@ -165,10 +172,16 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
         applicationActionPolicy.assertOwner(loginUserId, planApproval.getCreator());
         validateDraft(planApproval);
         Map<String, Object> beforeSnapshot = buildSnapshot(planApproval);
-        java.math.BigDecimal purchaseAmount = purchaseItemService.validateForSubmit(id, planApproval.getPlanType());
-        if (purchaseAmount != null) planApproval.setAmount(purchaseAmount);
-        String processInstanceId = processInstanceApi.createProcessInstance(loginUserId,
-                buildProcessReqDTO(planApproval, startUserSelectAssignees));
+        purchaseItemService.validateForSubmit(id, planApproval.getPlanType());
+        if (ProjectPlanPurchaseItemService.isPurchase(planApproval.getPlanType())) {
+            ProjectPlanPurchaseItemService.validateApplicationAmount(planApproval.getAmount());
+            planApproval.setAmount(null);
+        }
+        BpmProcessInstanceCreateReqDTO processReq = buildProcessReqDTO(planApproval, startUserSelectAssignees);
+        if (ProjectPlanPurchaseItemService.isPurchase(planApproval.getPlanType())) {
+            purchaseProcessGate.validateSubmit(loginUserId, processReq);
+        }
+        String processInstanceId = processInstanceApi.createProcessInstance(loginUserId, processReq);
         LocalDateTime submitTime = LocalDateTime.now();
         int updatedRows = projectPlanApprovalMapper.updateById(ProjectPlanApprovalDO.builder()
                 .id(id)
@@ -242,6 +255,9 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
             return;
         }
         validateProcessing(planApproval);
+        if (ProjectPlanPurchaseItemService.isPurchase(planApproval.getPlanType())) {
+            ProjectPlanPurchaseItemService.validatePricingComplete(purchaseItemService.getItems(planApproval.getId()), planApproval.getAmount());
+        }
         Map<String, Object> beforeSnapshot = buildSnapshot(planApproval);
         LocalDateTime approveTime = LocalDateTime.now();
         int updatedRows = projectPlanApprovalMapper.updateById(ProjectPlanApprovalDO.builder()
@@ -332,6 +348,8 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
         pageDTO.setPlanNo(pageReqVO.getPlanNo());
         pageDTO.setProjectId(pageReqVO.getProjectId());
         pageDTO.setPlanType(pageReqVO.getPlanType());
+        pageDTO.setPurchaseOnly(pageReqVO.getPurchaseOnly());
+        pageDTO.setExcludeFullyInbound(pageReqVO.getExcludeFullyInbound());
         pageDTO.setStatus(pageReqVO.getStatus());
         pageDTO.setApplicantUserId(pageReqVO.getApplicantUserId());
         pageDTO.setApplicantDeptId(pageReqVO.getApplicantDeptId());
@@ -497,7 +515,9 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
         variables.put("applicantUserId", planApproval.getApplicantUserId());
         variables.put("applicantDeptId", planApproval.getApplicantDeptId());
         BpmProcessInstanceCreateReqDTO reqDTO = new BpmProcessInstanceCreateReqDTO();
-        reqDTO.setProcessDefinitionKey(projectApplicationProcessConfigService.getPlanApprovalProcessKey());
+        reqDTO.setProcessDefinitionKey(ProjectPlanPurchaseItemService.isPurchase(planApproval.getPlanType())
+                ? projectApplicationProcessConfigService.getPlanApprovalProcessKey()
+                : projectApplicationProcessConfigService.getGeneralPlanApprovalProcessKey());
         reqDTO.setVariables(variables);
         reqDTO.setBusinessKey(String.valueOf(planApproval.getId()));
         reqDTO.setStartUserSelectAssignees(startUserSelectAssignees);

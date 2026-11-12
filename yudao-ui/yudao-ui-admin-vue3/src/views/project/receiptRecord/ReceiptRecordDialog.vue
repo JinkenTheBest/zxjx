@@ -13,7 +13,7 @@
           <el-descriptions-item label="回款日期">{{ formatDisplayDate(detail.receiptDate) }}</el-descriptions-item>
           <el-descriptions-item label="付款方">{{ detail.payerName || '—' }}</el-descriptions-item>
           <el-descriptions-item label="记录编号">{{ detail.id }}</el-descriptions-item>
-          <el-descriptions-item label="项目编号">{{ detail.projectId }}</el-descriptions-item>
+          <el-descriptions-item label="项目编号">{{ detail.projectCode || '项目编号未返回' }}</el-descriptions-item>
           <el-descriptions-item label="创建时间">{{ detail.createTime ? formatDate(detail.createTime) : '—' }}</el-descriptions-item>
           <el-descriptions-item label="历史流程编号">{{ detail.processInstanceId || '—' }}</el-descriptions-item>
           <el-descriptions-item label="备注" :span="2"><span class="receipt-remark">{{ detail.remark || '—' }}</span></el-descriptions-item>

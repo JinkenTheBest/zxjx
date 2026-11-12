@@ -36,6 +36,10 @@ public class ProjectCostLedgerDO extends TenantBaseDO {
 
     private Long sourceId;
 
+    private Long sourceDocumentId;
+
+    private Long personId;
+
     private String costType;
 
     private BigDecimal amount;

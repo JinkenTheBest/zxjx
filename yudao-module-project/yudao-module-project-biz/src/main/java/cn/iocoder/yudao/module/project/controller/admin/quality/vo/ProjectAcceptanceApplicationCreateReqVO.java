@@ -18,6 +18,7 @@ public class ProjectAcceptanceApplicationCreateReqVO {
     @NotNull(message = "项目不能为空")
     private Long projectId;
 
+    @javax.validation.constraints.NotBlank(message = "验收申请提交标识不能为空")
     @Size(max = 100, message = "幂等请求号不能超过 100 个字符")
     private String requestId;
 

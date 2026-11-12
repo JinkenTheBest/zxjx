@@ -1,12 +1,11 @@
 package cn.iocoder.yudao.module.project.service.outsourcing;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
-import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
+import cn.iocoder.yudao.module.project.service.outsourcing.policy.ProjectOutsourcingVirtualFlowPolicy;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingCommandDedupDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingOrderDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingOrderItemDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingVendorDO;
-import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingChildFactGuardMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingCommandDedupMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingOrderItemMapper;
@@ -42,8 +41,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.TreeSet;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_IDEMPOTENCY_CONFLICT;
@@ -77,7 +74,7 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
     @Resource
     private ProjectOutsourcingChildFactGuardMapper childFactGuardMapper;
     @Resource
-    private ProjectMaterialMapper materialMapper;
+    private ProjectOutsourcingProjectProductService projectProductService;
     @Resource
     private ProjectOutsourcingPlanGateService planGateService;
     @Resource
@@ -96,15 +93,15 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
         validateOrderNoUnique(request.getOrderNo(), null);
         planGateService.validateApprovedOutsourcingPlanForUpdate(request.getPlanApprovalId(), request.getProjectId());
         ProjectOutsourcingVendorDO vendor = lockActiveVendor(request.getVendorId());
-        Map<Long, ProjectMaterialDO> materials = loadDraftMaterials(request.getItems());
         ProjectOutsourcingOrderDO order = buildDraftOrder(request, vendor);
+        projectProductService.snapshot(order);
         List<ProjectOutsourcingOrderItemDO> newItems;
         try {
             requireSingleRow(orderMapper.insert(order));
             if (order.getId() == null) {
                 throw exception(OUTSOURCING_PERSISTENCE_FAILED);
             }
-            newItems = replaceItems(order.getId(), Collections.emptyList(), request.getItems(), materials);
+            newItems = replaceItems(order.getId(), Collections.emptyList(), request.getItems(), order.getProductUnitSnapshot());
         } catch (DuplicateKeyException ex) {
             throw exception(OUTSOURCING_ORDER_NO_DUPLICATE);
         }
@@ -118,20 +115,21 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
     public void updateOrder(ProjectOutsourcingOrderSaveDTO request, Long operatorUserId) {
         orderPolicy.validateAndNormalizeSave(request, operatorUserId, true);
         ProjectOutsourcingOrderDO visible = requireVisibleOrder(request.getId());
+        ProjectOutsourcingVirtualFlowPolicy.requireWritable(visible);
         requireDraft(visible);
         validateOrderNoUnique(request.getOrderNo(), request.getId());
         planGateService.validateApprovedOutsourcingPlanForUpdate(request.getPlanApprovalId(), request.getProjectId());
         ProjectOutsourcingVendorDO vendor = lockActiveVendor(request.getVendorId());
         ProjectOutsourcingOrderDO locked = requireLockedOrder(request.getId());
         requireDraft(locked);
-        Map<Long, ProjectMaterialDO> materials = loadDraftMaterials(request.getItems());
         List<ProjectOutsourcingOrderItemDO> oldItems = itemMapper.selectListByOrderIdForUpdate(locked.getId());
         Map<String, Object> before = snapshot(locked, oldItems);
         applyDraftOrder(locked, request, vendor);
+        projectProductService.snapshot(locked);
         List<ProjectOutsourcingOrderItemDO> newItems;
         try {
             requireSingleRow(orderMapper.updateById(locked));
-            newItems = replaceItems(locked.getId(), oldItems, request.getItems(), materials);
+            newItems = replaceItems(locked.getId(), oldItems, request.getItems(), locked.getProductUnitSnapshot());
         } catch (DuplicateKeyException ex) {
             throw exception(OUTSOURCING_ORDER_NO_DUPLICATE);
         }
@@ -144,6 +142,7 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
     public void deleteOrder(Long orderId, ProjectOutsourcingActionDTO action, Long operatorUserId) {
         String reason = orderPolicy.validateAndNormalizeAction(orderId, action, operatorUserId, false);
         ProjectOutsourcingOrderDO visible = requireVisibleOrder(orderId);
+        ProjectOutsourcingVirtualFlowPolicy.requireWritable(visible);
         requireDraft(visible);
         ProjectOutsourcingOrderDO locked = requireLockedOrder(orderId);
         requireDraft(locked);
@@ -160,6 +159,7 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
     public void releaseOrder(Long orderId, ProjectOutsourcingActionDTO action, Long operatorUserId) {
         String reason = orderPolicy.validateAndNormalizeAction(orderId, action, operatorUserId, true);
         ProjectOutsourcingOrderDO visible = requireVisibleOrder(orderId);
+        ProjectOutsourcingVirtualFlowPolicy.requireWritable(visible);
         String requestHash = hashAction(orderId, reason, operatorUserId, RELEASE_ACTION);
         ProjectOutsourcingCommandDedupDO command = beginCommand(
                 action.getRequestId(), RELEASE_ACTION, orderId, requestHash, visible);
@@ -176,9 +176,9 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
                 ProjectOutsourcingOrderStatusEnum.RELEASED.getStatus());
         List<ProjectOutsourcingOrderItemDO> items = itemMapper.selectListByOrderIdForUpdate(orderId);
         orderPolicy.validateReleasableAggregate(locked, items);
-        Map<Long, ProjectMaterialDO> materials = lockMaterials(items);
         Map<String, Object> before = snapshot(locked, items);
-        orderPolicy.freezeReleaseFacts(locked, items, materials);
+        projectProductService.snapshot(locked);
+        orderPolicy.freezeReleaseFacts(locked, items);
         for (ProjectOutsourcingOrderItemDO item : items) {
             requireSingleRow(itemMapper.updateById(item));
         }
@@ -198,6 +198,7 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
     public void cancelOrder(Long orderId, ProjectOutsourcingActionDTO action, Long operatorUserId) {
         String reason = orderPolicy.validateAndNormalizeAction(orderId, action, operatorUserId, true);
         ProjectOutsourcingOrderDO visible = requireVisibleOrder(orderId);
+        ProjectOutsourcingVirtualFlowPolicy.requireWritable(visible);
         String requestHash = hashAction(orderId, reason, operatorUserId, CANCEL_ACTION);
         ProjectOutsourcingCommandDedupDO command = beginCommand(
                 action.getRequestId(), CANCEL_ACTION, orderId, requestHash, visible);
@@ -259,40 +260,11 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
         return vendor;
     }
 
-    private Map<Long, ProjectMaterialDO> loadDraftMaterials(List<ProjectOutsourcingOrderItemDTO> items) {
-        Map<Long, ProjectMaterialDO> materials = new LinkedHashMap<>();
-        for (ProjectOutsourcingOrderItemDTO item : items) {
-            if (!materials.containsKey(item.getMaterialId())) {
-                ProjectMaterialDO material = materialMapper.selectById(item.getMaterialId());
-                if (material == null) {
-                    throw exception(OUTSOURCING_ORDER_ITEM_INVALID);
-                }
-                materials.put(item.getMaterialId(), material);
-            }
-        }
-        return materials;
-    }
-
-    private Map<Long, ProjectMaterialDO> lockMaterials(List<ProjectOutsourcingOrderItemDO> items) {
-        Map<Long, ProjectMaterialDO> materials = new LinkedHashMap<>();
-        Set<Long> materialIds = new TreeSet<>();
-        for (ProjectOutsourcingOrderItemDO item : items) {
-            materialIds.add(item.getMaterialId());
-        }
-        for (Long materialId : materialIds) {
-            ProjectMaterialDO material = materialMapper.selectByIdForUpdate(materialId);
-            if (material == null) {
-                throw exception(OUTSOURCING_ORDER_ITEM_INVALID);
-            }
-            materials.put(materialId, material);
-        }
-        return materials;
-    }
-
     private ProjectOutsourcingOrderDO buildDraftOrder(ProjectOutsourcingOrderSaveDTO request,
                                                        ProjectOutsourcingVendorDO vendor) {
         ProjectOutsourcingOrderDO order = new ProjectOutsourcingOrderDO();
         applyDraftOrder(order, request, vendor);
+        order.setVirtualFlow(true);
         order.setCurrency("CNY");
         order.setStatus(ProjectOutsourcingOrderStatusEnum.DRAFT.getStatus());
         return order;
@@ -315,27 +287,26 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
     private List<ProjectOutsourcingOrderItemDO> replaceItems(Long orderId,
                                                               List<ProjectOutsourcingOrderItemDO> oldItems,
                                                               List<ProjectOutsourcingOrderItemDTO> requests,
-                                                              Map<Long, ProjectMaterialDO> materials) {
+                                                              String productUnit) {
         if (!oldItems.isEmpty()) {
             requireExactRows(itemMapper.deleteByOrderId(orderId), oldItems.size());
         }
         Map<Long, Long> persistedInputIds = new HashMap<>();
         List<ProjectOutsourcingOrderItemDO> newItems = new ArrayList<>();
-        insertItemRole(orderId, requests, materials, persistedInputIds, newItems,
+        insertItemRole(orderId, requests, productUnit, persistedInputIds, newItems,
                 ProjectOutsourcingOrderItemRoleEnum.INPUT.getRole());
-        insertItemRole(orderId, requests, materials, persistedInputIds, newItems,
+        insertItemRole(orderId, requests, productUnit, persistedInputIds, newItems,
                 ProjectOutsourcingOrderItemRoleEnum.OUTPUT.getRole());
         return newItems;
     }
 
     private void insertItemRole(Long orderId, List<ProjectOutsourcingOrderItemDTO> requests,
-                                Map<Long, ProjectMaterialDO> materials, Map<Long, Long> persistedInputIds,
+                                String productUnit, Map<Long, Long> persistedInputIds,
                                 List<ProjectOutsourcingOrderItemDO> newItems, String role) {
         for (ProjectOutsourcingOrderItemDTO request : requests) {
             if (!role.equals(request.getItemRole())) {
                 continue;
             }
-            ProjectMaterialDO material = materials.get(request.getMaterialId());
             Long returnOfItemId = request.getReturnOfItemId() == null ? null
                     : persistedInputIds.get(request.getReturnOfItemId());
             if (request.getReturnOfItemId() != null && returnOfItemId == null) {
@@ -345,11 +316,7 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
                     .orderId(orderId)
                     .itemRole(request.getItemRole())
                     .returnOfItemId(returnOfItemId)
-                    .materialId(request.getMaterialId())
-                    .materialCodeSnapshot(material.getMaterialCode())
-                    .materialNameSnapshot(material.getMaterialName())
-                    .specModelSnapshot(material.getSpecModel())
-                    .unitSnapshot(material.getUnit())
+                    .unitSnapshot(productUnit)
                     .plannedQuantity(request.getPlannedQuantity())
                     .cancelledQuantity(ZERO_QUANTITY)
                     .settlementBasis(request.getSettlementBasis())
@@ -542,6 +509,9 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
         value.put("id", order.getId());
         value.put("orderNo", order.getOrderNo());
         value.put("projectId", order.getProjectId());
+        value.put("productNameSnapshot", order.getProductNameSnapshot());
+        value.put("productQtySnapshot", order.getProductQtySnapshot());
+        value.put("productUnitSnapshot", order.getProductUnitSnapshot());
         value.put("planApprovalId", order.getPlanApprovalId());
         value.put("vendorId", order.getVendorId());
         value.put("vendorCodeSnapshot", order.getVendorCodeSnapshot());

@@ -82,6 +82,12 @@ public class ProjectProductOutboundRespVO implements cn.iocoder.yudao.module.pro
         @Schema(description = "Material ID", example = "3001")
         private Long materialId;
 
+        private Long warehouseId;
+
+        private String warehouseCode;
+
+        private String warehouseName;
+
         @Schema(description = "物料名称")
         private String materialName;
 

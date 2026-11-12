@@ -52,6 +52,42 @@ class ProjectProcessTemplateServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private ProjectOperationLogService projectOperationLogService;
 
+    @ParameterizedTest
+    @ValueSource(strings = {"amountNull", "amountNegative", "amountPrecision", "qtyZero", "qtyNegative", "qtyPrecision", "startNull", "endNull", "dateReversed"})
+    void rejectsInvalidPlanBeforeWriting(String invalid) {
+        ProjectProcessTemplateSaveReqVO req = createTemplateReqVO("GX-INVALID");
+        ProjectProcessTemplateSaveReqVO.Item item = req.getItems().get(0);
+        switch (invalid) {
+            case "amountNull": item.setInitialLaborAmount(null); break;
+            case "amountNegative": item.setInitialLaborAmount(new BigDecimal("-1")); break;
+            case "amountPrecision": item.setInitialLaborAmount(new BigDecimal("0.001")); break;
+            case "qtyZero": item.setTargetQty(BigDecimal.ZERO); break;
+            case "qtyNegative": item.setTargetQty(new BigDecimal("-1")); break;
+            case "qtyPrecision": item.setTargetQty(new BigDecimal("0.00001")); break;
+            case "startNull": item.setPlanStartDate(null); break;
+            case "endNull": item.setPlanFinishDate(null); break;
+            case "dateReversed": item.setPlanFinishDate(item.getPlanStartDate().minusDays(1)); break;
+        }
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> projectProcessTemplateService.createProcessTemplate(req));
+        verify(projectProcessTemplateMapper, never()).insert(any(ProjectProcessTemplateDO.class));
+        verifyNoInteractions(projectProcessTemplateItemMapper);
+    }
+
+    @Test
+    void zeroAmountAndSameDayAreValidAndMappedWithoutMultiplication() {
+        ProjectProcessTemplateSaveReqVO req = createTemplateReqVO("GX-ZERO");
+        req.getItems().get(1).setInitialLaborAmount(BigDecimal.ZERO);
+        req.getItems().get(1).setPlanFinishDate(req.getItems().get(1).getPlanStartDate());
+        projectProcessTemplateService.createProcessTemplate(req);
+        ArgumentCaptor<List<ProjectProcessTemplateItemDO>> captor = itemListCaptor();
+        verify(projectProcessTemplateItemMapper).insertBatch(captor.capture());
+        assertBigDecimal("300", captor.getValue().get(0).getInitialLaborAmount());
+        assertBigDecimal("10", captor.getValue().get(0).getTargetQty());
+        assertBigDecimal("0", captor.getValue().get(1).getInitialLaborAmount());
+        assertEquals(req.getItems().get(1).getPlanStartDate(), captor.getValue().get(1).getPlanFinishDate());
+    }
+
     @Test
     void testCreateProcessTemplate_success() {
         ProjectProcessTemplateSaveReqVO createReqVO = createTemplateReqVO("GX-MAIN");
@@ -272,6 +308,12 @@ class ProjectProcessTemplateServiceImplTest extends BaseMockitoUnitTest {
         second.setProcessName("装配");
         second.setSortNo(2);
         second.setWeightPercent(new BigDecimal("60.0000"));
+        for (ProjectProcessTemplateSaveReqVO.Item item : Arrays.asList(first, second)) {
+            item.setInitialLaborAmount(new BigDecimal("300.00"));
+            item.setTargetQty(new BigDecimal("10.0000"));
+            item.setPlanStartDate(java.time.LocalDate.of(2026, 9, 23));
+            item.setPlanFinishDate(java.time.LocalDate.of(2026, 9, 25));
+        }
         reqVO.setItems(java.util.Arrays.asList(first, second));
         return reqVO;
     }

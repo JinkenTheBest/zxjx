@@ -127,6 +127,9 @@
               </strong>
             </template>
           </el-table-column>
+          <el-table-column align="right" label="本次追加工费" width="130"><template #default="{ row }">{{ row.additionalLaborAmount ?? '—' }}</template></el-table-column>
+          <el-table-column label="工费日期" width="120"><template #default="{ row }">{{ formatDisplayDate(row.feeDate) }}</template></el-table-column>
+          <el-table-column label="工费统计月" width="120"><template #default="{ row }">{{ row.laborMonth ?? '—' }}</template></el-table-column>
           <el-table-column label="原因" min-width="190" prop="reason" show-overflow-tooltip />
           <el-table-column align="center" label="操作人" width="120">
             <template #default="{ row }">{{ row.operatorUserName?.trim() || '名称不可用' }}</template>
@@ -198,6 +201,11 @@
           <section class="dispatch-history-detail__section">
             <header><Icon icon="ep:tickets" /><h3>审计基础信息</h3></header>
             <dl class="dispatch-history-detail-grid">
+              <div><dt>本次追加工费</dt><dd>{{ detail.additionalLaborAmount ?? '—' }}</dd></div>
+              <div><dt>工费日期</dt><dd>{{ formatDisplayDate(detail.feeDate) }}</dd></div>
+              <div><dt>实际入账日</dt><dd>{{ formatDisplayDate(detail.occurDate) }}</dd></div>
+              <div><dt>工费统计月</dt><dd>{{ detail.laborMonth ?? '—' }}</dd></div>
+              <div><dt>追加后总工费</dt><dd>{{ detail.totalLaborAmount ?? '—' }}</dd></div>
               <div><dt>项目名称</dt><dd>{{ detail.projectName?.trim() || (detail.projectId ? '名称不可用' : '—') }}</dd></div>
               <div><dt>工序名称</dt><dd>{{ detail.processName?.trim() || '名称不可用' }}</dd></div>
               <div><dt>操作人</dt><dd>{{ detail.operatorUserName?.trim() || '名称不可用' }}</dd></div>
@@ -269,7 +277,7 @@ import {
   type ProjectDispatchHistoryVO
 } from '@/api/project/dispatchHistory'
 import { createLatestRequest } from '@/views/project/foundation/latestRequest.mjs'
-import { formatDisplayDateTime } from '@/utils/dateDisplay'
+import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
 import { getSnapshotEntries, formatFreeValue } from './display'
 
 defineOptions({ name: 'ProjectDispatchHistory' })

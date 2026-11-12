@@ -50,6 +50,7 @@
           <el-option label="待复验" value="pending_recheck" />
           <el-option label="复验合格" value="recheck_qualified" />
           <el-option label="复验不合格" value="recheck_unqualified" />
+          <el-option label="已作废" value="voided" />
         </el-select>
       </el-form-item>
       <el-form-item class="rework-filter-form__actions">
@@ -75,7 +76,7 @@
     </section>
     <div v-if="!errorMessage || list.length" class="rework-table-shell">
     <el-table v-loading="loading" class="rework-table" :data="list">
-      <el-table-column label="返工单" min-width="260">
+      <el-table-column label="返工单" min-width="260" show-overflow-tooltip>
         <template #default="{ row }">{{ row.displayName || row.reworkNo }}</template>
       </el-table-column>
       <el-table-column align="center" label="项目名称" prop="projectName" width="125"><template #default="{ row }">{{ row.projectName || (row.projectId ? '名称不可用' : '—') }}</template></el-table-column>
@@ -90,10 +91,13 @@
         </template>
       </el-table-column>
       <el-table-column label="返工原因" min-width="180" prop="reason" show-overflow-tooltip />
+      <el-table-column label="实际工费合计" prop="costAmount" width="120" show-overflow-tooltip />
+      <el-table-column label="工费日期" prop="feeDate" width="120" show-overflow-tooltip />
       <el-table-column label="返工要求" min-width="180" prop="requirement" show-overflow-tooltip />
       <el-table-column align="center" fixed="right" label="操作" width="180">
         <template #default="{ row }">
           <el-button link type="primary" @click="openDetail(row.id)">详情</el-button>
+          <el-button v-if="canCorrectCost(row)" v-hasPermi="['project:rework-record:update']" link type="primary" @click="costFormRef?.open(row)">更正工费</el-button>
           <el-button
             v-if="['pending_rectification', 'rectifying'].includes(row.status)"
             v-hasPermi="['project:rework-record:update']"
@@ -121,8 +125,8 @@
     </div>
   </ContentWrap>
 
-  <Dialog v-model="finishDialogVisible" class="rework-form-dialog" title="完成返工" width="640px">
-    <div class="rework-form-intro"><span><Icon icon="ep:circle-check" :size="22" /></span><div><strong>提交返工完成事实</strong><p>提交后记录进入待复验状态；失败时当前成本、附件和备注会完整保留。</p></div></div>
+  <Dialog v-if="!finishTarget || !isCurrentVoided(finishTarget.id)" v-model="finishDialogVisible" class="rework-form-dialog" title="完成返工" width="820px" :before-close="closeFinishDialog">
+    <div class="rework-form-intro"><span><Icon icon="ep:circle-check" :size="22" /></span><div><strong>先核对工费，再完成返工</strong><p>返工完成后不能新增工费，请确认已登记完整；已有工费仍可按权限更正。</p></div></div>
     <el-alert
       v-if="finishErrorMessage"
       class="mb-16px"
@@ -131,19 +135,14 @@
       show-icon
       type="error"
     />
-    <el-form class="rework-finish-form" label-position="top" :model="finishForm">
+    <section v-if="finishDialogVisible && finishTarget" class="rework-form-section mb-16px" :inert="finishLoading || undefined">
+      <ReworkLaborRecords ref="finishLaborRef" :key="finishTarget.id" :record="finishTarget" @saved="onCostSaved" />
+    </section>
+    <el-form class="rework-finish-form" label-position="top" :model="finishForm" :disabled="finishLoading">
       <section class="rework-form-section">
         <header><span>01</span><div><h3>完成信息</h3></div></header>
       <el-form-item label="返工单号">
         <el-input :model-value="finishTarget?.displayName || finishTarget?.reworkNo" disabled />
-      </el-form-item>
-      <el-form-item label="返工成本">
-        <el-input
-          v-model="finishForm.costAmount"
-          class="!w-100%"
-          inputmode="decimal"
-          placeholder="可选，最多 2 位小数"
-        />
       </el-form-item>
       </section>
       <section class="rework-form-section">
@@ -163,7 +162,7 @@
       </section>
     </el-form>
     <template #footer>
-      <div class="rework-form-footer"><span>完成后记录将进入待复验状态</span><div><el-button :disabled="finishLoading" @click="finishDialogVisible = false">取消</el-button>
+      <div class="rework-form-footer"><span>完成后记录将进入待复验状态</span><div><el-button :disabled="finishLoading || finishLaborRef?.saving" @click="closeFinishDialog(() => { finishDialogVisible = false })">取消</el-button>
       <el-button :loading="finishLoading" type="primary" @click="submitFinish">确认完成</el-button></div></div>
     </template>
   </Dialog>
@@ -178,7 +177,7 @@
         <div class="rework-detail__summary">
           <article><span>当前状态</span><strong>{{ statusMeta(detail.status).label }}</strong><small>返工流程状态</small></article>
           <article><span>返工轮次</span><strong>{{ detail.roundNo }}</strong><small>第 {{ detail.roundNo }} 轮整改</small></article>
-          <article><span>返工成本</span><strong>{{ formatDecimalDisplay(detail.costAmount ?? '-') }}</strong></article>
+          <article><span>实际工费合计</span><strong>{{ formatDecimalDisplay(detail.costAmount ?? '-') }}</strong></article>
         </div>
         <section class="rework-detail__section">
           <header><Icon icon="ep:document" :size="20" /><h3>基础信息</h3></header>
@@ -191,8 +190,10 @@
             <el-descriptions-item label="状态"><el-tag :type="statusMeta(detail.status).type" effect="plain">{{ statusMeta(detail.status).label }}</el-tag></el-descriptions-item>
             <el-descriptions-item label="开始时间">{{ displayDateTime(detail.startTime, detail.status === 'pending_rectification' ? '尚未开始' : '未记录开始时间') }}</el-descriptions-item>
             <el-descriptions-item label="完成时间">{{ displayDateTime(detail.finishTime, isReworkPending(detail.status) ? '尚未完成' : '未记录完成时间') }}</el-descriptions-item>
+            <el-descriptions-item v-if="detail.feeDate" label="原单笔工费日期">{{ detail.feeDate }}</el-descriptions-item>
           </el-descriptions>
         </section>
+        <ReworkLaborRecords :record="detail" @saved="onCostSaved" />
         <section class="rework-detail__section">
           <header><Icon icon="ep:warning" :size="20" /><h3>整改要求</h3></header>
           <dl class="rework-detail__prose"><div><dt>返工原因</dt><dd>{{ detail.reason || '-' }}</dd></div><div><dt>返工要求</dt><dd>{{ detail.requirement || '-' }}</dd></div><div><dt>完成备注</dt><dd>{{ detail.remark?.trim() || (isReworkPending(detail.status) ? '尚无完成备注' : '未记录意见') }}</dd></div></dl>
@@ -219,6 +220,7 @@
       <div class="rework-detail-footer"><el-button @click="detailVisible = false">关闭</el-button><el-button v-if="detail && ['pending_rectification', 'rectifying'].includes(detail.status)" v-hasPermi="['project:rework-record:update']" type="primary" @click="finishDetail">完成返工</el-button></div>
     </template>
   </Dialog>
+  <ReworkCostForm ref="costFormRef" :can-write="canWriteRework" @saved="onCostSaved" />
   </div>
 </template>
 
@@ -268,6 +270,11 @@ import {
   type ProjectReworkStatus
 } from '@/api/project/quality/reworkRecord'
 import { confirmProjectAction } from '@/views/project/shared/confirmProjectAction.mjs'
+import ReworkCostForm from './ReworkCostForm.vue'
+import ReworkLaborRecords from './ReworkLaborRecords.vue'
+import { canCorrectCost } from './useReworkCostForm'
+import { checkPermi } from '@/utils/permission'
+import { getBusinessErrorMessage } from '@/config/axios/businessError.mjs'
 
 defineOptions({ name: 'ProjectReworkRecord' })
 
@@ -278,12 +285,17 @@ type ReworkQueryParams = Omit<ProjectReworkPageReqVO, 'projectId'> & {
 }
 
 interface ProjectReworkFinishForm {
-  costAmount: string
   attachmentUrls: string[]
   remark: string
 }
 
 const message = useMessage()
+const costFormRef = ref<InstanceType<typeof ReworkCostForm>>()
+const finishLaborRef = ref<InstanceType<typeof ReworkLaborRecords>>()
+const onCostSaved = async () => {
+  await getList()
+  if (detailVisible.value && detailId.value) await loadDetail(detailId.value)
+}
 const loading = ref(false)
 const errorMessage = ref('')
 const total = ref(0)
@@ -302,7 +314,8 @@ const statusMap: Record<ProjectReworkStatus, { label: string; type: StatusTagTyp
   rectifying: { label: '整改中', type: 'warning' },
   pending_recheck: { label: '待复验', type: 'info' },
   recheck_qualified: { label: '复验合格', type: 'success' },
-  recheck_unqualified: { label: '复验不合格', type: 'danger' }
+  recheck_unqualified: { label: '复验不合格', type: 'danger' },
+  voided: { label: '已作废', type: 'info' }
 }
 
 const statusMeta = (status: ProjectReworkStatus) => statusMap[status] ?? { label: status ? '未知状态' : '—', type: 'info' as const }
@@ -368,51 +381,54 @@ const finishLoading = ref(false)
 const finishErrorMessage = ref('')
 const finishTarget = ref<ProjectReworkRecordVO>()
 const finishForm = reactive<ProjectReworkFinishForm>({
-  costAmount: '',
   attachmentUrls: [],
   remark: ''
 })
 
-const openFinish = (row: ProjectReworkRecordVO) => {
-  finishTarget.value = row
-  finishErrorMessage.value = ''
-  Object.assign(finishForm, { costAmount: '', attachmentUrls: [], remark: '' })
-  finishDialogVisible.value = true
+const isCurrentVoided = (id: string) => [
+  list.value.find(row => String(row.id) === String(id))?.status,
+  detail.value && String(detail.value.id) === String(id) ? detail.value.status : undefined,
+  finishTarget.value && String(finishTarget.value.id) === String(id) ? finishTarget.value.status : undefined
+].includes('voided')
+const canWriteRework = (id: string) => !isCurrentVoided(id)
+const canFinishCurrent = (row: ProjectReworkRecordVO) => {
+  const current = list.value.find(item => String(item.id) === String(row.id)) || (detail.value && String(detail.value.id) === String(row.id) ? detail.value : row)
+  return isReworkPending(current.status) && !isCurrentVoided(row.id)
 }
 
-const normalizeOptionalAmount = (value: string) => {
-  const normalized = value.trim()
-  if (!normalized) return undefined
-  if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) {
-    throw new Error('返工成本必须为非负数字，最多保留 2 位小数')
-  }
-  return normalized
+const openFinish = (row: ProjectReworkRecordVO) => {
+  if (finishLoading.value || !canFinishCurrent(row)) return
+  finishTarget.value = row
+  finishErrorMessage.value = ''
+  Object.assign(finishForm, { attachmentUrls: [], remark: '' })
+  finishDialogVisible.value = true
+}
+const closeFinishDialog = (done: () => void) => {
+  if (!finishLoading.value && !finishLaborRef.value?.saving) done()
 }
 
 const submitFinish = async () => {
-  if (!finishTarget.value) return
-  const remark = finishForm.remark?.trim()
-  let costAmount: string | undefined
-  try {
-    costAmount = normalizeOptionalAmount(finishForm.costAmount)
-  } catch (error) {
-    finishErrorMessage.value = error instanceof Error ? error.message : '返工成本格式不正确'
-    return
-  }
-  const confirmed = await confirmProjectAction(
-    (content) => message.confirm(content),
-    `确认完成返工单 ${finishTarget.value.displayName || finishTarget.value.reworkNo} 吗？完成后记录将进入待复验状态。`
-  )
-  if (!confirmed) return
-
+  if (!finishTarget.value || finishLoading.value) return
+  if (!canFinishCurrent(finishTarget.value)) { finishErrorMessage.value = '返工完成失败：当前返工已不允许完成，已作废返工仅可查看'; return }
+  const blocker = finishLaborRef.value?.completionBlocker() ?? '工费明细尚未就绪，请稍后重试'
+  if (blocker) { finishErrorMessage.value = `返工完成：${blocker}`; return }
   finishLoading.value = true
   finishErrorMessage.value = ''
   try {
-    await ProjectReworkRecordApi.finishRework(finishTarget.value.id, {
-      costAmount,
+    const confirmedByUser = await confirmProjectAction(
+      (content) => message.confirm(content),
+      `返工完成后不能新增工费，请确认已登记完整。已有工费仍可按权限更正。是否确认完成返工单 ${finishTarget.value.displayName || finishTarget.value.reworkNo} 并进入待复验？`
+    )
+    if (!confirmedByUser) return
+    if (!finishTarget.value || !canFinishCurrent(finishTarget.value)) throw new Error('返工完成失败：当前状态不允许完成，请刷新后重试')
+    const latestBlocker = finishLaborRef.value?.completionBlocker() ?? '工费明细尚未就绪，请稍后重试'
+    if (latestBlocker) throw new Error(`返工完成：${latestBlocker}`)
+    const confirmed = await ProjectReworkRecordApi.finishRework(finishTarget.value.id, {
       attachmentUrls: [...(finishForm.attachmentUrls ?? [])],
-      remark
+      customData: finishTarget.value.customData,
+      remark: finishForm.remark?.trim()
     })
+    if (confirmed !== true) throw new Error('返工完成失败：服务未确认完成成功，请核对后重试')
     message.success('返工已完成，等待复验')
     finishDialogVisible.value = false
     await getList()
@@ -428,15 +444,17 @@ const detailLoading = ref(false)
 const detailErrorMessage = ref('')
 const detailId = ref<string>()
 const detail = ref<ProjectReworkRecordVO>()
+let detailRequestId = 0
 const loadDetail = async (id: string) => {
-  detailLoading.value = true
-  detailErrorMessage.value = ''
+  const requestId = ++detailRequestId
+  detailLoading.value = true; detailErrorMessage.value = ''; detail.value = undefined
   try {
-    detail.value = await ProjectReworkRecordApi.getRework(id)
+    const result = await ProjectReworkRecordApi.getRework(id)
+    if (requestId === detailRequestId) detail.value = result
   } catch (error) {
-    detailErrorMessage.value = error instanceof Error ? error.message : '返工详情加载失败，请重试'
+    if (requestId === detailRequestId) detailErrorMessage.value = getBusinessErrorMessage(error, '返工详情加载')
   } finally {
-    detailLoading.value = false
+    if (requestId === detailRequestId) detailLoading.value = false
   }
 }
 const openDetail = (id: string) => {
@@ -454,5 +472,24 @@ const finishDetail = () => {
   openFinish(row)
 }
 
-onMounted(getList)
+onMounted(() => {
+  const route = useRoute(), sourcePath = route.fullPath
+  let stop: (() => void) | undefined
+  const activate = () => {
+    if (stop || route.fullPath !== sourcePath) return
+    stop = watch(() => route.query.sourceReworkId, value => {
+      if (route.fullPath !== sourcePath || value == null) return
+      detailRequestId++; detail.value = undefined; detailId.value = undefined; detailVisible.value = true; detailErrorMessage.value = ''
+      if (!checkPermi(['project:rework-record:query'])) { detailErrorMessage.value = '返工来源查询失败：没有查看权限'; return }
+      try {
+        if (typeof value !== 'string') throw new Error('来源标识无效')
+        openDetail(normalizePositiveLong(value, '来源标识'))
+      } catch { detailErrorMessage.value = '返工来源查询失败：来源标识无效' }
+    }, { immediate: true })
+  }
+  const deactivate = () => { stop?.(); stop = undefined; detailRequestId++; detailVisible.value = false; detail.value = undefined; detailLoading.value = false }
+  onActivated(activate); onDeactivated(deactivate); onBeforeUnmount(deactivate); activate()
+  void getList()
+})
+watch(detailVisible, visible => { if (!visible) { detailRequestId++; detailLoading.value = false; detail.value = undefined } })
 </script>

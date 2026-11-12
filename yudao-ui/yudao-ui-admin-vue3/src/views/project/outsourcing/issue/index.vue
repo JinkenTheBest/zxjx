@@ -5,11 +5,11 @@
         <p>MATERIAL ISSUE · 外协投入追踪</p>
         <div class="outsourcing-hero__title">
           <span aria-hidden="true"><Icon icon="ep:takeaway-box" :size="25" /></span>
-          <div><h1>外协发料</h1><small>按外协订单登记发料数量，确认后从默认仓库出库，供应商处材料单独记录。</small></div>
+          <div><h1>外协发料</h1><small>按外协维修订单登记虚拟发出数量，不改变真实库存。</small></div>
         </div>
       </div>
       <div class="outsourcing-hero__actions">
-        <div class="outsourcing-hero__context"><span>业务上下文</span><strong>投入物料流</strong><small>确认与反冲均保留原始事实</small></div>
+        <div class="outsourcing-hero__context"><span>业务上下文</span><strong>项目产品送修</strong><small>确认与反冲均保留原始事实</small></div>
         <el-button type="primary" v-hasPermi="['project:outsourcing-issue:create']" @click="openCreate">
           <Icon class="mr-5px" icon="ep:plus" />新增发料草稿
         </el-button>
@@ -79,7 +79,7 @@
       <el-button plain type="primary" @click="getList">重新加载</el-button>
     </section>
     <el-alert
-      v-if="actionErrorMessage"
+      v-if="actionErrorMessage && !actionVisible"
       class="mb-16px"
       :closable="false"
       :title="actionErrorMessage"
@@ -102,7 +102,7 @@
         <template #default="{ row }">
           <el-button link type="primary" @click="openDetail(row.id)">详情</el-button>
           <el-button
-            v-if="row.status === 'DRAFT'"
+            v-if="row.virtualFlow === true && row.status === 'DRAFT'"
             :disabled="actionLoading"
             link
             type="primary"
@@ -111,7 +111,7 @@
             >编辑</el-button
           >
           <el-button
-            v-if="getIssueActions(row.status).confirm"
+            v-if="row.virtualFlow === true && getIssueActions(row.status).confirm"
             :disabled="actionLoading"
             link
             type="success"
@@ -120,7 +120,7 @@
             >确认</el-button
           >
           <el-button
-            v-if="getIssueActions(row.status).reverse"
+            v-if="row.virtualFlow === true && getIssueActions(row.status).reverse"
             :disabled="actionLoading"
             link
             type="warning"
@@ -129,7 +129,7 @@
             >反冲</el-button
           >
           <el-button
-            v-if="getIssueActions(row.status).delete"
+            v-if="row.virtualFlow === true && getIssueActions(row.status).delete"
             :disabled="actionLoading"
             link
             type="danger"
@@ -169,7 +169,7 @@
     <div v-loading="formLoading">
       <div class="outsourcing-form-intro">
         <div><span>{{ formMode === 'create' ? 'NEW ISSUE' : 'ISSUE UPDATE' }}</span><strong>{{ formMode === 'create' ? '建立外协发料草稿' : '更新外协发料草稿' }}</strong></div>
-        <p>确认前可编辑；确认后生成库存流水，保存失败时保留当前填写内容。</p>
+        <p>确认前可编辑；确认后冻结虚拟数量，保存失败时保留当前填写内容。</p>
       </div>
       <el-alert
         v-if="formErrorMessage"
@@ -198,7 +198,7 @@
           <el-col :md="8" :sm="12" :xs="24">
             <el-form-item label="外协订单" prop="orderId">
               <ProjectOutsourcingOrderSelect
-                v-model="formData.orderId"
+                v-model="formData.orderId" writable-only
                 @update:model-value="formData.items.forEach((item) => { item.orderItemId = ''; item.quantity = '' })"
                 :disabled="formMode === 'update'"
                 class="!w-100%"
@@ -214,7 +214,7 @@
         </section>
         <section class="outsourcing-form__section outsourcing-form__section--table">
         <div class="outsourcing-form__section-heading">
-          <div><span>02</span><div><h3>发料明细</h3><p>填写订单物料和发料数量，统一从默认仓库出库。</p></div></div>
+          <div><span>02</span><div><h3>发料明细</h3><p>填写维修产品和发出数量，无需选择真实仓库。</p></div></div>
           <el-button plain size="small" type="primary" @click="addItem"
             ><Icon class="mr-5px" icon="ep:plus" />添加明细</el-button
           >
@@ -229,8 +229,8 @@
               <el-select v-model="row.orderItemId" @change="fillOrderQuantity(row)" filterable clearable class="!w-100%"
                 :disabled="!formData.orderId || orderItemsLoading || Boolean(orderItemsError)"
                 :loading="orderItemsLoading"
-                :placeholder="formData.orderId ? '请选择投入物料' : '请先选择外协订单'"
-                no-data-text="该订单暂无投入物料">
+                :placeholder="formData.orderId ? '请选择送修产品' : '请先选择外协订单'"
+                no-data-text="该订单暂无送修产品">
                 <el-option v-for="item in orderItems" :key="item.id" :value="String(item.id)" :label="orderItemLabel(item)" />
               </el-select>
             </template>
@@ -240,7 +240,6 @@
               ><el-input v-model="row.quantity" inputmode="decimal"
             /></template>
           </el-table-column>
-          <el-table-column label="出库仓库" width="130"><template #default>默认仓库</template></el-table-column>
           <el-table-column align="center" label="操作" width="80">
             <template #default="{ $index }"
               ><el-button link type="danger" @click="removeItem($index)">移除</el-button></template
@@ -281,7 +280,7 @@
       <template v-else-if="detail">
         <div class="outsourcing-detail__summary">
           <article><span>单据状态</span><strong>{{ statusLabel(detail.status) }}</strong></article>
-          <article><span>发料明细</span><strong>{{ detail.items?.length ?? 0 }}</strong><small>条投入物料记录</small></article>
+          <article><span>发料明细</span><strong>{{ detail.items?.length ?? 0 }}</strong><small>条送修产品记录</small></article>
           <article><span>确认时间</span><strong class="is-date">{{ displayTime(detail.confirmedAt) }}</strong><small>反冲时间 {{ displayTime(detail.reversedAt) }}</small></article>
         </div>
         <section class="outsourcing-detail__section">
@@ -303,13 +302,13 @@
         </el-descriptions>
         </section>
         <section class="outsourcing-detail__section outsourcing-detail__section--table">
-        <header><Icon icon="ep:list" /><h3>数量核对与库存流水</h3></header>
+        <header><Icon icon="ep:list" /><h3>发出数量与历史追溯</h3></header>
         <div class="outsourcing-wide-table">
         <el-table :data="detail.items ?? []" border empty-text="暂无发料明细" size="small">
           <el-table-column type="index" label="序号" width="70" />
-          <el-table-column label="物料" min-width="160">
+          <el-table-column :label="detail.virtualFlow ? '项目产品' : '物料'" min-width="160" show-overflow-tooltip>
             <template #default="{ row }">{{
-              row.materialNameSnapshot || row.materialCodeSnapshot || '物料名称不可用'
+              detail.virtualFlow ? (detail.productNameSnapshot || '未命名产品') : (row.materialNameSnapshot || row.materialCodeSnapshot || '物料名称不可用')
             }}</template>
           </el-table-column>
           <el-table-column align="right" label="计划数量" prop="plannedQuantity" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
@@ -327,7 +326,7 @@
             width="110"
           :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
           <el-table-column align="right" label="本单数量" prop="quantity" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
-          <el-table-column align="center" label="来源流水" width="110">
+          <el-table-column v-if="!detail.virtualFlow" align="center" label="来源流水" width="110">
             <template #default="{ row }"
               ><el-button
                 v-if="row.sourceStockLedgerId"
@@ -338,7 +337,7 @@
               ><span v-else>-</span></template
             >
           </el-table-column>
-          <el-table-column align="center" label="目标流水" width="110">
+          <el-table-column v-if="!detail.virtualFlow" align="center" label="目标流水" width="110">
             <template #default="{ row }"
               ><el-button
                 v-if="row.targetStockLedgerId"
@@ -364,7 +363,7 @@
         <div class="outsourcing-drawer-footer">
           <el-button @click="detailVisible = false">关闭</el-button>
           <el-button
-            v-if="detail?.status === 'DRAFT'"
+            v-if="detail?.virtualFlow === true && detail.status === 'DRAFT'"
             type="primary"
             v-hasPermi="['project:outsourcing-issue:update']"
             @click="editDetail"
@@ -574,7 +573,7 @@ const resetQuery = () => {
 const emptyItem = (): ProjectOutsourcingIssueItemReqVO => ({
   orderItemId: '',
   quantity: '',
-  sourceWarehouseCode: 'default'
+  sourceWarehouseCode: undefined
 })
 const emptyForm = (): ProjectOutsourcingIssueCreateReqVO & { id?: string } => ({
   issueNo: '',
@@ -625,6 +624,7 @@ const openEdit = async (id: string) => {
   resetFormData()
   try {
     const data = await ProjectOutsourcingIssueApi.getIssue(id)
+    if (data.virtualFlow !== true) throw new Error('历史外协单据只读，不能编辑')
     if (data.status !== 'DRAFT') throw new Error('仅草稿发料单可编辑')
     resetFormData({
       id: data.id,
@@ -635,7 +635,7 @@ const openEdit = async (id: string) => {
       items: (data.items ?? []).map((item) => ({
         orderItemId: normalizePositiveLong(item.orderItemId, '订单明细'),
         quantity: item.quantity,
-        sourceWarehouseCode: 'default'
+        sourceWarehouseCode: undefined
       }))
     })
   } catch (error) {
@@ -656,7 +656,7 @@ const validateItems = () => {
   if (orderItemsLoading.value) return '订单明细正在加载，请稍后保存'
   if (orderItemsError.value) return '请先重新加载订单明细'
   if (formData.items.some((item) => !orderItems.value.some((option) => String(option.id) === item.orderItemId)))
-    return '请选择当前订单的投入物料'
+    return '请选择当前订单的送修产品'
   if (!formData.items.length) return '至少添加一条发料明细'
   if (
     formData.items.some(
@@ -691,7 +691,7 @@ const submitForm = async () => {
         item.orderItemId,
         `第 ${index + 1} 条明细的订单明细 ID`
       ),
-      sourceWarehouseCode: 'default'
+      sourceWarehouseCode: undefined
     }))
     const orderId = normalizePositiveLong(formData.orderId, '订单 ID')
     const remark = normalizeOutsourcingRemark(formData.remark)
@@ -797,11 +797,12 @@ const actionHint = computed(
   () =>
     ({
       delete: '删除后草稿及明细不可恢复。',
-      confirm: '确认后将从默认仓库出库并生成库存流水，单据不可再编辑。',
-      reverse: '反冲将生成反向库存流水，不会删除原始事实。'
+      confirm: '确认后登记虚拟发出数量，单据不可再编辑，不改变真实库存。',
+      reverse: '冲销仅撤回虚拟发出数量，保留原记录，不改变真实库存。'
     })[actionType.value]
 )
 const openAction = (type: ActionType, row: ProjectOutsourcingIssueVO) => {
+  actionErrorMessage.value = ''
   actionType.value = type
   actionTarget.value = row
   actionReason.value = ''

@@ -27,6 +27,8 @@ public class ProjectDashboardCustomerTrendRespVO {
     @Accessors(chain = true)
     public static class CustomerTrendItemRespVO {
 
+        private Long customerId;
+
         @Schema(description = "Receipt date")
         private LocalDate receiptDate;
 

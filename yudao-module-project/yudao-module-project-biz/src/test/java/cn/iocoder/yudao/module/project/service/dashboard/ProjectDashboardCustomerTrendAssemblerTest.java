@@ -17,6 +17,16 @@ class ProjectDashboardCustomerTrendAssemblerTest {
     private final ProjectDashboardCustomerTrendAssembler assembler = new ProjectDashboardCustomerTrendAssembler();
 
     @Test
+    void customerIdentityIsIdEvenWhenDisplayNamesMatch() {
+        ProjectDashboardCustomerTrendRespVO result = assembler.buildCustomerTrend(Arrays.asList(
+                ProjectBaseDO.builder().id(1L).customerId(11L).customerName("同名展示").build(),
+                ProjectBaseDO.builder().id(2L).customerId(12L).customerName("同名展示").build()), Arrays.asList(
+                receipt(1L, LocalDate.of(2026, 7, 1), "100", ProjectApprovalStatusEnum.APPROVED.getStatus()),
+                receipt(2L, LocalDate.of(2026, 7, 1), "50", ProjectApprovalStatusEnum.APPROVED.getStatus())));
+        assertEquals(2, result.getTrendList().size());
+    }
+
+    @Test
     void testBuildCustomerTrend_groupsByCustomerAndNeverByContractId() {
         ProjectDashboardCustomerTrendRespVO result = assembler.buildCustomerTrend(Arrays.asList(
                 project(1L, 9L, "Customer A"),
@@ -57,7 +67,10 @@ class ProjectDashboardCustomerTrendAssemblerTest {
     }
 
     private static ProjectBaseDO project(Long id, Long contractId, String customerName) {
-        return ProjectBaseDO.builder().id(id).contractId(contractId).customerName(customerName).build();
+        Long customerId = null;
+        if ("Customer A".equals(customerName)) customerId = 11L;
+        if ("Customer B".equals(customerName)) customerId = 12L;
+        return ProjectBaseDO.builder().id(id).contractId(contractId).customerId(customerId).customerName(customerName).build();
     }
 
     private static ProjectReceiptRecordDO receipt(Long projectId, LocalDate receiptDate, String amount, String status) {

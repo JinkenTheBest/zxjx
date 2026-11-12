@@ -1,0 +1,152 @@
+<script setup lang="ts">
+import BusinessDatePicker from '@/components/BusinessDatePicker.vue'
+import FloatingAction from '@/components/FloatingAction.vue'
+import ProcessProgress from '@/components/ProcessProgress.vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { onBackPress, onLoad } from '@dcloudio/uni-app'
+
+import {
+  createProject, getCustomers, getProject, getProjectPage,
+  updateProject, type Project, type ProjectSave, type SimpleOption
+} from '@/api/projectProcess'
+import BusinessPager from '@/components/BusinessPager.vue'
+import BusinessPicker, { type PickerOption } from '@/components/BusinessPicker.vue'
+import BusinessState from '@/components/BusinessState.vue'
+import CustomFieldsEditor, { type CustomFieldEntry } from '@/components/CustomFieldsEditor.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import { eventValue, formatDate, formatNumber, fromCustomEntries, toCustomEntries } from '@/domain/businessDisplay'
+import { normalizeLongId } from '@/domain/longId'
+import { decidePermission } from '@/platform/permissions'
+import { navigateTo, replaceWith } from '@/platform/navigation'
+import { useProjectLeaveGuard } from '@/platform/useProjectLeaveGuard'
+
+type Mode = 'list' | 'form'
+type ProjectForm = ProjectSave & { customEntries: CustomFieldEntry[] }
+const PAGE_SIZE = 10
+const mode = ref<Mode>('list'), rows = ref<Project[]>([]), total = ref(0), pageNo = ref(1), keyword = ref('')
+const loading = ref(false), saving = ref(false), error = ref(''), formError = ref('')
+const customers = ref<SimpleOption[]>([]), quantityLocked = ref(false)
+const blank = (): ProjectForm => ({ projectName: '', projectType: 'REPAIR', customerId: '', productQty: '1', productUnit: '台', status: 'opened', returnToFactoryDate: null, customEntries: [] })
+const form = ref<ProjectForm>(blank())
+const formBaseline = ref('')
+const leavePromptOpen = ref(false)
+const hasUnsavedChanges = computed(() => mode.value === 'form' && JSON.stringify(form.value) !== formBaseline.value)
+const can = (permission: string) => decidePermission(permission) === 'allowed'
+const allowed = computed(() => decidePermission('project:base:query'))
+const customerOptions = computed<PickerOption[]>(() => customers.value.map((item) => ({ label: item.name, value: item.id })))
+const projectTypes: PickerOption[] = [{ label: '维修', value: 'REPAIR' }, { label: '制作', value: 'PROCESS' }]
+const statuses: Record<string, string> = { opened: '已开单', technical_preparing: '技术准备中', technical_confirmed: '技术已确认', pending_dispatch: '待分派', dispatched: '已分派', producing: '生产中', pending_acceptance: '待验收', reworking: '返修中', pending_inbound: '待入库', partial_inbound: '部分入库', pending_outbound: '待发货', partial_outbound: '部分发货', delivered: '已发货', warranty: '售后/质保中', completed: '已完成', cancelled: '已取消', voided: '已作废' }
+
+const load = async () => {
+  loading.value = true; error.value = ''
+  try { const result = await getProjectPage({ pageNo: pageNo.value, pageSize: PAGE_SIZE, keyword: keyword.value.trim() || undefined }); rows.value = result.list; total.value = result.total }
+  catch (reason) { error.value = reason instanceof Error ? reason.message : '项目列表读取：加载失败' }
+  finally { loading.value = false }
+}
+const openCreate = async () => { formError.value = ''; form.value = blank(); quantityLocked.value = false; await loadCustomers(); formBaseline.value = JSON.stringify(form.value); mode.value = 'form' }
+const loadCustomers = async () => { if (!customers.value.length) customers.value = await getCustomers() }
+const openEdit = async (id: string) => {
+  formError.value = ''
+  try {
+    const item = await getProject(id); await loadCustomers(); quantityLocked.value = item.processQuantityLocked === true
+    const contractAmount = String(item.contractAmount ?? '').trim()
+    form.value = { id: item.id, projectName: item.projectName, projectType: item.projectType || 'REPAIR', customerId: item.customerId || '', productName: item.productName, specModel: item.specModel, productQty: String(item.productQty), productUnit: item.productUnit, status: 'opened', contractAmount: /^0+(?:\.0+)?$/.test(contractAmount) ? '' : contractAmount, returnToFactoryDate: formatDate(item.returnToFactoryDate, false).replace('—', '') || null, startDate: formatDate(item.startDate, false).replace('—', ''), planFinishDate: formatDate(item.planFinishDate, false).replace('—', ''), remark: item.remark, customEntries: toCustomEntries(item.customData) }
+    formBaseline.value = JSON.stringify(form.value)
+    mode.value = 'form'
+  } catch (reason) { error.value = reason instanceof Error ? reason.message : '项目读取：加载失败' }
+}
+const openDetail = async (id: string) => { try { await navigateTo(`/pages/projects/detail?id=${encodeURIComponent(id)}`) } catch { error.value = '项目详情页面打开失败，请重试' } }
+const save = async () => {
+  if (saving.value) return
+  if (!form.value.projectName.trim() || !form.value.customerId || Number(form.value.productQty) <= 0) { formError.value = '项目保存：请填写项目名称、客户和大于0的产品数量'; return }
+  const contractAmount = String(form.value.contractAmount ?? '').trim()
+  saving.value = true; formError.value = ''
+  const { customEntries, ...values } = form.value
+  const data: ProjectSave = { ...values, contractAmount: contractAmount || undefined, returnToFactoryDate: values.returnToFactoryDate || null, projectName: form.value.projectName.trim(), customData: fromCustomEntries(customEntries) }
+  try { if (data.id) await updateProject(data as ProjectSave & { id: string }); else await createProject(data); uni.showToast({ title: '项目已保存', icon: 'success' }); mode.value = 'list'; await load() }
+  catch (reason) { formError.value = reason instanceof Error ? reason.message : '项目保存：操作失败' }
+  finally { saving.value = false }
+}
+const backToList = async () => {
+  if (saving.value || leavePromptOpen.value) return
+  if (hasUnsavedChanges.value) {
+    leavePromptOpen.value = true
+    try {
+      const discard = await new Promise<boolean>((resolve, reject) => uni.showModal({
+        title: '项目尚未保存', content: '离开后本次填写的内容将丢弃，是否继续？',
+        confirmText: '放弃并离开', cancelText: '继续填写',
+        success: result => resolve(result.confirm), fail: () => reject(new Error('项目返回：未能打开离开确认，请重试'))
+      }))
+      if (!discard || saving.value) return
+    } catch (reason) { formError.value = reason instanceof Error ? reason.message : '项目返回：确认失败'; return }
+    finally { leavePromptOpen.value = false }
+  }
+  mode.value = 'list'; formError.value = ''
+}
+onBackPress(() => {
+  if (mode.value !== 'form') return false
+  void backToList()
+  return true
+})
+useProjectLeaveGuard({
+  editing: computed(() => mode.value === 'form'),
+  dirty: hasUnsavedChanges,
+  backToList,
+  reportError: message => { formError.value = message; uni.showToast({ title: message, icon: 'none' }) }
+})
+watch(pageNo, () => void load())
+onLoad((query) => {
+  const projectId = normalizeLongId(query?.projectId)
+  if (projectId) void replaceWith(`/pages/projects/detail?id=${projectId}`).catch(() => { error.value = '项目详情页面打开失败，请重试' })
+})
+onMounted(() => { if (allowed.value === 'allowed') void load() })
+</script>
+
+<template>
+  <view class="business-page secondary-page">
+    <PageHeader :title="mode === 'list' ? '项目档案' : (form.id ? '编辑项目' : '新建项目')" eyebrow="PROJECTS" back :back-action="mode === 'list' ? undefined : backToList" />
+    <BusinessState v-if="allowed === 'denied'" type="denied" title="无项目查看权限" description="请联系管理员配置项目档案权限。" />
+    <template v-else-if="mode === 'list'">
+      <view class="business-toolbar zx-card"><input v-model="keyword" placeholder="项目名称或编号" @confirm="pageNo=1;load()" /><button @click="pageNo=1;load()">查询</button></view>
+      
+      <BusinessState v-if="loading" type="loading" title="正在读取项目" />
+      <BusinessState v-else-if="error" type="error" title="项目加载失败" :description="error" @click="load" />
+      <BusinessState v-else-if="!rows.length" type="empty" title="暂无项目" />
+      <view class="record-list" v-if="rows.length"><view v-for="item in rows" :key="item.id" class="business-card zx-card">
+        <view class="business-card__head"><view class="business-card__copy"><text class="business-card__title">{{ item.projectName }}</text><text class="business-card__sub">{{ item.projectCode }} · {{ item.customerName || '客户信息暂缺' }}</text></view><text class="business-status">{{ statuses[item.status] || item.status }}</text></view>
+        <ProcessProgress :value="item.acceptanceProgressPercent" label="验收进度" /><view class="business-grid"><view><text>项目类型</text><text>{{ item.projectType === 'PROCESS' ? '制作' : '维修' }}</text></view><view><text>产品数量</text><text>{{ formatNumber(item.productQty) }} {{ item.productUnit || '' }}</text></view><view><text>验收合格</text><text>{{ formatNumber(item.acceptedQualifiedQty) }}</text></view></view>
+        <view class="business-actions"><button @click="openDetail(item.id)">详情</button><button v-if="can('project:base:update')" @click="openEdit(item.id)">编辑</button></view>
+      </view></view>
+      <BusinessPager v-model:page="pageNo" :page-size="PAGE_SIZE" :total="total" />
+    </template>
+
+    <template v-else-if="mode === 'form'">
+      
+      <view class="form-card zx-card"><text class="form-card__title">项目与产品</text>
+        <label class="form-field"><text>项目名称 *</text><input v-model="form.projectName" maxlength="100" placeholder="请输入项目名称" /></label>
+        <label class="form-field"><text>项目类型 *</text><BusinessPicker v-model="form.projectType" :options="projectTypes" /></label>
+        <label class="form-field"><text>客户 *</text><BusinessPicker v-model="form.customerId" :options="customerOptions" placeholder="请选择客户" /></label>
+        <label class="form-field"><text>产品名称</text><input v-model="form.productName" placeholder="可不填写名称" /></label>
+        <label class="form-field"><text>规格型号</text><input v-model="form.specModel" /></label>
+        <label class="form-field"><text>产品数量 *</text><input v-model="form.productQty" type="number" :disabled="quantityLocked" :placeholder="quantityLocked ? '已生成工序，数量已锁定' : '请输入数量'" /></label>
+        <label class="form-field"><text>产品单位</text><input v-model="form.productUnit" /></label>
+      </view>
+      <view class="form-card zx-card"><text class="form-card__title">计划与合同</text>
+        <label class="form-field"><text>合同金额</text><input v-model="form.contractAmount" type="digit" placeholder="可留空，最多两位小数" /></label>
+        <label class="form-field"><text>开工日期</text><BusinessDatePicker :value="form.startDate" @change="form.startDate=eventValue($event)"><view class="picker-like">{{ form.startDate || '请选择' }}</view></BusinessDatePicker></label>
+        <view class="form-field"><text>回厂日期（选填）</text><BusinessDatePicker :value="form.returnToFactoryDate || ''" @change="form.returnToFactoryDate=eventValue($event)"><view class="picker-like">{{ form.returnToFactoryDate || '请选择回厂日期' }}</view></BusinessDatePicker><button v-if="form.returnToFactoryDate" class="mini-button" @click="form.returnToFactoryDate=null">清空回厂日期</button></view>
+        <label class="form-field"><text>计划完工</text><BusinessDatePicker :value="form.planFinishDate" @change="form.planFinishDate=eventValue($event)"><view class="picker-like">{{ form.planFinishDate || '请选择' }}</view></BusinessDatePicker></label>
+        <label class="form-field"><text>备注</text><textarea v-model="form.remark" maxlength="500" /></label>
+        <text class="form-card__title custom-title">补充字段</text><CustomFieldsEditor v-model="form.customEntries" />
+      </view>
+      <text v-if="formError" class="form-error">{{ formError }}</text><button class="primary-submit" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存项目' }}</button>
+    </template>
+
+<view class="empty-gap" />
+  <FloatingAction v-if="allowed!=='denied' && mode === 'list' && can('project:base:create')" label="新建项目" @click="openCreate" />
+  </view>
+</template>
+
+<style scoped lang="scss">
+.picker-like{display:flex;height:82rpx;align-items:center;padding:0 22rpx;border:1rpx solid var(--zx-color-border);border-radius:16rpx;background:#fff;color:var(--zx-color-title);font-size:25rpx}.custom-title{margin-top:26rpx}.repair-form{margin-top:20rpx;padding-top:4rpx;border-top:1rpx solid var(--zx-color-border)}
+</style>

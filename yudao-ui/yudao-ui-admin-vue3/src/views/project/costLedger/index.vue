@@ -213,13 +213,13 @@
             </el-table-column>
             <el-table-column label="来源单据" prop="sourceNo" min-width="176" show-overflow-tooltip>
               <template #default="{ row }">
-                <span>{{ formatBusinessName(row.sourceNo || row.sourceDescription, row.sourceId) }}</span>
+                <ProjectCostSourceLink :row="row" @open-monthly="monthlyDetailRef?.openGroup($event)" />
               </template>
             </el-table-column>
             <el-table-column label="费用类型" min-width="136" prop="costType" show-overflow-tooltip>
               <template #default="{ row }">
                 <span class="cost-ledger-table__type cost-ledger-table__type--cost">
-                  {{ formatCostType(row.costType) }}
+                  {{ formatCostType(row.costType, row.sourceType) }}
                 </span>
               </template>
             </el-table-column>
@@ -227,13 +227,6 @@
               <template #default="{ row }">
                 <span class="cost-ledger-table__amount">
                   {{ row.sourceType === 'work_report' && row.costType === 'labor' ? '—' : formatDecimalDisplay(row.amount, '—') }}
-                </span>
-              </template>
-            </el-table-column>
-            <el-table-column align="right" label="工时" prop="workHours" width="140">
-              <template #default="{ row }">
-                <span>
-                  {{ row.sourceType === 'work_report' && row.costType === 'labor' && row.workHours != null && row.workHours !== '' ? `${formatDecimalDisplay(row.workHours)} 小时` : '—' }}
                 </span>
               </template>
             </el-table-column>
@@ -255,6 +248,7 @@
         </div>
       </section>
     </ContentWrap>
+    <MonthlyExpenseDetail ref="monthlyDetailRef" />
   </div>
 </template>
 
@@ -270,8 +264,11 @@ import {
 } from '@/api/project/costLedger'
 import { createLatestRequest } from '@/views/project/foundation/latestRequest.mjs'
 import CostSourceFilterSelect from './CostSourceFilterSelect.vue'
+import ProjectCostSourceLink from '@/views/project/shared/ProjectCostSourceLink.vue'
+import MonthlyExpenseDetail from '@/views/project/monthlyExpense/MonthlyExpenseDetail.vue'
 
 defineOptions({ name: 'ProjectCostLedger' })
+const monthlyDetailRef = ref<InstanceType<typeof MonthlyExpenseDetail>>()
 
 const loading = ref(false)
 const errorMessage = ref('')

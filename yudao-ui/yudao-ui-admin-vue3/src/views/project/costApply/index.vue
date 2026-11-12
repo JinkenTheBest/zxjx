@@ -334,6 +334,7 @@ type FormMode = 'create' | 'update' | 'change'
 type ActionKind = 'submit' | 'delete'
 type QueryParams = Omit<ProjectCostApplyPageReqVO, 'projectId'> & { projectId?: string }
 const LONG_MAX = '9223372036854775807'
+const COST_APPLY_STATUS_INVALID = 1050200002
 const normalizePositiveLong = (value: unknown) => {
   const normalized = typeof value === 'string' ? value.trim().replace(/^0+/, '') : typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : ''
   if (!/^[1-9]\d{0,18}$/.test(normalized)) return undefined
@@ -443,6 +444,13 @@ const handleDetailApprovalCompleted = async () => {
 const actionLoadingId = ref<string>()
 const actionErrorMessage = ref('')
 const lastAction = ref<{ row: ProjectCostApplyVO; kind: ActionKind }>()
+const syncUpdatedCostApply = async (current: ProjectCostApplyVO) => {
+  const rowId = asLongString(current.id)
+  lastAction.value = undefined
+  list.value = list.value.map((row) => asLongString(row.id) === rowId ? current : row)
+  message.info('费用申请状态已更新，请查看最新状态。')
+  await Promise.all([getList(), reloadDetailIfOpen(rowId)])
+}
 const executeAiAnalysis = async (row: ProjectCostApplyVO) => {
   if (actionLoadingId.value !== undefined || !canAnalyze(row) || !checkPermi(['project:ai:analyze'])) return
   const rowId = asLongString(row.id)
@@ -466,7 +474,11 @@ const executeCostAction = async (row: ProjectCostApplyVO, kind: ActionKind) => {
   actionLoadingId.value = rowId; actionErrorMessage.value = ''; lastAction.value = { row, kind }
   try {
     const current = await ProjectCostApplyApi.getCostApply(rowId)
-    if (!canUseDraftActions(current)) throw new Error('申请状态已变化，仅最新草稿可以提交或删除')
+    if (!canUseDraftActions(current)) {
+      if (!Array.isArray(current.availableActions)) throw new Error('费用申请详情未返回可用操作，请刷新后核对。')
+      await syncUpdatedCostApply(current)
+      return
+    }
     const performed = await runCostApplyAction({
       confirm: () => message.confirm(kind === 'submit' ? `确认提交费用申请【${current.applyNo}】吗？提交后将进入审批流程。` : `确认删除费用申请草稿【${current.applyNo}】吗？删除后不可恢复。`),
       request: async () => { const result = kind === 'submit' ? await ProjectCostApplyApi.submitCostApply({ id: rowId }) : await ProjectCostApplyApi.deleteCostApply(rowId); if (result !== true) throw new Error(kind === 'submit' ? '费用申请提交未成功' : '费用申请草稿删除未成功'); return result },
@@ -481,7 +493,24 @@ const executeCostAction = async (row: ProjectCostApplyVO, kind: ActionKind) => {
       }
     })
     if (performed) lastAction.value = undefined
-  } catch (error) { actionErrorMessage.value = error instanceof Error ? error.message : `${kind === 'submit' ? '提交' : '删除'}失败，页面数据已保留。` }
+  } catch (error) {
+    actionErrorMessage.value = error instanceof Error ? error.message : `${kind === 'submit' ? '提交' : '删除'}失败，页面数据已保留。`
+    if (kind !== 'submit' || !(error instanceof Error) || !('code' in error)
+      || error.code !== COST_APPLY_STATUS_INVALID) return
+
+    let latest: ProjectCostApplyVO
+    try {
+      latest = await ProjectCostApplyApi.getCostApply(rowId, true)
+    } catch (readError) {
+      const reason = readError instanceof Error ? readError.message : '请求未完成'
+      actionErrorMessage.value += `。读取最新状态失败：${reason}`
+      return
+    }
+    if (Array.isArray(latest.availableActions) && !hasAction(latest, 'SUBMIT')) {
+      actionErrorMessage.value = ''
+      await syncUpdatedCostApply(latest)
+    }
+  }
   finally { actionLoadingId.value = undefined }
 }
 const retryAction = () => { if (lastAction.value) void executeCostAction(lastAction.value.row, lastAction.value.kind) }

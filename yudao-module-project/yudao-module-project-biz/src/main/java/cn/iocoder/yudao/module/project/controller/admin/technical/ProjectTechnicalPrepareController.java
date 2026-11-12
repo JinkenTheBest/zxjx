@@ -111,6 +111,16 @@ public class ProjectTechnicalPrepareController {
         return success(projectNameAssembler.fill(response));
     }
 
+    @GetMapping("/latest-by-project")
+    @Operation(summary = "查询当前可见项目的最新技术资料")
+    public CommonResult<ProjectTechnicalPrepareRespVO> getLatestByProject(@RequestParam("projectId") Long projectId) {
+        ProjectTechnicalPrepareDO prepare = projectTechnicalPrepareService.getLatestByProject(projectId);
+        if (prepare == null) return success(null);
+        ProjectTechnicalPrepareRespVO response = BeanUtils.toBean(prepare, ProjectTechnicalPrepareRespVO.class);
+        projectTechnicalPrepareResponseAssembler.fill(Collections.singletonList(response));
+        return success(response);
+    }
+
     @GetMapping("/uploaded-project-ids")
     @Operation(summary = "查询已上传技术准备的项目")
     @PreAuthorize("@ss.hasPermission('project:technical-prepare:create')")

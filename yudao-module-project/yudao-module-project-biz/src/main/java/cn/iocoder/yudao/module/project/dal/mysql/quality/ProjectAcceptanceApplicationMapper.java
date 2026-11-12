@@ -16,6 +16,34 @@ public interface ProjectAcceptanceApplicationMapper extends BaseMapperX<ProjectA
                 .eq(ProjectAcceptanceApplicationDO::getRequestId, requestId));
     }
 
+    /** 已授权项目下的写事务当前读；租户与逻辑删除过滤始终保留。 */
+    default ProjectAcceptanceApplicationDO selectByRequestIdForUpdate(Long applicantUserId, String requestId) {
+        return cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils.executeIgnore(() ->
+                selectOne(new LambdaQueryWrapperX<ProjectAcceptanceApplicationDO>()
+                        .eq(ProjectAcceptanceApplicationDO::getApplicantUserId, applicantUserId)
+                        .eq(ProjectAcceptanceApplicationDO::getRequestId, requestId).last("FOR UPDATE")));
+    }
+
+    default java.util.List<ProjectAcceptanceApplicationDO> selectInitialForCapacity(Long projectId, boolean currentRead) {
+        return cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils.executeIgnore(() -> {
+            LambdaQueryWrapperX<ProjectAcceptanceApplicationDO> query = new LambdaQueryWrapperX<ProjectAcceptanceApplicationDO>()
+                    .eq(ProjectAcceptanceApplicationDO::getProjectId, projectId)
+                    .eq(ProjectAcceptanceApplicationDO::getAcceptanceType,
+                            cn.iocoder.yudao.module.project.enums.ProjectAcceptanceTypeEnum.INITIAL.getType());
+            if (currentRead) query.last("FOR UPDATE");
+            return selectList(query);
+        });
+    }
+
+    default ProjectAcceptanceApplicationDO selectInitialForUpdate(Long projectId) {
+        return cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils.executeIgnore(() ->
+                selectOne(new LambdaQueryWrapperX<ProjectAcceptanceApplicationDO>()
+                        .eq(ProjectAcceptanceApplicationDO::getProjectId, projectId)
+                        .eq(ProjectAcceptanceApplicationDO::getAcceptanceType,
+                                cn.iocoder.yudao.module.project.enums.ProjectAcceptanceTypeEnum.INITIAL.getType())
+                        .last("FOR UPDATE")));
+    }
+
     default ProjectAcceptanceApplicationDO selectByIdForUpdate(Long id) {
         return selectOneForUpdate(ProjectAcceptanceApplicationDO::getId, id);
     }

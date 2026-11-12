@@ -36,4 +36,13 @@ public interface ProjectProductOutboundItemMapper extends BaseMapperX<ProjectPro
         return delete(ProjectProductOutboundItemDO::getOutboundId, outboundId);
     }
 
+    default List<ProjectProductOutboundItemDO> selectWarehouseSnapshotsByOutboundIds(Collection<Long> outboundIds) {
+        if (outboundIds == null || outboundIds.isEmpty()) return Collections.emptyList();
+        return selectList(new LambdaQueryWrapperX<ProjectProductOutboundItemDO>()
+                .select(ProjectProductOutboundItemDO::getOutboundId, ProjectProductOutboundItemDO::getWarehouseCode,
+                        ProjectProductOutboundItemDO::getWarehouseName)
+                .in(ProjectProductOutboundItemDO::getOutboundId, outboundIds)
+                .orderByAsc(ProjectProductOutboundItemDO::getId));
+    }
+
 }

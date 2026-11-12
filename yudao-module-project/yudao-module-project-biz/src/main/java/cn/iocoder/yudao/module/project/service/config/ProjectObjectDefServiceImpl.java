@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.service.config;
 
+import cn.iocoder.yudao.module.project.service.purchase.ProjectPurchaseProcessGate;
 import cn.hutool.core.util.ObjectUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
@@ -31,6 +32,8 @@ public class ProjectObjectDefServiceImpl implements ProjectObjectDefService {
     @Resource
     private ProjectObjectDefMapper projectObjectDefMapper;
     @Resource
+    private ProjectPurchaseProcessGate purchaseProcessGate;
+    @Resource
     private ProjectOperationLogService projectOperationLogService;
 
     @Override
@@ -38,6 +41,7 @@ public class ProjectObjectDefServiceImpl implements ProjectObjectDefService {
         validateObjectCodeUnique(null, createReqVO.getObjectCode());
         ProjectObjectDefDO objectDef = BeanUtils.toBean(createReqVO, ProjectObjectDefDO.class);
         applyDefaults(objectDef);
+        purchaseProcessGate.validateBinding(objectDef);
         projectObjectDefMapper.insert(objectDef);
         return objectDef.getId();
     }
@@ -49,6 +53,7 @@ public class ProjectObjectDefServiceImpl implements ProjectObjectDefService {
         validateObjectCodeUnique(updateReqVO.getId(), updateReqVO.getObjectCode());
         ProjectObjectDefDO updateObj = BeanUtils.toBean(updateReqVO, ProjectObjectDefDO.class);
         applyDefaults(updateObj);
+        purchaseProcessGate.validateBinding(updateObj);
         int updatedRows = projectObjectDefMapper.updateById(updateObj);
         if (updatedRows != 1) {
             throw persistenceWriteFailure("updateObjectDef", updatedRows);

@@ -11,6 +11,13 @@
   >
     <div v-loading="loading" class="process-settings">
       <p>选择{{ props.objectName }}使用的审批流程，保存后新提交的申请自动使用，已在审批中的单据不变。</p>
+      <p v-if="props.objectCode === 'project_stock_cost_adjustment'">
+        成本调整流程须包含仓库核对、财务审核两个业务节点；价格依据变化时回到仓库重新核对，拒绝则结束申请。请先在流程模型中配置并发布对应流程。
+      </p>
+      <p v-if="props.objectCode === 'project_plan_approval'">
+        采购节点按节点办理人员的采购权限识别；缺少采购权限节点的流程不允许保存。
+        请在流程中配置具备采购角色的办理人员，采购节点未完成定价时不允许通过。
+      </p>
       <el-alert
         v-if="errorMessage"
         :title="errorMessage"
@@ -120,7 +127,7 @@ const load = async () => {
     if (version !== loadVersion) return
     config.value = current
     options.value = Array.from(new Map(definitions.map((item) => [item.key, item])).values())
-    const currentKey = current?.defaultProcessKey || props.objectCode
+    const currentKey = current?.defaultProcessKey || (props.objectCode === 'project_general_plan_approval' ? '' : props.objectCode)
     selectedKey.value = options.value.some((item) => item.key === currentKey) ? currentKey : ''
     loaded.value = true
   } catch (error) {
@@ -152,7 +159,7 @@ const save = async () => {
       ...(current || {
         objectCode: props.objectCode,
         objectName: props.objectName,
-        tableName: props.objectCode,
+        tableName: props.objectCode === 'project_general_plan_approval' ? 'project_plan_approval' : props.objectCode,
         objectType: 1,
         status: 0
       }),

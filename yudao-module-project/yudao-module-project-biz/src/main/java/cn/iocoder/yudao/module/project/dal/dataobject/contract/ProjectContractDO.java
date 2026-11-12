@@ -34,6 +34,8 @@ public class ProjectContractDO extends TenantBaseDO {
 
     private String contractNo;
 
+    private Long customerId;
+
     @TableField(typeHandler = JacksonTypeHandler.class)
     private List<String> attachmentUrls;
 

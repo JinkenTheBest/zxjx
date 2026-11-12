@@ -1,0 +1,137 @@
+// PH2-079：主题变量统一来自theme.scss；此处仅处理二级页面内容结构。
+.secondary-page.secondary-page {
+  background: var(--zx-color-canvas);
+
+  .zx-card { border: 0; border-radius: 22rpx; box-shadow: none; }
+  .page-header { position: relative; min-height: 142rpx; gap: 14rpx; margin-bottom: 18rpx; }
+  .page-header__back { width: 64rpx; height: 72rpx; flex-basis: 64rpx; background: transparent; border-radius: 0; }
+  .page-header__copy { gap: 8rpx; }
+  .page-header__title { font-size: 42rpx; font-weight: 600; letter-spacing: 1rpx; }
+  .page-header__eyebrow { color: var(--zx-color-muted); font-size: 21rpx; letter-spacing: 0; }
+  .page-header__title,.business-card__title,.contract-card__no,.detail-hero__title,.customer-hero__title {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  }
+
+  .business-toolbar { gap: 12rpx; margin: 20rpx 0; padding: 0; background: transparent; }
+  .business-toolbar input,.filter-input { height: 86rpx; border: 0; border-radius: 18rpx; background: #f0f3f6; font-size: 27rpx; }
+  .business-toolbar button { height: 80rpx; background: transparent; font-size: 25rpx; line-height: 80rpx; }
+  .business-card { margin-top: 18rpx; padding: 32rpx; }
+  .business-card__title { font-size: 34rpx; font-weight: 600; line-height: 1.45; }
+  .business-card__sub { margin-top: 10rpx; font-size: 24rpx; line-height: 1.6; }
+  .business-card__title.business-card__title--document { font-weight: 700; white-space: normal; overflow-wrap: anywhere; }
+  .business-card__title--document + .business-card__sub { color: var(--zx-color-muted); font-weight: 400; }
+  .business-grid { gap: 22rpx 24rpx; margin-top: 24rpx; padding-top: 22rpx; border-color: var(--zx-color-border); }
+  .business-grid>view { display: flex; flex-direction: column; align-items: flex-start; gap: 8rpx; border: 0; border-radius: 0; background: transparent; }
+  .business-grid text:first-child { font-size: 24rpx; }
+  .business-grid text { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .business-grid text:last-child { margin-top: 0; font-size: 28rpx; font-weight: 450; }
+  .business-status,.contract-status { display: inline-flex; align-items: center; padding: 10rpx 16rpx; border: 1rpx solid #9bbba9; border-radius: 12rpx; background: var(--zx-color-primary-soft); color: var(--zx-color-primary-dark); font-size: 26rpx; font-weight: 650; }
+  .business-status::before,.contract-status::before { display: none; }
+  .business-status--info { border-color: #a6c1da; background: #e7f0fb; color: #255b88; }
+  .business-status--warning,.business-status--warn { border-color: #d5aa58; background: #fff2d5; color: #805415; }
+  .business-status--danger { border-color: #d28a8a; background: #ffeded; color: #9f2d2d; }
+  .business-status--neutral,.contract-status--voided { border-color: #c7d4df; background: #edf2f6; color: #344350; }
+  .business-actions { align-items: stretch; justify-content: flex-start; gap: 16rpx; margin-top: 28rpx; }
+  .business-actions button,.contract-card__actions button,.project-actions button {
+    flex: 1 1 180rpx; height: auto; min-height: 88rpx; margin: 0; padding: 20rpx 24rpx; border: 1rpx solid var(--zx-action-border, #7da18e); border-radius: 14rpx; background: var(--zx-action-bg, var(--zx-color-primary-soft)); color: var(--zx-action-color, var(--zx-color-primary-dark)); font-size: 28rpx; font-weight: 600; line-height: 1.5;
+  }
+  .business-actions .danger { --zx-action-bg: #ffefef; --zx-action-border: #d28a8a; --zx-action-color: #9f2d2d; }
+
+  .filters,.approval-tabs,.application-tabs { gap: 0; padding: 0; border-radius: 0; background: transparent; }
+  .filters button,.approval-tabs button,.application-tabs button,.work-tabs button { min-height: 80rpx; height: auto; margin: 4rpx; padding: 18rpx 12rpx; border: 1rpx solid var(--zx-color-border); border-radius: 12rpx; background: #fff; color: var(--zx-color-title); font-size: 26rpx; font-weight: 550; line-height: 1.5; box-shadow: none; }
+  .filters .active,.approval-tabs .active,.application-tabs .active,.work-tabs .active { border-color: var(--zx-color-primary-dark); border-radius: 12rpx; background: var(--zx-color-primary-dark); color: #fff; font-weight: 650; box-shadow: none; }
+  .filters .picker-field { border: 0; border-radius: 0; background: transparent; font-size: 26rpx; }
+  .filter-card { margin-top: 22rpx; padding: 26rpx; }
+  .filter-card .form-field { margin-top: 18rpx; }
+  .filter-actions .secondary-action,.secondary-button { background: #fff; border: 1rpx solid #7da18e; color: var(--zx-color-primary-dark); }
+  .form-card { margin-top: 28rpx; padding: 30rpx; }
+  .form-card__title,.detail-card__title,.detail-section-title { font-size: 30rpx; font-weight: 600; }
+  .form-field { gap: 12rpx; margin-top: 26rpx; }
+  .form-field>text { color: var(--zx-color-text); font-size: 25rpx; font-weight: 400; }
+  .form-field input,.form-field textarea,.picker-field,.picker-like { border-color: #e3e7e1; border-radius: 14rpx; background: #fff; color: var(--zx-color-title); font-size: 28rpx; }
+  .form-field input[disabled],.form-field textarea[disabled],.picker-field--disabled { background: #f0f3f6; color: var(--zx-color-muted); }
+  .picker-field--placeholder { color: var(--zx-color-muted); }
+  .picker-sheet__head { font-weight: 600; }
+  .picker-option { font-size: 28rpx; }
+  .picker-option--selected { color: var(--zx-color-primary-dark); background: var(--zx-color-primary-soft); }
+  .primary-submit,.save-button,.primary-button,.primary-action,.business-actions .primary,.report-actions .primary,.task-primary { --zx-action-bg: var(--zx-color-primary-dark); --zx-action-border: var(--zx-color-primary-dark); --zx-action-color: #fff; height: auto; min-height: 88rpx; padding: 20rpx 24rpx; border: 1rpx solid var(--zx-action-border); border-radius: 14rpx; background: var(--zx-action-bg); color: var(--zx-action-color); font-size: 28rpx; font-weight: 650; line-height: 1.5; box-shadow: none; }
+  .secondary-submit { background: #f0f3f6; color: var(--zx-color-text); font-weight: 400; }
+  .line-card,.repair-line,.pricing-row,.allocation-row,.action-panel,.product-card,.item-card,.template-item {
+    margin-top: 24rpx; padding: 24rpx; border: 1rpx solid var(--zx-color-border); border-radius: 16rpx; background: var(--zx-color-surface-muted, #f9fbfc);
+  }
+  .action-panel { margin-top: 30rpx; padding: 28rpx; background: var(--zx-color-primary-soft); }
+  .template-item .two-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .template-item .two-columns > .form-field { min-width: 0; }
+  .line-card + .line-card,.repair-line + .repair-line,.pricing-row + .pricing-row,.allocation-row + .allocation-row,.item-card + .item-card { margin-top: 24rpx; }
+  .line-head,.item-head text,.allocation-head view text:first-child { font-weight: 600; }
+  .form-intro { margin: 0 0 24rpx; padding: 0 0 24rpx; border-bottom: 1rpx solid var(--zx-color-border); border-radius: 0; background: transparent; }
+  .pricing-note,.rule-note,.process-notice,.readonly-note { border-radius: 12rpx; background: var(--zx-color-warning-soft); font-weight: 400; }
+  .detail-list,.detail-card { margin-top: 26rpx; padding: 8rpx 30rpx; }
+  .business-card .detail-list,.form-card .detail-list,.detail-card .detail-list { margin-top: 18rpx; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .detail-card__title { padding: 24rpx 0 10rpx; }
+  .detail-row { gap: 22rpx; padding: 24rpx 0; border-color: var(--zx-color-border); }
+  .detail-row text:first-child { flex-basis: 180rpx; font-size: 25rpx; font-weight: 400; }
+  .detail-row text:last-child { font-size: 28rpx; font-weight: 400; }
+  .detail-row--block text:first-child { flex-basis: auto; }
+  .detail-row--block text:last-child { text-align: left; }
+  .detail-section-title { margin-top: 30rpx; padding: 0 2rpx; }
+  .section-note { font-size: 23rpx; font-weight: 400; line-height: 1.7; }
+  .info-section-title { display: block; margin: 0 0 20rpx; padding-bottom: 18rpx; border-bottom: 1rpx solid var(--zx-color-border); color: var(--zx-color-title); font-size: 30rpx; font-weight: 650; line-height: 1.5; overflow-wrap: anywhere; }
+  .info-section + .info-section { margin-top: 28rpx; }
+  .info-section > .detail-list { margin-top: 0; }
+  .custom-title { margin-top: 32rpx; padding-top: 26rpx; border-top: 1rpx solid var(--zx-color-border); }
+  .detail-hero,.customer-hero,.project-hero,.application-summary,.cost-intro,.customer-intro,.repair-intro,.freight-intro,.report-intro,.context-card {
+    margin-top: 16rpx; padding: 30rpx; border: 1rpx solid var(--zx-color-border); border-radius: 20rpx; background: #fff; box-shadow: none;
+  }
+  .detail-hero .data-value,.customer-hero__title { font-size: 36rpx; font-weight: 600; }
+  .project-hero__title,.freight-intro .data-value { font-size: 32rpx; font-weight: 600; }
+  .report-intro__title,.customer-intro__title,.repair-intro__title,.cost-intro__title,.context-card__title { font-size: 30rpx; font-weight: 600; }
+  .report-intro__eyebrow,.customer-intro__eyebrow,.repair-intro__eyebrow,.cost-intro__eyebrow,.context-card__eyebrow { font-size: 21rpx; font-weight: 400; letter-spacing: 0; }
+  .summary-grid { gap: 20rpx; margin-top: 24rpx; padding: 0; border: 0; }
+  .summary-card { min-width: 0; padding: 26rpx; border: 1rpx solid var(--zx-color-border); border-radius: 20rpx; background: #fff; gap: 12rpx; }
+  .summary-card .data-value { font-size: 32rpx; font-weight: 600; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
+  .summary-strip,.cost-purpose,.project-fields,.report-notes,.detail-stats { background: transparent; }
+  .cost-purpose,.report-notes { padding: 18rpx 0; border-radius: 0; border-top: 1rpx solid var(--zx-color-border); }
+  .allocation-summary { padding: 18rpx 0; border-radius: 0; background: transparent; }
+  .section-heading .data-value,.allocation-card .data-value { font-weight: 500; }
+  .contract-card__eyebrow,.detail-hero__eyebrow { font-size: 21rpx; font-weight: 400; letter-spacing: 0; }
+  .contract-card { padding: 30rpx; }
+  .contract-card__no { font-size: 34rpx; }
+  .contract-card__actions { display: flex; justify-content: flex-end; }
+  .application-category { margin-top: 18rpx; padding: 0; border-radius: 0; background: transparent; color: var(--zx-color-warning); }
+  .application-card__foot { border-color: var(--zx-color-border); }
+  .application-card__amount { font-size: 34rpx; font-weight: 500; }
+  .progress-panel { padding: 20rpx 0; border-radius: 0; background: transparent; }
+  .progress-track { background: #e2eae3; }
+  .business-state { padding: 32rpx 28rpx; border-radius: 20rpx; background: #fff; }
+  .business-state__mark { background: transparent; font-weight: 400; }
+  .business-state__title { font-size: 28rpx; font-weight: 500; }
+  .business-toolbar button,.filter-actions button,.pager button,.mini-button,.line-head button,
+  .form-actions button,.detail-head button,.form-sheet__head button,.allocation-head button,.item-head button,
+  .report-alert button,.report-heading button,.report-actions button,.report-notes button,.result-heading button,.form-error button,
+  .report-criteria .add,.report-criteria .remove,.report-criteria .group-options button,.evidence .evidence-toggle,.evidence .evidence-more,
+  .application-card__foot button,.load-more,.retry-button,.remove-button,.refresh-action,.restart-action,.retry-action,.history-link,.task-detail,.add-line {
+    height: auto; min-height: 80rpx; margin: 0; padding: 18rpx 24rpx; border: 1rpx solid var(--zx-action-border, #7da18e); border-radius: 14rpx; background: var(--zx-action-bg, var(--zx-color-primary-soft)); color: var(--zx-action-color, var(--zx-color-primary-dark)); font-size: 26rpx; font-weight: 600; line-height: 1.5;
+  }
+  .secondary-submit,.secondary-button,.secondary-action { --zx-action-bg: #fff; --zx-action-border: #7da18e; --zx-action-color: var(--zx-color-primary-dark); min-height: 80rpx; padding: 18rpx 24rpx; border: 1rpx solid var(--zx-action-border); border-radius: 14rpx; background: var(--zx-action-bg); color: var(--zx-action-color); font-size: 26rpx; font-weight: 600; line-height: 1.5; }
+  .report-criteria .group-options .selected { --zx-action-bg: var(--zx-color-primary-dark); --zx-action-border: var(--zx-color-primary-dark); --zx-action-color: #fff; }
+  .danger-card button,.line-head button,.item-head button,.remove-button,.report-criteria .remove { --zx-action-bg: #ffefef; --zx-action-border: #d28a8a; --zx-action-color: #9f2d2d; }
+  .danger-card button { min-height: 88rpx; padding: 20rpx 24rpx; border: 1rpx solid var(--zx-action-border); border-radius: 14rpx; background: var(--zx-action-bg); color: var(--zx-action-color); font-size: 28rpx; font-weight: 600; line-height: 1.5; }
+  .application-card__flow { color: #5f7074; font-size: 24rpx; font-weight: 400; line-height: 1.6; }
+  .floating-action__inner { background: linear-gradient(180deg,rgba(245,247,250,0),#f5f7fa 45%); }
+  .floating-action__button { height: 94rpx; border-radius: 20rpx; background: var(--zx-color-primary); font-weight: 500; line-height: 94rpx; box-shadow: 0 5rpx 14rpx rgba(34,108,89,.1); }
+  .business-card,.form-card,.detail-list { animation: zx-secondary-enter .18s ease-out; }
+}
+
+// 单据之间留出间距；单据内部按业务信息分区，字段本身不套卡片。
+.secondary-page.secondary-page .record-list { display: flex; flex-direction: column; gap: 24rpx; margin-top: 22rpx; overflow: visible; border-radius: 0; background: transparent; }
+.secondary-page.secondary-page .record-list .business-card,.secondary-page.secondary-page .record-list .contract-card,.secondary-page.secondary-page .record-list .record-card { margin: 0; padding: 30rpx; border: 0; border-radius: 22rpx; background: #fff; }
+.secondary-page.secondary-page .record-list .record-fields { margin-top: 18rpx; padding: 0; background: transparent; }
+.secondary-page.secondary-page .record-list .process-progress+.business-grid { padding-top: 8rpx; border-top: 0; }
+.secondary-page.secondary-page .process-detail-summary { padding: 30rpx; border: 1rpx solid var(--zx-color-border); border-radius: 20rpx; background: #fff; }
+.secondary-page.secondary-page .process-detail-summary .business-card__title { font-size: 40rpx; }
+.secondary-page.secondary-page .process-detail-section { margin-top: 30rpx; }
+.secondary-page.secondary-page .process-detail-section .detail-list { margin-top: 14rpx; }
+.secondary-page.secondary-page .process-detail-section .detail-section-title { margin: 0; }
+@media(prefers-reduced-motion:reduce){.secondary-page.secondary-page .business-card,.secondary-page.secondary-page .form-card,.secondary-page.secondary-page .detail-list{animation:none}}
+@media(max-width:480px){.secondary-page.secondary-page .template-item .two-columns{grid-template-columns:minmax(0,1fr);gap:0}}

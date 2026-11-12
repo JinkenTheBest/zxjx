@@ -13,6 +13,10 @@ export declare const filterBusinessMenus: (
   routes?: AppCustomRouteRecordRaw[],
   permissions?: Set<string>
 ) => AppCustomRouteRecordRaw[]
+export declare const withWarehouseNavigation: (
+  routes?: AppCustomRouteRecordRaw[],
+  warehouses?: { id: string; name: string; status: number }[]
+) => AppCustomRouteRecordRaw[]
 export declare const filterBusinessMenuRecords: <T extends {
   id: number
   parentId: number

@@ -4,6 +4,13 @@ import cn.iocoder.yudao.framework.common.exception.ErrorCode;
 
 public interface ErrorCodeConstants {
 
+    // ========== 客户档案 1-050-110-000 ==========
+    ErrorCode CUSTOMER_NOT_EXISTS = new ErrorCode(1_050_110_000, "{}失败：客户不存在");
+    ErrorCode CUSTOMER_NAME_DUPLICATE = new ErrorCode(1_050_110_001, "{}失败：客户名称已存在");
+    ErrorCode CUSTOMER_SAVE_FAILED = new ErrorCode(1_050_110_002, "{}失败：客户档案写入结果异常");
+    ErrorCode CUSTOMER_QUERY_FAILED = new ErrorCode(1_050_110_003, "{}失败：客户档案读取异常，请联系管理员");
+    ErrorCode CUSTOMER_PARAMETER_INVALID = new ErrorCode(1_050_110_004, "{}失败：{}");
+
     ErrorCode PROCESS_CONFIG_DISABLED = new ErrorCode(1_050_000_400, "该业务对象未启用审批流程");
     ErrorCode PROCESS_CONFIG_KEY_EMPTY = new ErrorCode(1_050_000_401, "审批流程标识未配置");
 
@@ -41,7 +48,7 @@ public interface ErrorCodeConstants {
     ErrorCode PROJECT_PRODUCT_QUANTITY_INVALID = new ErrorCode(1_050_100_203, "产品数量必须大于零");
     ErrorCode PROJECT_PRODUCT_QUANTITY_CHANGE_FORBIDDEN =
             new ErrorCode(1_050_100_204, "项目已有验收或入库记录，禁止修改产品数量");
-    ErrorCode PROJECT_CONTRACT_AMOUNT_INVALID = new ErrorCode(1_050_100_205, "合同金额必须为正数且最多保留两位小数");
+    ErrorCode PROJECT_CONTRACT_AMOUNT_INVALID = new ErrorCode(1_050_100_205, "合同金额不能小于 0，最多 16 位整数和 2 位小数");
     ErrorCode PROJECT_TYPE_INVALID = new ErrorCode(1_050_100_206, "项目类型不正确");
     ErrorCode PROCESS_HANDOVER_REVIEW_NOT_EXISTS = new ErrorCode(1_050_100_210, "工序交接审核记录不存在");
     ErrorCode PROCESS_HANDOVER_NEXT_OWNER_MISSING = new ErrorCode(1_050_100_211, "下一工序负责人缺失");
@@ -64,20 +71,26 @@ public interface ErrorCodeConstants {
     ErrorCode COST_APPLY_NO_DUPLICATE = new ErrorCode(1_050_200_001, "费用申请单号已存在");
     ErrorCode COST_APPLY_STATUS_INVALID = new ErrorCode(1_050_200_002, "费用申请状态不正确");
     ErrorCode COST_LEDGER_SOURCE_STATUS_INVALID = new ErrorCode(1_050_200_003, "Cost ledger source status is invalid");
+    ErrorCode COST_FACT_INVALID = new ErrorCode(1_050_200_900, "成本入账失败：{}");
+    ErrorCode COST_REVISION_INVALID = new ErrorCode(1_050_200_901, "成本修订失败：{}");
+    ErrorCode COST_REVISION_CONFLICT = new ErrorCode(1_050_200_902, "成本修订失败：来源操作或原有效金额已发生变化，请重新核对");
+    ErrorCode COST_REFRESH_FAILED = new ErrorCode(1_050_200_903, "项目成本刷新失败：{}");
     ErrorCode APPLICATION_PROCESS_NOT_EXISTS = new ErrorCode(1_050_200_004, "Project application process does not exist");
     ErrorCode APPLICATION_OWNER_ONLY = new ErrorCode(1_050_200_005, "只能操作本人创建的申请");
     ErrorCode APPLICATION_DRAFT_DELETE_ONLY = new ErrorCode(1_050_200_006, "只有最新草稿可以删除");
     ErrorCode APPLICATION_WITHDRAW_NODE_PROCESSED = new ErrorCode(1_050_200_007, "已有审批节点处理，不能撤回");
     ErrorCode APPLICATION_APPROVAL_PROGRESS_QUERY_FAILED =
             new ErrorCode(1_050_200_008, "审批进度查询失败，暂不能撤回");
-    ErrorCode WORK_REPORT_NOT_EXISTS = new ErrorCode(1_050_100_300, "Work report does not exist");
-    ErrorCode WORK_REPORT_PROCESS_STATUS_INVALID = new ErrorCode(1_050_100_301, "Process status cannot create work report");
-    ErrorCode WORK_REPORT_PROCESS_NOT_ASSIGNED = new ErrorCode(1_050_100_302, "Process task is not assigned to current user");
-    ErrorCode WORK_REPORT_IDEMPOTENCY_CONFLICT = new ErrorCode(1_050_100_303,
-            "Work report idempotency key refers to a different request");
-    ErrorCode WORK_REPORT_STATUS_INVALID = new ErrorCode(1_050_100_304, "Work report status is invalid");
+    ErrorCode APPLICATION_APPROVAL_CONFLICT =
+            new ErrorCode(1_050_200_009, "审批办理发生并发冲突，请核对最新状态后再操作");
+    ErrorCode WORK_REPORT_NOT_EXISTS = new ErrorCode(1_050_100_300, "数量报工失败：报工记录不存在或无权访问");
+    ErrorCode WORK_REPORT_PROCESS_STATUS_INVALID = new ErrorCode(1_050_100_301, "数量报工失败：工序不在进行中，不能新增或更正报工");
+    ErrorCode WORK_REPORT_PROCESS_NOT_ASSIGNED = new ErrorCode(1_050_100_302, "数量报工失败：工序未分配给当前人员");
+    ErrorCode WORK_REPORT_IDEMPOTENCY_CONFLICT = new ErrorCode(1_050_100_303, "数量报工失败：重复请求内容不一致，请刷新后重试");
+    ErrorCode WORK_REPORT_STATUS_INVALID = new ErrorCode(1_050_100_304, "数量报工失败：记录已失效，不能更正");
+    ErrorCode WORK_REPORT_QUANTITY_INVALID = new ErrorCode(1_050_100_305, "数量报工失败：{}");
     ErrorCode MATERIAL_REQUISITION_NOT_EXISTS = new ErrorCode(1_050_200_100, "领料申请不存在");
-    ErrorCode MATERIAL_REQUISITION_NO_DUPLICATE = new ErrorCode(1_050_200_101, "Material requisition number already exists");
+    ErrorCode MATERIAL_REQUISITION_NO_DUPLICATE = new ErrorCode(1_050_200_101, "领料申请保存失败：申请单号已被使用，请更换单号");
     ErrorCode MATERIAL_REQUISITION_STATUS_INVALID = new ErrorCode(1_050_200_102, "Material requisition status is invalid");
     ErrorCode MATERIAL_REQUISITION_ITEM_EMPTY = new ErrorCode(1_050_200_103, "Material requisition items cannot be empty");
     ErrorCode MATERIAL_NOT_EXISTS = new ErrorCode(1_050_200_200, "物料不存在");
@@ -212,6 +225,13 @@ public interface ErrorCodeConstants {
     ErrorCode OUTSOURCING_REVERSE_SOURCE_NOT_EXISTS = new ErrorCode(1_050_402_031, "外协反冲来源流水不存在");
     ErrorCode OUTSOURCING_REVERSAL_STOCK_NOT_ENOUGH = new ErrorCode(1_050_402_032, "外协反冲库存不足");
     ErrorCode OUTSOURCING_PERSISTENCE_FAILED = new ErrorCode(1_050_402_033, "外协数据写入结果不符合预期");
+
+    // ========== 项目仓库 1-050-403-000 ==========
+    ErrorCode WAREHOUSE_NOT_EXISTS = new ErrorCode(1_050_403_000, "{}失败：仓库不存在或不属于当前租户");
+    ErrorCode WAREHOUSE_DISABLED = new ErrorCode(1_050_403_001, "{}失败：仓库已停用，不能办理本次业务");
+    ErrorCode WAREHOUSE_PARAMETER_INVALID = new ErrorCode(1_050_403_002, "{}失败：{}");
+    ErrorCode WAREHOUSE_SAVE_FAILED = new ErrorCode(1_050_403_003, "{}失败：仓库档案保存失败，请联系管理员");
+    ErrorCode WAREHOUSE_QUERY_FAILED = new ErrorCode(1_050_403_004, "{}失败：仓库档案读取失败，请联系管理员");
 
     // ========== AI 1-050-900-000 ==========
     ErrorCode AI_TASK_NOT_EXISTS = new ErrorCode(1_050_900_000, "AI 分析任务不存在");

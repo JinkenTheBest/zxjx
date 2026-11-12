@@ -98,6 +98,15 @@ class ProjectOutsourcingSettlementCalculatorTest {
                 ZERO, ZERO, ZERO));
     }
 
+    @Test
+    void negativePayableExplainsAmountsInChinese() {
+        ServiceException error = assertThrows(ServiceException.class, () -> calculator.summarize(
+                Collections.singletonList(calculator.calculateServiceLine(BigDecimal.ONE,
+                        new BigDecimal("9.99"), BigDecimal.ZERO)),
+                BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("-20")));
+        assertEquals("外协对账确认失败：应付金额 -10.01 元不能为负数（服务费 9.99 元，供应商损耗扣款 0.00 元，调整金额 -20.00 元）", error.getMessage());
+    }
+
     private static final BigDecimal ZERO = BigDecimal.ZERO;
 
     private void assertMoney(String expected, BigDecimal actual) {

@@ -22,10 +22,11 @@ import java.util.stream.Collectors;
 final class ProjectDashboardFinanceAssembler {
 
     ProjectDashboardCostStructureRespVO buildCostStructure(List<ProjectCostLedgerDO> ledgers) {
+        ledgers = ledgers.stream().filter(ProjectDashboardExpenseCostAssembler::includes).collect(Collectors.toList());
         return new ProjectDashboardCostStructureRespVO()
                 .setTotalCostAmount(sumCostLedgerAmount(ledgers))
                 .setLedgerCount((long) ledgers.size())
-                .setCostTypeStructureList(buildCostStructureList(ledgers, ProjectCostLedgerDO::getCostType))
+                .setCostTypeStructureList(buildCostStructureList(ledgers, ProjectDashboardExpenseCostAssembler::costType))
                 .setSourceTypeStructureList(buildCostStructureList(ledgers, ProjectCostLedgerDO::getSourceType));
     }
 

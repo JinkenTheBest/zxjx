@@ -43,6 +43,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -743,11 +744,47 @@ class ProjectOutsourcingIssueServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void testConfirm_overIssueIdentifiesDisplayedRowAndProduct() {
+        assertOverIssueIdentifiesRow("UI制作测试件", "UI制作测试件");
+    }
+
+    @Test
+    void testConfirm_overIssueIdentifiesDisplayedRowWithoutProductName() {
+        assertOverIssueIdentifiesRow(null, "未命名产品");
+    }
+
+    private void assertOverIssueIdentifiesRow(String productName, String displayedName) {
+        ReflectionTestUtils.setField(service, "quantityPolicy", new ProjectOutsourcingQuantityPolicy());
+        ProjectOutsourcingIssueDO draft = issue("DRAFT");
+        ProjectOutsourcingOrderDO order = order("RELEASED").setVirtualFlow(true)
+                .setOrderType("REPAIR").setProductNameSnapshot(productName);
+        ProjectOutsourcingOrderItemDO exceeded = orderItem().setMaterialNameSnapshot(null);
+        ProjectOutsourcingOrderItemDO other = orderItem(301L);
+        ProjectOutsourcingIssueItemDO first = issueItem().setOrderItemId(other.getId());
+        ProjectOutsourcingIssueItemDO second = issueItem().setId(102L).setQuantity(new BigDecimal("3.0000"));
+        when(issueMapper.selectVisibleById(ISSUE_ID)).thenReturn(draft);
+        when(issueMapper.selectByIdForUpdate(ISSUE_ID)).thenReturn(draft);
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectListByOrderIdForUpdate(ORDER_ID)).thenReturn(Arrays.asList(exceeded, other));
+        when(issueItemMapper.selectListByIssueIdForUpdate(ISSUE_ID)).thenReturn(Arrays.asList(first, second));
+        when(issueItemMapper.sumConfirmedNetQuantityByOrderItemIdsForUpdate(Arrays.asList(ORDER_ITEM_ID, other.getId())))
+                .thenReturn(Collections.singletonMap(ORDER_ITEM_ID, new BigDecimal("3.0000")));
+
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> service.confirmIssue(ISSUE_ID, action("over-issue-row"), OPERATOR_ID));
+
+        assertEquals(OUTSOURCING_QUANTITY_EXCEEDED.getCode(), error.getCode());
+        assertEquals("外协发出确认失败：发出明细第 2 行（" + displayedName + "），填写 3，剩余可发 2", error.getMessage());
+        assertEquals("DRAFT", draft.getStatus());
+        verify(issueMapper, never()).markConfirmed(any(), any(), any(), any());
+    }
+
+    @Test
     void testConfirm_overIssueStockFailureAndLogFailureExposeRollbackBoundaries() {
         arrangeConfirm();
         doThrow(exception(OUTSOURCING_QUANTITY_EXCEEDED)).when(quantityPolicy)
                 .validateIssueCandidate(any(ProjectOutsourcingOrderItemDO.class), any(BigDecimal.class),
-                        any(BigDecimal.class));
+                        any(BigDecimal.class), any(String.class));
         assertServiceException(() -> service.confirmIssue(ISSUE_ID, action("over"), OPERATOR_ID),
                 OUTSOURCING_QUANTITY_EXCEEDED);
         verify(stockPostingService, never()).postBatch(any(ProjectStockBatchPostReqDTO.class));
@@ -755,7 +792,7 @@ class ProjectOutsourcingIssueServiceImplTest extends BaseMockitoUnitTest {
         arrangeConfirm();
         doAnswer(invocation -> null).when(quantityPolicy)
                 .validateIssueCandidate(any(ProjectOutsourcingOrderItemDO.class), any(BigDecimal.class),
-                        any(BigDecimal.class));
+                        any(BigDecimal.class), any(String.class));
         doThrow(exception(OUTSOURCING_STOCK_NOT_ENOUGH)).when(stockPostingService)
                 .postBatch(any(ProjectStockBatchPostReqDTO.class));
         assertServiceException(() -> service.confirmIssue(ISSUE_ID, action("stock"), OPERATOR_ID),

@@ -1,84 +1,86 @@
 package cn.iocoder.yudao.module.project.controller.admin.dashboard.vo;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.experimental.Accessors;
 
 import java.math.BigDecimal;
 import java.util.List;
 
-@Schema(description = "Admin - Project dashboard work-hour statistics response")
+@Schema(description = "管理后台 - 按历史项目、部门、人员分组的工序报工数量")
 @Data
 @Accessors(chain = true)
 public class ProjectDashboardWorkHoursRespVO {
-
-    @Schema(description = "Total work hours", example = "128.5000")
+    /** 仅保留旧 Java 调用方编译兼容，不再输出或计算工时。 */
+    @Deprecated
+    @JsonIgnore
     private BigDecimal totalWorkHours;
-
-    @Schema(description = "Work report count", example = "32")
     private Long reportCount;
-
-    @Schema(description = "Work hours grouped by project")
     private List<ProjectWorkHoursRespVO> projectWorkHoursList;
-
-    @Schema(description = "Work hours grouped by department")
     private List<DeptWorkHoursRespVO> deptWorkHoursList;
-
-    @Schema(description = "Work hours grouped by user")
     private List<UserWorkHoursRespVO> userWorkHoursList;
 
-    @Schema(description = "Project work-hour statistics item")
+    @Schema(description = "单一工序的数量事实；目标及进度不可跨工序求和")
     @Data
     @Accessors(chain = true)
-    public static class ProjectWorkHoursRespVO {
-
-        @Schema(description = "Project ID", example = "1024")
+    public static class TaskQuantityRespVO {
+        @JsonSerialize(using = ToStringSerializer.class)
         private Long projectId;
-
-        @Schema(description = "Project code", example = "PJ-2026-001")
         private String projectCode;
-
-        @Schema(description = "Project name", example = "Hydraulic support overhaul")
         private String projectName;
-
-        @Schema(description = "Work hours", example = "48.5000")
-        private BigDecimal workHours;
-
-        @Schema(description = "Work report count", example = "12")
+        @JsonSerialize(using = ToStringSerializer.class)
+        private Long processTaskId;
+        private String processCode;
+        private String processName;
+        @Schema(description = "全工序目标数量，不是个人或部门目标")
+        @JsonInclude(JsonInclude.Include.ALWAYS)
+        @JsonSerialize(using = ToStringSerializer.class)
+        private BigDecimal targetQty;
+        @Schema(description = "本组在该工序的有效报工贡献量")
+        @JsonInclude(JsonInclude.Include.ALWAYS)
+        @JsonSerialize(using = ToStringSerializer.class)
+        private BigDecimal groupReportedQty;
+        @Schema(description = "全工序累计有效报工量")
+        @JsonInclude(JsonInclude.Include.ALWAYS)
+        @JsonSerialize(using = ToStringSerializer.class)
+        private BigDecimal taskReportedQty;
+        @Schema(description = "全工序数量进度；报满不代表工序已完成")
+        @JsonInclude(JsonInclude.Include.ALWAYS)
+        @JsonSerialize(using = ToStringSerializer.class)
+        private BigDecimal taskProgressPercent;
+        @Schema(description = "数量事实异常原因；异常数量保持空，不猜测补值")
+        @JsonInclude(JsonInclude.Include.ALWAYS)
+        private String quantityError;
         private Long reportCount;
-
+        @Deprecated
+        @JsonIgnore
+        private BigDecimal workHours;
     }
 
-    @Schema(description = "Department work-hour statistics item")
     @Data
+    @EqualsAndHashCode(callSuper = true)
     @Accessors(chain = true)
-    public static class DeptWorkHoursRespVO {
+    public static class ProjectWorkHoursRespVO extends TaskQuantityRespVO {
+    }
 
-        @Schema(description = "Department ID", example = "10")
+    @Data
+    @EqualsAndHashCode(callSuper = true)
+    @Accessors(chain = true)
+    public static class DeptWorkHoursRespVO extends TaskQuantityRespVO {
+        @JsonSerialize(using = ToStringSerializer.class)
         private Long deptId;
-
-        @Schema(description = "Work hours", example = "32.0000")
-        private BigDecimal workHours;
-
-        @Schema(description = "Work report count", example = "8")
-        private Long reportCount;
-
     }
 
-    @Schema(description = "User work-hour statistics item")
     @Data
+    @EqualsAndHashCode(callSuper = true)
     @Accessors(chain = true)
-    public static class UserWorkHoursRespVO {
-
-        @Schema(description = "User ID", example = "100")
+    public static class UserWorkHoursRespVO extends TaskQuantityRespVO {
+        @JsonSerialize(using = ToStringSerializer.class)
         private Long userId;
-
-        @Schema(description = "Work hours", example = "18.5000")
-        private BigDecimal workHours;
-
-        @Schema(description = "Work report count", example = "5")
-        private Long reportCount;
-
     }
-
 }

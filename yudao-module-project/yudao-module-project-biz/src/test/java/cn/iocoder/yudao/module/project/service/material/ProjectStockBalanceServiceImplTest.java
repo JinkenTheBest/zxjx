@@ -1,6 +1,10 @@
 package cn.iocoder.yudao.module.project.service.material;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.security.core.LoginUser;
+import cn.iocoder.yudao.module.project.dal.dataobject.warehouse.ProjectWarehouseDO;
+import cn.iocoder.yudao.module.project.service.warehouse.ProjectWarehouseService;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectStockBalanceDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectStockLedgerDO;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectStockBalanceMapper;
@@ -8,6 +12,8 @@ import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectStockLedgerMapp
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
 import cn.iocoder.yudao.module.project.service.ai.ProjectInventoryWarningEvent;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -16,10 +22,12 @@ import org.mockito.InjectMocks;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.math.BigDecimal;
+import java.util.Collections;
 
-import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_STOCK_NOT_ENOUGH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -29,6 +37,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -46,6 +55,26 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
     private ProjectStockLedgerMapper projectStockLedgerMapper;
     @Mock
     private ApplicationEventPublisher applicationEventPublisher;
+    @Mock
+    private ProjectWarehouseService warehouseService;
+    // 本类隔离验证记账编排；跨仓总量和事务由 ProjectRealWarehouseStockTest 使用真实 Mapper 验证。
+    @Mock
+    private ProjectUnifiedStockService unifiedStockService;
+
+    @BeforeEach
+    void setContext() {
+        LoginUser user = new LoginUser();
+        user.setId(7L);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(user, null, Collections.emptyList()));
+        lenient().when(warehouseService.requireAvailableByCode(eq("A01"), anyString()))
+                .thenReturn(ProjectWarehouseDO.builder().id(1L).code("A01").name("成品仓").status(0).build());
+    }
+
+    @AfterEach
+    void clearContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     @Test
     void testIncreaseStock_createsBalanceAndLedger() {
@@ -58,7 +87,7 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
         ArgumentCaptor<ProjectStockBalanceDO> balanceCaptor = ArgumentCaptor.forClass(ProjectStockBalanceDO.class);
         verify(projectStockBalanceMapper).insert(balanceCaptor.capture());
         assertEquals(10L, balanceCaptor.getValue().getMaterialId());
-        assertEquals(200L, balanceCaptor.getValue().getProjectId());
+        assertEquals(0L, balanceCaptor.getValue().getProjectId());
         assertEquals("A01", balanceCaptor.getValue().getWarehouseCode());
         assertBigDecimal("3.0000", balanceCaptor.getValue().getCurrentQty());
         assertBigDecimal("3.0000", balanceCaptor.getValue().getAvailableQty());
@@ -84,10 +113,11 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
     void testIncreaseStock_nonPositiveQtyFailsBeforePersistence(String qty) {
         ProjectStockAdjustReqDTO reqDTO = adjustReq("stock-in-invalid", qty == null ? null : new BigDecimal(qty));
 
-        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+        ServiceException failure = assertThrows(ServiceException.class,
                 () -> projectStockBalanceService.increaseStock(reqDTO));
 
-        assertEquals("qty must be greater than zero", failure.getMessage());
+        assertTrue(failure.getMessage().contains("库存记账失败"));
+        assertTrue(failure.getMessage().contains("数量"));
         verifyNoInteractions(projectStockBalanceMapper, projectStockLedgerMapper);
     }
 
@@ -97,10 +127,11 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
     void testDecreaseStock_nonPositiveQtyFailsBeforePersistence(String qty) {
         ProjectStockAdjustReqDTO reqDTO = adjustReq("stock-out-invalid", qty == null ? null : new BigDecimal(qty));
 
-        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+        ServiceException failure = assertThrows(ServiceException.class,
                 () -> projectStockBalanceService.decreaseStock(reqDTO));
 
-        assertEquals("qty must be greater than zero", failure.getMessage());
+        assertTrue(failure.getMessage().contains("库存记账失败"));
+        assertTrue(failure.getMessage().contains("数量"));
         verifyNoInteractions(projectStockBalanceMapper, projectStockLedgerMapper);
     }
 
@@ -109,12 +140,12 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
         ProjectStockAdjustReqDTO reqDTO = adjustReq("stock-in-100-300", new BigDecimal("3.0000"));
         when(projectStockLedgerMapper.selectByIdempotencyKey(anyString())).thenAnswer(invocation ->
                 "stock-in-100-300".equals(invocation.getArgument(0))
-                        ? ProjectStockLedgerDO.builder().id(900L).build() : null);
+                        ? ledger(reqDTO, "in", 900L) : null);
 
         projectStockBalanceService.increaseStock(reqDTO);
 
         InOrder inOrder = inOrder(projectStockBalanceMapper, projectStockLedgerMapper);
-        inOrder.verify(projectStockBalanceMapper).selectByScopeForUpdate(eq(10L), eq(200L), eq("A01"));
+        inOrder.verify(projectStockBalanceMapper).selectByScopeForUpdate(eq(10L), eq(0L), eq("A01"));
         inOrder.verify(projectStockLedgerMapper).selectByIdempotencyKey(eq("stock-in-100-300"));
         verify(projectStockBalanceMapper, never()).insert(any(ProjectStockBalanceDO.class));
         verify(projectStockBalanceMapper, never()).updateById(any(ProjectStockBalanceDO.class));
@@ -128,7 +159,7 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
         reqDTO.setBizNo("CK-001");
         reqDTO.setBizId(101L);
         reqDTO.setBizItemId(301L);
-        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(200L), eq("A01")))
+        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(0L), eq("A01")))
                 .thenReturn(existingBalance());
         when(projectStockBalanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(1);
         when(projectStockLedgerMapper.insert(any(ProjectStockLedgerDO.class))).thenReturn(1);
@@ -152,7 +183,7 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
         ArgumentCaptor<ProjectInventoryWarningEvent> eventCaptor =
                 ArgumentCaptor.forClass(ProjectInventoryWarningEvent.class);
         InOrder order = inOrder(projectStockBalanceMapper, projectStockLedgerMapper, applicationEventPublisher);
-        order.verify(projectStockBalanceMapper).selectByScopeForUpdate(eq(10L), eq(200L), eq("A01"));
+        order.verify(projectStockBalanceMapper).selectByScopeForUpdate(eq(10L), eq(0L), eq("A01"));
         order.verify(projectStockLedgerMapper).selectByIdempotencyKey(eq("stock-out-101-301"));
         order.verify(projectStockBalanceMapper).updateById(any(ProjectStockBalanceDO.class));
         order.verify(projectStockLedgerMapper).insert(any(ProjectStockLedgerDO.class));
@@ -164,7 +195,7 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
     void testDecreaseStock_idempotentWithExistingLedgerDoesNotPublishEvent() {
         ProjectStockAdjustReqDTO reqDTO = outboundReq("stock-out-101-301");
         when(projectStockLedgerMapper.selectByIdempotencyKey(eq("stock-out-101-301")))
-                .thenReturn(ProjectStockLedgerDO.builder().id(900L).build());
+                .thenReturn(ledger(reqDTO, "out", 900L));
 
         projectStockBalanceService.decreaseStock(reqDTO);
 
@@ -178,7 +209,7 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
         ProjectStockAdjustReqDTO reqDTO = adjustReq("stock-in-100-300", new BigDecimal("3.0000"));
         when(projectStockBalanceMapper.insert(any(ProjectStockBalanceDO.class))).thenReturn(0);
 
-        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "stock balance insert");
+        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "余额新增");
 
         InOrder inOrder = verifyReadAndLockOrder(reqDTO);
         inOrder.verify(projectStockBalanceMapper).insert(any(ProjectStockBalanceDO.class));
@@ -192,7 +223,7 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
         ProjectStockAdjustReqDTO reqDTO = adjustReq("stock-in-100-300", new BigDecimal("3.0000"));
         when(projectStockBalanceMapper.insert(any(ProjectStockBalanceDO.class))).thenReturn(2);
 
-        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "stock balance insert");
+        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "余额新增");
 
         InOrder inOrder = verifyReadAndLockOrder(reqDTO);
         inOrder.verify(projectStockBalanceMapper).insert(any(ProjectStockBalanceDO.class));
@@ -204,11 +235,11 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testIncreaseStock_existingBalanceUpdateZeroFailsBeforeLedger() {
         ProjectStockAdjustReqDTO reqDTO = adjustReq("stock-in-100-300", new BigDecimal("3.0000"));
-        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(200L), eq("A01")))
+        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(0L), eq("A01")))
                 .thenReturn(existingBalance());
         when(projectStockBalanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(0);
 
-        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "stock balance update");
+        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "余额更新");
 
         InOrder inOrder = verifyReadAndLockOrder(reqDTO);
         inOrder.verify(projectStockBalanceMapper).updateById(any(ProjectStockBalanceDO.class));
@@ -219,11 +250,11 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testIncreaseStock_existingBalanceUpdateMoreThanOneFailsBeforeLedger() {
         ProjectStockAdjustReqDTO reqDTO = adjustReq("stock-in-100-300", new BigDecimal("3.0000"));
-        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(200L), eq("A01")))
+        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(0L), eq("A01")))
                 .thenReturn(existingBalance());
         when(projectStockBalanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(2);
 
-        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "stock balance update");
+        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "余额更新");
 
         InOrder inOrder = verifyReadAndLockOrder(reqDTO);
         inOrder.verify(projectStockBalanceMapper).updateById(any(ProjectStockBalanceDO.class));
@@ -234,11 +265,11 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testDecreaseStock_balanceUpdateZeroFailsBeforeLedger() {
         ProjectStockAdjustReqDTO reqDTO = outboundReq("stock-out-101-301");
-        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(200L), eq("A01")))
+        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(0L), eq("A01")))
                 .thenReturn(existingBalance());
         when(projectStockBalanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(0);
 
-        assertWriteFailure(() -> projectStockBalanceService.decreaseStock(reqDTO), "stock balance update");
+        assertWriteFailure(() -> projectStockBalanceService.decreaseStock(reqDTO), "余额更新");
 
         InOrder inOrder = verifyReadAndLockOrder(reqDTO);
         inOrder.verify(projectStockBalanceMapper).updateById(any(ProjectStockBalanceDO.class));
@@ -250,11 +281,11 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testDecreaseStock_balanceUpdateMoreThanOneFailsBeforeLedger() {
         ProjectStockAdjustReqDTO reqDTO = outboundReq("stock-out-101-301");
-        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(200L), eq("A01")))
+        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(0L), eq("A01")))
                 .thenReturn(existingBalance());
         when(projectStockBalanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(2);
 
-        assertWriteFailure(() -> projectStockBalanceService.decreaseStock(reqDTO), "stock balance update");
+        assertWriteFailure(() -> projectStockBalanceService.decreaseStock(reqDTO), "余额更新");
 
         InOrder inOrder = verifyReadAndLockOrder(reqDTO);
         inOrder.verify(projectStockBalanceMapper).updateById(any(ProjectStockBalanceDO.class));
@@ -266,12 +297,12 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testDecreaseStock_ledgerInsertFailureDoesNotPublishEvent() {
         ProjectStockAdjustReqDTO reqDTO = outboundReq("stock-out-101-301");
-        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(200L), eq("A01")))
+        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(0L), eq("A01")))
                 .thenReturn(existingBalance());
         when(projectStockBalanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(1);
         when(projectStockLedgerMapper.insert(any(ProjectStockLedgerDO.class))).thenReturn(0);
 
-        assertWriteFailure(() -> projectStockBalanceService.decreaseStock(reqDTO), "stock ledger insert");
+        assertWriteFailure(() -> projectStockBalanceService.decreaseStock(reqDTO), "流水写入");
 
         verify(applicationEventPublisher, never()).publishEvent(any(ProjectInventoryWarningEvent.class));
     }
@@ -282,7 +313,7 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
         when(projectStockBalanceMapper.insert(any(ProjectStockBalanceDO.class))).thenReturn(1);
         when(projectStockLedgerMapper.insert(any(ProjectStockLedgerDO.class))).thenReturn(0);
 
-        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "stock ledger insert");
+        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "流水写入");
 
         InOrder inOrder = verifyReadAndLockOrder(reqDTO);
         inOrder.verify(projectStockBalanceMapper).insert(any(ProjectStockBalanceDO.class));
@@ -296,7 +327,7 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
         when(projectStockBalanceMapper.insert(any(ProjectStockBalanceDO.class))).thenReturn(1);
         when(projectStockLedgerMapper.insert(any(ProjectStockLedgerDO.class))).thenReturn(2);
 
-        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "stock ledger insert");
+        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "流水写入");
 
         InOrder inOrder = verifyReadAndLockOrder(reqDTO);
         inOrder.verify(projectStockBalanceMapper).insert(any(ProjectStockBalanceDO.class));
@@ -307,11 +338,11 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testReverseInbound_balanceUpdateZeroFailsBeforeLedger() {
         ProjectStockAdjustReqDTO reqDTO = reverseInboundReq();
-        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(200L), eq("A01")))
+        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(0L), eq("A01")))
                 .thenReturn(existingBalance());
         when(projectStockBalanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(0);
 
-        assertWriteFailure(() -> projectStockBalanceService.decreaseStock(reqDTO), "stock balance update");
+        assertWriteFailure(() -> projectStockBalanceService.decreaseStock(reqDTO), "余额更新");
 
         InOrder inOrder = verifyReadAndLockOrder(reqDTO);
         inOrder.verify(projectStockBalanceMapper).updateById(any(ProjectStockBalanceDO.class));
@@ -322,12 +353,12 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testReverseInbound_ledgerInsertZeroFailsAfterBalanceWrite() {
         ProjectStockAdjustReqDTO reqDTO = reverseInboundReq();
-        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(200L), eq("A01")))
+        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(0L), eq("A01")))
                 .thenReturn(existingBalance());
         when(projectStockBalanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(1);
         when(projectStockLedgerMapper.insert(any(ProjectStockLedgerDO.class))).thenReturn(0);
 
-        assertWriteFailure(() -> projectStockBalanceService.decreaseStock(reqDTO), "stock ledger insert");
+        assertWriteFailure(() -> projectStockBalanceService.decreaseStock(reqDTO), "流水写入");
 
         ArgumentCaptor<ProjectStockLedgerDO> ledgerCaptor = ArgumentCaptor.forClass(ProjectStockLedgerDO.class);
         InOrder inOrder = verifyReadAndLockOrder(reqDTO);
@@ -344,7 +375,7 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
         ProjectStockAdjustReqDTO reqDTO = reverseOutboundReq();
         when(projectStockBalanceMapper.insert(any(ProjectStockBalanceDO.class))).thenReturn(0);
 
-        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "stock balance insert");
+        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "余额新增");
 
         InOrder inOrder = verifyReadAndLockOrder(reqDTO);
         inOrder.verify(projectStockBalanceMapper).insert(any(ProjectStockBalanceDO.class));
@@ -355,11 +386,11 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testReverseOutbound_existingBalanceUpdateZeroFailsBeforeLedger() {
         ProjectStockAdjustReqDTO reqDTO = reverseOutboundReq();
-        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(200L), eq("A01")))
+        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(0L), eq("A01")))
                 .thenReturn(existingBalance());
         when(projectStockBalanceMapper.updateById(any(ProjectStockBalanceDO.class))).thenReturn(0);
 
-        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "stock balance update");
+        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "余额更新");
 
         InOrder inOrder = verifyReadAndLockOrder(reqDTO);
         inOrder.verify(projectStockBalanceMapper).updateById(any(ProjectStockBalanceDO.class));
@@ -373,7 +404,7 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
         when(projectStockBalanceMapper.insert(any(ProjectStockBalanceDO.class))).thenReturn(1);
         when(projectStockLedgerMapper.insert(any(ProjectStockLedgerDO.class))).thenReturn(0);
 
-        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "stock ledger insert");
+        assertWriteFailure(() -> projectStockBalanceService.increaseStock(reqDTO), "流水写入");
 
         ArgumentCaptor<ProjectStockLedgerDO> ledgerCaptor = ArgumentCaptor.forClass(ProjectStockLedgerDO.class);
         InOrder inOrder = verifyReadAndLockOrder(reqDTO);
@@ -390,13 +421,14 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
         ProjectStockAdjustReqDTO reqDTO = adjustReq("stock-in-reverse-100-300", new BigDecimal("3.0000"));
         reqDTO.setReverseFlag(true);
         reqDTO.setReverseSourceIdempotencyKey("stock-in-100-300");
-        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(200L), eq("A01")))
+        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(0L), eq("A01")))
                 .thenReturn(existingBalance());
 
-        IllegalStateException failure = assertThrows(IllegalStateException.class,
+        ServiceException failure = assertThrows(ServiceException.class,
                 () -> projectStockBalanceService.decreaseStock(reqDTO));
 
-        assertEquals("reverse source stock ledger not found: stock-in-100-300", failure.getMessage());
+        assertTrue(failure.getMessage().contains("库存冲销失败"));
+        assertTrue(failure.getMessage().contains("原流水"));
         verify(projectStockBalanceMapper, never()).updateById(any(ProjectStockBalanceDO.class));
         verify(projectStockLedgerMapper, never()).insert(any(ProjectStockLedgerDO.class));
         verify(applicationEventPublisher, never()).publishEvent(any(ProjectInventoryWarningEvent.class));
@@ -406,15 +438,19 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
     void testDecreaseStock_stockNotEnough() {
         ProjectStockAdjustReqDTO reqDTO = adjustReq("stock-out-101-301", new BigDecimal("3.0000"));
         reqDTO.setBizType(ProjectBizTypeConstants.PRODUCT_OUTBOUND);
-        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(200L), eq("A01")))
+        when(projectStockBalanceMapper.selectByScopeForUpdate(eq(10L), eq(0L), eq("A01")))
                 .thenReturn(ProjectStockBalanceDO.builder()
                         .id(500L)
                         .currentQty(new BigDecimal("2.0000"))
                         .availableQty(new BigDecimal("2.0000"))
                         .build());
 
-        assertServiceException(() -> projectStockBalanceService.decreaseStock(reqDTO),
-                MATERIAL_STOCK_NOT_ENOUGH);
+        ServiceException failure = assertThrows(ServiceException.class,
+                () -> projectStockBalanceService.decreaseStock(reqDTO));
+
+        assertEquals(MATERIAL_STOCK_NOT_ENOUGH.getCode(), failure.getCode());
+        assertTrue(failure.getMessage().contains("库存记账失败"));
+        assertTrue(failure.getMessage().contains("库存不足"));
         verify(projectStockBalanceMapper, never()).updateById(any(ProjectStockBalanceDO.class));
         verify(projectStockLedgerMapper, never()).insert(any(ProjectStockLedgerDO.class));
         verify(applicationEventPublisher, never()).publishEvent(any(ProjectInventoryWarningEvent.class));
@@ -422,7 +458,7 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
 
     private InOrder verifyReadAndLockOrder(ProjectStockAdjustReqDTO reqDTO) {
         InOrder inOrder = inOrder(projectStockLedgerMapper, projectStockBalanceMapper);
-        inOrder.verify(projectStockBalanceMapper).selectByScopeForUpdate(eq(10L), eq(200L), eq("A01"));
+        inOrder.verify(projectStockBalanceMapper).selectByScopeForUpdate(eq(10L), eq(0L), eq("A01"));
         inOrder.verify(projectStockLedgerMapper).selectByIdempotencyKey(eq(reqDTO.getIdempotencyKey()));
         if (Boolean.TRUE.equals(reqDTO.getReverseFlag())) {
             inOrder.verify(projectStockLedgerMapper)
@@ -432,8 +468,9 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
     }
 
     private void assertWriteFailure(Runnable action, String operation) {
-        IllegalStateException exception = assertThrows(IllegalStateException.class, action::run);
+        ServiceException exception = assertThrows(ServiceException.class, action::run);
         assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains("库存记账失败"));
         assertTrue(exception.getMessage().contains(operation),
                 () -> "write failure should identify operation '" + operation + "', but was: " + exception.getMessage());
     }
@@ -442,7 +479,7 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
         return ProjectStockBalanceDO.builder()
                 .id(500L)
                 .materialId(10L)
-                .projectId(200L)
+                .projectId(0L)
                 .warehouseCode("A01")
                 .currentQty(new BigDecimal("10.0000"))
                 .availableQty(new BigDecimal("8.0000"))
@@ -466,7 +503,7 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
         reqDTO.setReverseSourceIdempotencyKey("stock-in-100-300");
         when(projectStockLedgerMapper.selectByIdempotencyKey(anyString())).thenAnswer(invocation ->
                 "stock-in-100-300".equals(invocation.getArgument(0))
-                        ? ProjectStockLedgerDO.builder().id(900L).build() : null);
+                        ? ledger(reqDTO, "in", 900L) : null);
         return reqDTO;
     }
 
@@ -476,8 +513,18 @@ class ProjectStockBalanceServiceImplTest extends BaseMockitoUnitTest {
         reqDTO.setReverseSourceIdempotencyKey("stock-out-101-301");
         when(projectStockLedgerMapper.selectByIdempotencyKey(anyString())).thenAnswer(invocation ->
                 "stock-out-101-301".equals(invocation.getArgument(0))
-                        ? ProjectStockLedgerDO.builder().id(901L).build() : null);
+                        ? ledger(reqDTO, "out", 901L) : null);
         return reqDTO;
+    }
+
+    private ProjectStockLedgerDO ledger(ProjectStockAdjustReqDTO request, String direction, Long id) {
+        return ProjectStockLedgerDO.builder().id(id).materialId(request.getMaterialId())
+                .projectId(request.getProjectId()).warehouseCode(request.getWarehouseCode())
+                .warehouseName("成品仓").bizType(request.getBizType()).bizNo(request.getBizNo())
+                .bizId(request.getBizId()).bizItemId(request.getBizItemId()).direction(direction)
+                .changeQty("out".equals(direction) ? request.getQty().negate() : request.getQty())
+                .unitPrice(request.getUnitPrice()).amount(request.getAmount())
+                .idempotencyKey(request.getIdempotencyKey()).reverseFlag(false).build();
     }
 
     private ProjectStockAdjustReqDTO adjustReq(String idempotencyKey, BigDecimal qty) {

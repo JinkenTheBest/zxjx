@@ -33,7 +33,7 @@
         <el-button plain type="primary" @click="submitForm">重试保存</el-button>
       </section>
 
-      <el-form ref="formRef" :model="formData" :rules="formRules" label-position="top">
+      <el-form ref="formRef" class="signoff-form__sections" :model="formData" :rules="formRules" label-position="top">
         <section class="signoff-form__section" aria-labelledby="signoff-document-title">
           <div class="signoff-form__section-heading">
             <div>
@@ -97,8 +97,12 @@
           </div>
           <el-row :gutter="18">
             <el-col :xs="24" :sm="12">
-              <el-form-item label="客户名称" prop="customerName">
-                <el-input v-model="formData.customerName" maxlength="128" placeholder="请输入客户名称" />
+              <el-form-item label="客户名称" prop="customerName" :error="customerError">
+                <el-select v-model="formData.customerName" clearable filterable :value-on-clear="''" :loading="customerLoading" :disabled="customerLoading || Boolean(customerError)" placeholder="请选择或搜索客户">
+                  <el-option v-if="formData.customerName && !customerOptions.some(customer => customer.customerName === formData.customerName)" :label="formData.customerName" :value="formData.customerName" disabled />
+                  <el-option v-for="customer in customerOptions" :key="customer.id" :label="customer.customerName" :value="customer.customerName" />
+                </el-select>
+                <el-button v-if="customerError" link type="primary" @click="loadCustomers">重新加载客户</el-button>
               </el-form-item>
             </el-col>
             <el-col :xs="24" :sm="12">
@@ -174,6 +178,7 @@ import {
 } from '@/api/project/productOutbound'
 import { createSignoffThenRefresh, createSubmitLock } from './signoffActions.mjs'
 import { formatDisplayDate } from '@/utils/dateDisplay'
+import { ProjectCustomerApi, type ProjectCustomerSimpleVO } from '@/api/project/customer'
 
 interface SignoffFormData {
   id?: string
@@ -203,6 +208,35 @@ const submitErrorMessage = ref('')
 const outboundOptions = ref<ProjectProductOutboundVO[]>([])
 const outboundOptionsLoading = ref(false)
 const outboundOptionsError = ref('')
+const customerOptions = ref<ProjectCustomerSimpleVO[]>([])
+const customerLoading = ref(false)
+const customerError = ref('')
+let customerRequest = 0
+const loadCustomers = async () => {
+  const request = ++customerRequest
+  customerOptions.value = []
+  customerLoading.value = true
+  customerError.value = ''
+  try {
+    const options = await ProjectCustomerApi.getCustomerSimpleList()
+    if (request === customerRequest && dialogVisible.value) customerOptions.value = options
+  } catch (error) {
+    if (request !== customerRequest || !dialogVisible.value) return
+    customerError.value = '签收客户加载失败，请重新加载客户'
+    console.error('签收客户加载失败：', error)
+  } finally {
+    if (request === customerRequest) customerLoading.value = false
+  }
+}
+watch(dialogVisible, visible => {
+  if (!visible) {
+    customerRequest++
+    customerOptions.value = []
+    customerLoading.value = false
+    customerError.value = ''
+  }
+}, { flush: 'sync' })
+onBeforeUnmount(() => { customerRequest++ })
 const OUTBOUND_PAGE_SIZE = 100
 const OUTBOUND_MAX_PAGES = 100
 const OUTBOUND_STATUSES = ['confirmed', 'delivered'] as const
@@ -330,6 +364,7 @@ const open = async (initialData?: ProjectDeliverySignoffVO) => {
   submitErrorMessage.value = ''
   customFieldsValid.value = true
   dialogVisible.value = true
+  void loadCustomers()
   await nextTick()
   formRef.value?.clearValidate()
   if (formData.id) await loadForm(formData.id)
@@ -356,6 +391,10 @@ const retryLoad = () => { if (formSourceId.value) void loadForm(formSourceId.val
 const submitForm = async () => {
   if (loadErrorMessage.value) return
   submitErrorMessage.value = ''
+  if (customerLoading.value || customerError.value) {
+    submitErrorMessage.value = customerLoading.value ? '签收客户加载中，请稍后保存' : customerError.value
+    return
+  }
   if (!customFieldsValid.value) {
     message.warning('请先修正补充字段中的空名称或重复名称')
     return
@@ -486,8 +525,18 @@ defineExpose({ open })
   line-height: 1.6;
 }
 
+.signoff-form__sections {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
 .signoff-form__section {
-  padding: 18px 20px 4px;
+  padding: 22px 24px 4px;
+}
+
+.signoff-form__section :deep(.el-form-item) {
+  margin-bottom: 24px;
 }
 
 .signoff-form__state {

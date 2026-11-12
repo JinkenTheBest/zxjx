@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.project.service.material;
 
 import cn.hutool.core.util.ObjectUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialPageReqVO;
@@ -10,21 +11,25 @@ import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialMapper;
 import cn.iocoder.yudao.module.project.service.config.ProjectCustomIndexService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import javax.annotation.Resource;
+import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_CODE_DUPLICATE;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_NOT_EXISTS;
 
 @Service
 @Validated
+@Slf4j
 public class ProjectMaterialServiceImpl implements ProjectMaterialService {
 
     private static final String OBJECT_CODE = "project_material";
@@ -36,17 +41,18 @@ public class ProjectMaterialServiceImpl implements ProjectMaterialService {
     private ProjectCustomIndexService projectCustomIndexService;
     @Resource
     private ProjectOperationLogService projectOperationLogService;
-    @Resource
-    private ProjectMaterialStockAdjustmentService stockAdjustmentService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createMaterial(ProjectMaterialSaveReqVO createReqVO) {
+        validateStockUnchanged(createReqVO.getCurrentStock(), BigDecimal.ZERO);
+        validateStockUnchanged(createReqVO.getAvailableStock(), BigDecimal.ZERO);
         validateMaterialCodeUnique(null, createReqVO.getMaterialCode());
         ProjectMaterialDO material = BeanUtils.toBean(createReqVO, ProjectMaterialDO.class);
+        material.setCurrentStock(BigDecimal.ZERO);
+        material.setAvailableStock(BigDecimal.ZERO);
         int inserted = projectMaterialMapper.insert(material);
         if (inserted != 1) throw persistenceWriteFailure("create material", inserted, 1);
-        stockAdjustmentService.record(null, validateMaterialExists(material.getId()));
         projectCustomIndexService.refreshIndex(OBJECT_CODE, material.getId(), createReqVO.getCustomData());
         return material.getId();
     }
@@ -55,11 +61,15 @@ public class ProjectMaterialServiceImpl implements ProjectMaterialService {
     @Transactional(rollbackFor = Exception.class)
     public void updateMaterial(ProjectMaterialSaveReqVO updateReqVO) {
         ProjectMaterialDO before = validateMaterialExistsForUpdate(updateReqVO.getId());
+        validateStockUnchanged(updateReqVO.getCurrentStock(), before.getCurrentStock());
+        validateStockUnchanged(updateReqVO.getAvailableStock(), before.getAvailableStock());
         validateMaterialCodeUnique(updateReqVO.getId(), updateReqVO.getMaterialCode());
         ProjectMaterialDO updateObj = BeanUtils.toBean(updateReqVO, ProjectMaterialDO.class);
+        // 库存只由首次初始化、出入库记账修改，档案保存不写回客户端的库存快照。
+        updateObj.setCurrentStock(null);
+        updateObj.setAvailableStock(null);
         int updated = projectMaterialMapper.updateById(updateObj);
         if (updated != 1) throw persistenceWriteFailure("update material", updated, 1);
-        stockAdjustmentService.record(before, validateMaterialExists(updateReqVO.getId()));
         projectCustomIndexService.refreshIndex(OBJECT_CODE, updateReqVO.getId(), updateReqVO.getCustomData());
     }
 
@@ -86,12 +96,12 @@ public class ProjectMaterialServiceImpl implements ProjectMaterialService {
                 .build());
     }
 
-    private ProjectMaterialDO validateMaterialExists(Long id) {
-        ProjectMaterialDO material = projectMaterialMapper.selectById(id);
-        if (material == null) {
-            throw exception(MATERIAL_NOT_EXISTS);
+    private void validateStockUnchanged(BigDecimal requested, BigDecimal current) {
+        if (requested != null && (current == null || requested.compareTo(current) != 0)) {
+            String message = "物料保存失败：库存只能通过首次初始化或出入库变更";
+            log.warn(message);
+            throw new ServiceException(BAD_REQUEST.getCode(), message);
         }
-        return material;
     }
 
     private ProjectMaterialDO validateMaterialExistsForUpdate(Long id) {

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.service.trace;
 
+import cn.iocoder.yudao.module.project.service.customer.ProjectCustomerAssociationService;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -57,6 +58,8 @@ public class ProjectQualityTraceServiceImpl implements ProjectQualityTraceServic
 
     @Resource
     private ProjectBaseMapper projectBaseMapper;
+    @Resource
+    private ProjectCustomerAssociationService customerAssociationService;
     @Resource
     private ProjectProcessTaskMapper projectProcessTaskMapper;
     @Resource
@@ -121,6 +124,7 @@ public class ProjectQualityTraceServiceImpl implements ProjectQualityTraceServic
             if (projects.isEmpty()) {
                 throw exception(PROJECT_NOT_EXISTS);
             }
+            customerAssociationService.fillProjectNames(projects);
             ProjectBaseDO project = projects.get(0);
             if (!matches(project.getProductName(), query.getProductName())
                     || !matches(project.getCustomerName(), query.getCustomerName())) {
@@ -131,8 +135,10 @@ public class ProjectQualityTraceServiceImpl implements ProjectQualityTraceServic
         PageParam pageParam = new PageParam();
         pageParam.setPageNo(query.getPageNo());
         pageParam.setPageSize(query.getPageSize());
-        return projectBaseMapper.selectPageForQualityTrace(pageParam,
+        PageResult<ProjectBaseDO> page = projectBaseMapper.selectPageForQualityTrace(pageParam,
                 query.getProductName(), query.getCustomerName());
+        customerAssociationService.fillProjectNames(page.getList());
+        return page;
     }
 
     private ProjectQualityTraceResultDTO readProjectTrace(ProjectBaseDO project) {

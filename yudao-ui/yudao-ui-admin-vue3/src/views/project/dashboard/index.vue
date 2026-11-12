@@ -16,6 +16,8 @@ import { formatBusinessName } from '@/views/project/shared/businessDisplay'
 import DashboardPanel from './components/DashboardPanel.vue'
 import InventoryWarningRuleHint from '@/views/project/shared/InventoryWarningRuleHint.vue'
 import MetricCard from './components/MetricCard.vue'
+import CompanyCostOverview from '../companyCost/CompanyCostOverview.vue'
+const companyOverview = ref<InstanceType<typeof CompanyCostOverview>>()
 import { createCostOptions, createReceiptOptions, createStatusOptions } from './chartOptions'
 import {
   formatMoney,
@@ -45,6 +47,7 @@ const cost = ref<CostStructureResult>()
 const permissions = computed(() => userStore.getPermissions)
 const can = (permission: string) =>
   userStore.getRoles.includes('super_admin') || permissions.value.has('*:*:*') || permissions.value.has(permission)
+const canSetSafeStock = computed(() => can('project:material:update') && router.hasRoute('ProjectMaterial'))
 
 const quickActions = computed(() =>
   [
@@ -87,9 +90,9 @@ const metrics = computed(() => [
     tone: 'green' as const
   },
   {
-    label: '累计成本',
+    label: '项目成本',
     value: `¥${formatMoney(summary.value?.totalCostAmount)}`,
-    note: '全部项目成本合计',
+    note: '当前可见项目合计 · 不含公司成本',
     icon: 'ep:coin',
     tone: 'red' as const
   },
@@ -145,6 +148,7 @@ const loadSummary = async () => {
 }
 
 const loadDashboard = async () => {
+  void companyOverview.value?.refresh()
   if (loading.value) return
   loading.value = true
   failedSections.value = []
@@ -225,6 +229,8 @@ onMounted(loadDashboard)
       />
     </section>
 
+    <CompanyCostOverview ref="companyOverview" compact />
+
     <section class="cockpit-grid cockpit-grid--overview">
       <DashboardPanel
         eyebrow="项目数量"
@@ -257,8 +263,8 @@ onMounted(loadDashboard)
       </DashboardPanel>
 
       <DashboardPanel
-        eyebrow="成本分布"
-        title="成本构成"
+        eyebrow="项目成本 · 不含公司支出"
+        title="项目支出分类"
         :loading="loading && !cost"
         :empty="!loading && !(cost?.costTypeStructureList?.length)"
         empty-text="当前还没有可统计的成本记录"
@@ -334,6 +340,7 @@ onMounted(loadDashboard)
               {{ toNumber(warning?.lowWarningCount) }}
               <InventoryWarningRuleHint />
             </span>
+            <el-button v-if="canSetSafeStock" link type="primary" @click="go('/project/material')">设置安全库存</el-button>
           </div>
         </template>
         <div class="attention-list">

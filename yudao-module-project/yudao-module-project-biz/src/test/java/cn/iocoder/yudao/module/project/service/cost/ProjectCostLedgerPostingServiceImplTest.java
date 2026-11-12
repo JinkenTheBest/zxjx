@@ -5,6 +5,9 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostLedgerMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
+import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
+import cn.iocoder.yudao.module.project.service.project.ProjectStatsService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,10 +49,81 @@ class ProjectCostLedgerPostingServiceImplTest extends BaseMockitoUnitTest {
     private ProjectCostLedgerMapper ledgerMapper;
     @Mock
     private PlatformTransactionManager transactionManager;
+    @Mock private ProjectBaseMapper projectMapper;
+    @Mock private ProjectStatsService projectStatsService;
 
     @BeforeEach
     void setTenantContext() {
         TenantContextHolder.setTenantId(1L);
+        org.mockito.Mockito.lenient().when(projectMapper.selectByIdForUpdate(PROJECT_ID))
+                .thenReturn(ProjectBaseDO.builder().id(PROJECT_ID).build());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "process_initial_labor,labor",
+            "process_dispatch_labor,labor",
+            "repair_labor,labor",
+            "rework_labor,labor",
+            "monthly_manufacturing_allocation,manufacturing",
+            "monthly_social_insurance_allocation,social_insurance",
+            "freight_allocation,freight"
+    })
+    void testPost_phase2ActualCostPersistsMoneyWithoutWorkHours(String sourceType, String costType) {
+        ProjectCostLedgerPostReqDTO req = ProjectCostLedgerPostReqDTO.builder()
+                .idempotencyKey(sourceType + ":" + SOURCE_ID)
+                .projectId(PROJECT_ID).sourceType(sourceType).sourceId(SOURCE_ID)
+                .costType(costType).amount(new BigDecimal("400.00"))
+                .occurDate(OCCUR_DATE).build();
+        assignInsertedId(108L);
+        when(projectMapper.selectByIdForUpdate(PROJECT_ID))
+                .thenReturn(ProjectBaseDO.builder().id(PROJECT_ID).build());
+
+        assertEquals(108L, service.post(req));
+
+        ProjectCostLedgerDO inserted = captureInserted();
+        assertDecimal("400.00", inserted.getAmount());
+        assertNull(inserted.getWorkHours());
+        assertEquals(sourceType + ":" + SOURCE_ID, inserted.getIdempotencyKey());
+        assertEquals(1L, inserted.getTenantId());
+        verify(projectStatsService).recalculateProjectCost(PROJECT_ID);
+    }
+
+    @Test
+    void testPost_phase2SourceRejectsCallerInventedIdempotencyKey() {
+        ProjectCostLedgerPostReqDTO req = ProjectCostLedgerPostReqDTO.builder()
+                .idempotencyKey("different-click")
+                .projectId(PROJECT_ID).sourceType("repair_labor").sourceId(SOURCE_ID)
+                .costType("labor").amount(new BigDecimal("400.00"))
+                .occurDate(OCCUR_DATE).build();
+
+        assertThrows(ServiceException.class, () -> service.post(req));
+
+        verify(ledgerMapper, never()).insert(any(ProjectCostLedgerDO.class));
+    }
+
+    @Test
+    void testPost_phase2ConflictingPayloadReportsChineseBusinessNode() {
+        ProjectCostLedgerPostReqDTO req = post("repair_labor:7", "repair_labor", SOURCE_ID,
+                "labor", "400.00", null);
+        ProjectCostLedgerDO stored = ledger(109L, req);
+        stored.setAmount(new BigDecimal("300.00"));
+        when(projectMapper.selectByIdForUpdate(PROJECT_ID))
+                .thenReturn(ProjectBaseDO.builder().id(PROJECT_ID).build());
+        when(ledgerMapper.selectByIdempotencyKey(req.getIdempotencyKey())).thenReturn(stored);
+
+        ServiceException error = assertThrows(ServiceException.class, () -> service.post(req));
+
+        assertTrue(error.getMessage().startsWith("成本入账失败："));
+        verify(ledgerMapper, never()).insert(any(ProjectCostLedgerDO.class));
+    }
+
+    @Test void oldOutsourcingSourceRequiresAccessibleProjectBeforeLedgerLockOrWrite() {
+        when(projectMapper.selectByIdForUpdate(PROJECT_ID)).thenReturn(null);
+        ProjectCostLedgerPostReqDTO req = post("old-source", "outsourcing_reconciliation", SOURCE_ID,
+                "outsourcing_service", "80.00", null);
+        assertThrows(ServiceException.class, () -> service.post(req));
+        org.mockito.Mockito.verifyNoInteractions(ledgerMapper);
     }
 
     @AfterEach

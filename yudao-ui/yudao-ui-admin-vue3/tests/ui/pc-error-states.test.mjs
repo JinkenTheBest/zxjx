@@ -152,7 +152,7 @@ const virtualPlugin = {
         getRoles: []
       })`
     }
-    if (id === virtualIds.router) return `export const useRouter = () => ({ push() {} })`
+    if (id === virtualIds.router) return `export const useRouter = () => ({ hasRoute: () => false, push() {} })`
     if (id === virtualIds.formatTime) return `export const dateFormatter = () => ''`
     if (id === virtualIds.confirmAction)
       return `export const confirmProjectAction = async () => true`

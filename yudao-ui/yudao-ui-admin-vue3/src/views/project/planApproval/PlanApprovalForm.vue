@@ -28,7 +28,7 @@
           <span class="plan-approval-form__eyebrow">PLAN REQUEST</span>
           <strong>{{ dialogTitle }}</strong>
         </div>
-        <p>填写计划基础信息与审批依据；保存为草稿后，可从列表提交审批。</p>
+        <p>填写{{ purchase ? '采购' : '计划' }}基础信息与审批依据；保存为草稿后，可从列表提交审批。</p>
       </div>
 
       <div class="plan-approval-form__layout">
@@ -42,11 +42,11 @@
               <small>带 * 字段为必填</small>
             </div>
             <div class="plan-approval-form__grid">
-              <el-form-item label="计划名称" prop="planNo">
+              <el-form-item :label="purchase ? '采购名称' : '计划名称'" prop="planNo">
                 <el-input
                   v-model="formData.planNo"
                   :maxlength="64"
-                  placeholder="请输入计划名称"
+                  :placeholder="purchase ? '请输入采购名称' : '请输入计划名称'"
                 />
               </el-form-item>
               <el-form-item v-if="!isPurchase" label="项目" prop="projectId">
@@ -55,7 +55,7 @@
                   class="!w-100%"
                 />
               </el-form-item>
-              <el-form-item label="计划类型" prop="planType">
+              <el-form-item v-if="!purchase" label="计划类型" prop="planType">
                 <el-select
                   v-model="formData.planType"
                   class="!w-100%"
@@ -65,7 +65,7 @@
                   placeholder="请选择计划类型"
                 >
                   <el-option
-                    v-for="option in planApprovalTypeOptions"
+                    v-for="option in availablePlanTypes"
                     :key="option.value"
                     :label="option.label"
                     :value="option.value"
@@ -76,9 +76,9 @@
                 <el-input v-model="formData.supplier" maxlength="200" placeholder="请输入供应商" />
               </el-form-item>
               <el-form-item label="申请金额" prop="amount">
-                <el-input
+                <span v-if="isPurchase">待采购定价</span>
+                <el-input v-else
                   v-model="formData.amount"
-                  :readonly="isPurchase"
                   inputmode="decimal"
                   maxlength="19"
                   placeholder="请输入申请金额"
@@ -103,17 +103,17 @@
             <div class="plan-approval-form__section-header">
               <div>
                 <span>02</span>
-                <h2 id="plan-approval-form-context">计划依据</h2>
+                <h2 id="plan-approval-form-context">{{ purchase ? '采购依据' : '计划依据' }}</h2>
               </div>
               <small>说明申请内容与业务原因</small>
             </div>
             <div class="plan-approval-form__grid plan-approval-form__grid--single">
-              <el-form-item label="计划内容" prop="content">
+              <el-form-item :label="purchase ? '采购内容' : '计划内容'" prop="content">
                 <el-input
                   v-model="formData.content"
                   :rows="5"
                   maxlength="2000"
-                  placeholder="请输入计划内容"
+                  :placeholder="purchase ? '请输入采购内容' : '请输入计划内容'"
                   show-word-limit
                   type="textarea"
                 />
@@ -166,7 +166,7 @@
           <section>
             <header><Icon icon="ep:wallet" /><h3>金额摘要</h3></header>
             <dl>
-              <div><dt>申请金额</dt><dd>{{ formatDecimalDisplay(formData.amount, '—') }}</dd></div>
+              <div><dt>申请金额</dt><dd>{{ isPurchase ? '待采购定价' : formatDecimalDisplay(formData.amount, '—') }}</dd></div>
               <div><dt>预算金额</dt><dd>{{ formData.budget || '—' }}</dd></div>
             </dl>
             <p>请核对申请金额与预算金额。</p>
@@ -213,7 +213,7 @@
 
 <script lang="ts" setup>
 import PurchaseItems from './PurchaseItems.vue'
-import { validatePurchaseItems, purchaseAmount } from './purchaseItems'
+import { validatePurchaseItems } from './purchaseItems'
 import type { ProjectPlanPurchaseItem } from '@/api/project/planApproval'
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
 import type { FormInstance, FormRules } from 'element-plus'
@@ -227,6 +227,8 @@ import { createFormSessionGuard, runSessionMutation } from './planApprovalAction
 import { normalizePlanApprovalType, planApprovalTypeOptions } from './planApprovalTypes'
 
 defineOptions({ name: 'ProjectPlanApprovalForm' })
+const props = withDefaults(defineProps<{ purchase?: boolean }>(), { purchase: false })
+const availablePlanTypes = computed(() => planApprovalTypeOptions.filter(item => props.purchase ? item.value === 'purchase' : item.value !== 'purchase'))
 
 type FormMode = 'create' | 'update'
 interface PlanApprovalFormData {
@@ -272,11 +274,8 @@ const formData = reactive<PlanApprovalFormData>({
   remark: ''
 })
 const isPurchase = computed(() => normalizePlanApprovalType(formData.planType) === 'purchase')
-watch(() => [isPurchase.value, purchaseAmount(formData.purchaseItems)], () => {
-  if (isPurchase.value) formData.amount = purchaseAmount(formData.purchaseItems)
-}, { flush: 'sync' })
 const formRules = reactive<FormRules>({
-  planNo: [{ required: true, whitespace: true, message: '请输入计划名称', trigger: 'blur' }],
+  planNo: [{ required: true, whitespace: true, message: props.purchase ? '请输入采购名称' : '请输入计划名称', trigger: 'blur' }],
   projectId: [{ required: true, message: '请选择项目', trigger: 'change' }],
   planType: [{ required: true, message: '请输入计划类型', trigger: 'blur' }]
 })
@@ -332,7 +331,7 @@ const loadEditingPlan = async (id: string, sessionId: number) => {
     onSuccess: (plan: ProjectPlanApprovalVO) => {
       if (!formSessions.isActive(sessionId)) return
       Object.assign(formData, {
-        purchaseItems: (plan.purchaseItems || []).map(item => ({ ...item, projectId: String(item.projectId ?? plan.projectId ?? ''), projectName: item.projectName || plan.projectName, materialId: String(item.materialId), qty: String(item.qty), unitPrice: String(item.unitPrice) })),
+        purchaseItems: (plan.purchaseItems || []).map(item => ({ ...item, projectId: item.projectId == null ? undefined : String(item.projectId), projectName: item.projectName, materialId: String(item.materialId), qty: String(item.qty), unitPrice: undefined })),
         id: String(plan.id),
         planNo: plan.planNo,
         projectId: String(plan.projectId ?? ''),
@@ -349,7 +348,7 @@ const loadEditingPlan = async (id: string, sessionId: number) => {
     },
     onError: () => {
       if (!formSessions.isActive(sessionId)) return
-      detailError.value = '计划审批明细加载失败，请重试'
+      detailError.value = `${props.purchase ? '采购审批' : '计划审批'}明细加载失败，请重试`
     },
     onFinish: () => {
       if (!formSessions.isActive(sessionId)) return
@@ -364,7 +363,8 @@ const open = async (mode: FormMode, id?: string) => {
   resetForm()
   formMode.value = mode
   editingId.value = mode === 'update' ? id : undefined
-  dialogTitle.value = mode === 'create' ? '新增计划审批' : '编辑计划审批'
+  if (props.purchase) formData.planType = 'purchase'
+  dialogTitle.value = `${mode === 'create' ? '新增' : '编辑'}${props.purchase ? '采购审批' : '计划审批'}`
   dialogVisible.value = true
   if (editingId.value) await loadEditingPlan(editingId.value, sessionId)
   if (!formSessions.isActive(sessionId)) return
@@ -404,6 +404,7 @@ const submitForm = async () => {
   if (!formSessions.isActive(sessionId)) return
 
   const planType = normalizePlanApprovalType(formData.planType)
+  if ((planType === 'purchase') !== props.purchase) { message.warning('申请类型与当前页面不一致，请从对应入口操作'); return }
   const projectId = formData.projectId.trim()
   if (!planType || (planType !== 'purchase' && !projectId)) {
     submitLoading.value = false
@@ -432,11 +433,11 @@ const submitForm = async () => {
   const data: ProjectPlanApprovalSaveReqVO = {
     id: formMode.value === 'update' ? editingId.value : undefined,
     projectId: planType === 'purchase' ? undefined : projectId,
-    purchaseItems: planType === 'purchase' ? formData.purchaseItems.map(({ projectId, materialId, qty, unitPrice }) => ({ projectId, materialId, qty, unitPrice })) : [],
+    purchaseItems: planType === 'purchase' ? formData.purchaseItems.map(({ ownerType, projectId, materialId, qty }) => ({ ownerType, projectId, materialId, qty })) : [],
     planNo: formData.planNo.trim(),
     planType,
     supplier: formData.supplier.trim() || undefined,
-    amount: planType === 'purchase' ? purchaseAmount(formData.purchaseItems) : formData.amount.trim() || undefined,
+    ...(planType === 'purchase' ? {} : { amount: formData.amount.trim() || undefined }),
     budget: formData.budget.trim() || undefined,
     content: formData.content.trim(),
     reason: formData.reason.trim() || undefined,
@@ -462,11 +463,11 @@ const submitForm = async () => {
     },
     onUnsuccessful: () => {
       message.error(
-        submittingMode === 'create' ? '计划审批创建未成功，请重试' : '计划审批更新未成功，请重试'
+        `${props.purchase ? '采购审批' : '计划审批'}${submittingMode === 'create' ? '创建' : '更新'}未成功，请重试`
       )
     },
     onSuccess: () => {
-      message.success(submittingMode === 'create' ? '计划审批已创建' : '计划审批已更新')
+      message.success(`${props.purchase ? '采购审批' : '计划审批'}${submittingMode === 'create' ? '已创建' : '已更新'}`)
       dialogVisible.value = false
       emit('success')
     }

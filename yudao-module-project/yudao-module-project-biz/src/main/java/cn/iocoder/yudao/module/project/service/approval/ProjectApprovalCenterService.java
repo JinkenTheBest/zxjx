@@ -14,6 +14,8 @@ public interface ProjectApprovalCenterService {
     String APPLICATION_TYPE_COST_APPLY = "cost_apply";
     String APPLICATION_TYPE_MATERIAL_REQUISITION = "material_requisition";
     String APPLICATION_TYPE_PLAN_APPROVAL = "plan_approval";
+    String APPLICATION_TYPE_INBOUND_REVERSAL = "inbound_reversal";
+    String APPLICATION_TYPE_STOCK_COST_ADJUSTMENT = "stock_cost_adjustment";
 
     PageResult<ProjectApprovalTaskRespVO> getTodoTaskPage(Long userId, ProjectApprovalTaskPageReqVO pageReqVO);
 

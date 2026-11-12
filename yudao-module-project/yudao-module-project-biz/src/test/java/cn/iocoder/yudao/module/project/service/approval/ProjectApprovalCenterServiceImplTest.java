@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.project.service.approval;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.instance.BpmApprovalDetailRespVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskApproveReqVO;
@@ -22,6 +23,7 @@ import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialRequisi
 import cn.iocoder.yudao.module.project.dal.mysql.plan.ProjectPlanApprovalMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
 import org.flowable.task.api.Task;
+import org.flowable.common.engine.api.FlowableOptimisticLockingException;
 import org.flowable.task.api.history.HistoricTaskInstance;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -39,9 +41,11 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.APPLICATI
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PLAN_APPROVAL_REASON_REQUIRED;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PLAN_APPROVAL_REASON_TOO_LONG;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -56,6 +60,10 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private BpmTaskService bpmTaskService;
     @Mock
+    private ProjectInboundReversalApprovalHelper inboundReversalHelper;
+    @Mock
+    private ProjectStockCostAdjustmentApprovalHelper stockCostHelper;
+    @Mock
     private BpmProcessInstanceService bpmProcessInstanceService;
     @Mock
     private ProjectApplicationProcessConfigService projectApplicationProcessConfigService;
@@ -67,6 +75,55 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
     private ProjectPlanApprovalMapper projectPlanApprovalMapper;
     @Mock
     private ProjectAiAnalysisResultMapper projectAiAnalysisResultMapper;
+    @Mock
+    private cn.iocoder.yudao.module.project.service.plan.ProjectPlanPurchaseItemService purchaseItemService;
+    @Mock
+    private cn.iocoder.yudao.module.project.service.purchase.ProjectPurchasePricingService purchasePricingService;
+    @Mock
+    private cn.iocoder.yudao.module.project.service.material.ProjectMaterialRequisitionService materialRequisitionService;
+    @Mock
+    private cn.iocoder.yudao.module.project.service.material.ProjectMaterialRequisitionResponseAssembler materialResponseAssembler;
+
+    @Test
+    void testPlanTodoAndDoneQueryBothConfiguredFlows() {
+        ProjectApprovalTaskPageReqVO req = new ProjectApprovalTaskPageReqVO();
+        req.setPageNo(1);
+        req.setPageSize(10);
+        req.setApplicationType("plan_approval");
+        when(projectApplicationProcessConfigService.getPlanApprovalProcessKey()).thenReturn("purchase_flow");
+        when(projectApplicationProcessConfigService.isGeneralPlanConfigured()).thenReturn(true);
+        when(projectApplicationProcessConfigService.getGeneralPlanApprovalProcessKey()).thenReturn("general_flow");
+        when(bpmTaskService.getTaskTodoPage(eq(10L), any()))
+                .thenReturn(new PageResult<>(Collections.emptyList(), 0L));
+        when(bpmTaskService.getTaskDonePage(eq(10L), any()))
+                .thenReturn(new PageResult<>(Collections.emptyList(), 0L));
+
+        assertEquals(0L, projectApprovalCenterService.getTodoTaskPage(10L, req).getTotal());
+        assertEquals(0L, projectApprovalCenterService.getDoneTaskPage(10L, req).getTotal());
+
+        ArgumentCaptor<ProjectApprovalTaskPageReqVO> todo = ArgumentCaptor.forClass(ProjectApprovalTaskPageReqVO.class);
+        ArgumentCaptor<ProjectApprovalTaskPageReqVO> done = ArgumentCaptor.forClass(ProjectApprovalTaskPageReqVO.class);
+        verify(bpmTaskService, times(2)).getTaskTodoPage(eq(10L), todo.capture());
+        verify(bpmTaskService, times(2)).getTaskDonePage(eq(10L), done.capture());
+        assertEquals("purchase_flow", todo.getAllValues().get(0).getProcessDefinitionKey());
+        assertEquals("general_flow", todo.getAllValues().get(1).getProcessDefinitionKey());
+        assertEquals("purchase_flow", done.getAllValues().get(0).getProcessDefinitionKey());
+        assertEquals("general_flow", done.getAllValues().get(1).getProcessDefinitionKey());
+    }
+
+    @Test
+    void testUnconfiguredPlanDoesNotResolveMissingFlow() {
+        ProjectApprovalTaskPageReqVO req = new ProjectApprovalTaskPageReqVO();
+        req.setPageNo(1);
+        req.setPageSize(10);
+        req.setApplicationType("plan_approval");
+        when(projectApplicationProcessConfigService.getPlanApprovalProcessKey()).thenReturn("purchase_flow");
+        when(bpmTaskService.getTaskTodoPage(eq(10L), any()))
+                .thenReturn(new PageResult<>(Collections.emptyList(), 0L));
+        projectApprovalCenterService.getTodoTaskPage(10L, req);
+        verify(bpmTaskService).getTaskTodoPage(eq(10L), any());
+        verify(projectApplicationProcessConfigService, never()).getGeneralPlanApprovalProcessKey();
+    }
 
     @Test
     void testGetTodoTaskPage_mergesProjectTasksAndBusinessSummary() {
@@ -149,6 +206,7 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
         HistoricTaskInstance task = historicTask("done-1", "Done approval", "process-1",
                 LocalDateTime.of(2026, 7, 1, 9, 0), LocalDateTime.of(2026, 7, 1, 9, 30));
         HistoricTaskInstance nonProjectTask = historicTaskWithProcessInstance("process-x");
+        when(projectCostApplyMapper.selectByProcessInstanceId("process-x")).thenReturn(null);
         when(bpmTaskService.getTaskDonePage(eq(userId), any())).thenReturn(
                 new PageResult<>(Collections.singletonList(task), 1L),
                 new PageResult<>(Collections.singletonList(nonProjectTask), 1L),
@@ -253,6 +311,12 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testGetTaskDetail_returnsMaterialVersionChain() {
         Long userId = 10L;
+        when(materialRequisitionService.validateMaterialRequisition(200L))
+                .thenReturn(ProjectMaterialRequisitionDO.builder().id(200L).build());
+        when(materialRequisitionService.getMaterialRequisitionItemList(200L))
+                .thenReturn(Collections.emptyList());
+        when(materialResponseAssembler.fill(any(cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialRequisitionRespVO.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
         when(projectMaterialRequisitionMapper.selectByProcessInstanceId(eq("process-2")))
                 .thenReturn(ProjectMaterialRequisitionDO.builder()
                         .id(200L)
@@ -369,6 +433,25 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void testApproveTask_reportsConcurrentWorkflowChangeWithoutRetrying() {
+        Long userId = 10L;
+        BpmTaskApproveReqVO request = new BpmTaskApproveReqVO();
+        request.setId("task-1");
+        Task task = taskWithProcessInstance("process-1");
+        when(bpmTaskService.validateTask(userId, "task-1")).thenReturn(task);
+        when(projectCostApplyMapper.selectByProcessInstanceId("process-1"))
+                .thenReturn(ProjectCostApplyDO.builder().id(100L).processInstanceId("process-1").build());
+        doThrow(new FlowableOptimisticLockingException("updated by another transaction"))
+                .when(bpmTaskService).approveTask(userId, request);
+
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> projectApprovalCenterService.approveTask(userId, request));
+        assertEquals(1050200009, error.getCode());
+        assertEquals("审批办理发生并发冲突，请核对最新状态后再操作", error.getMessage());
+        verify(bpmTaskService).approveTask(userId, request);
+    }
+
+    @Test
     void testApproveTask_nullReasonPassesOperatorToBpm() {
         Long userId = 10L;
         BpmTaskApproveReqVO reqVO = new BpmTaskApproveReqVO();
@@ -472,8 +555,11 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
         Task task = taskWithProcessInstance("process-x");
         when(bpmTaskService.validateTask(eq(userId), eq("task-1"))).thenReturn(task);
 
-        assertServiceException(() -> projectApprovalCenterService.rejectTask(userId, reqVO),
-                APPLICATION_PROCESS_NOT_EXISTS);
+        cn.iocoder.yudao.framework.common.exception.ServiceException error = org.junit.jupiter.api.Assertions.assertThrows(
+                cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> projectApprovalCenterService.rejectTask(userId, reqVO));
+        assertEquals(APPLICATION_PROCESS_NOT_EXISTS.getCode(), error.getCode());
+        assertEquals("业务审批失败：申请不存在或无权访问", error.getMessage());
         verify(bpmTaskService, never()).rejectTask(eq(userId), any());
     }
 

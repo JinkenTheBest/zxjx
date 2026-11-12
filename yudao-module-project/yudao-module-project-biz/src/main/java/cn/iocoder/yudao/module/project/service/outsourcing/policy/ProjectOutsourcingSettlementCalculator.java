@@ -78,7 +78,10 @@ public class ProjectOutsourcingSettlementCalculator {
         requireMoney(tax, "service tax total", false);
         BigDecimal payable = gross.subtract(vendorLossDeduction).add(adjustmentAmount);
         if (payable.signum() < 0) {
-            throw invalid("payable amount must not be negative");
+            throw invalid("外协对账确认失败：应付金额 " + toMoneyScale(payable).toPlainString()
+                    + " 元不能为负数（服务费 " + toMoneyScale(gross).toPlainString()
+                    + " 元，供应商损耗扣款 " + toMoneyScale(vendorLossDeduction).toPlainString()
+                    + " 元，调整金额 " + toMoneyScale(adjustmentAmount).toPlainString() + " 元）");
         }
         requireMoney(payable, "payable amount", false);
         return new Summary(toMoneyScale(gross), toMoneyScale(net), toMoneyScale(tax),

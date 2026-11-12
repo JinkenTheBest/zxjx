@@ -156,6 +156,46 @@
 
     </dependencies>
 
+    <profiles>
+        <profile>
+            <id>devtools</id>
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-devtools</artifactId>
+                    <optional>true</optional>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.springframework.boot</groupId>
+                        <artifactId>spring-boot-maven-plugin</artifactId>
+                        <configuration>
+                            <profiles>local,hostdev</profiles>
+                            <jvmArguments>-Dfile.encoding=UTF-8 -Dspring.devtools.restart.trigger-file=.reloadtrigger</jvmArguments>
+                            <!-- 项目模块直接加载编译目录，避免重启后仍读取本地仓库旧 jar。 -->
+                            <directories>
+                                <directory>${project.basedir}/../yudao-module-project/yudao-module-project-api/target/classes</directory>
+                                <directory>${project.basedir}/../yudao-module-project/yudao-module-project-biz/target/classes</directory>
+                            </directories>
+                            <excludes>
+                                <exclude>
+                                    <groupId>cn.iocoder.boot</groupId>
+                                    <artifactId>yudao-module-project-api</artifactId>
+                                </exclude>
+                                <exclude>
+                                    <groupId>cn.iocoder.boot</groupId>
+                                    <artifactId>yudao-module-project-biz</artifactId>
+                                </exclude>
+                            </excludes>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
     <build>
         <!-- 设置构建的 jar 包名 -->
         <finalName>${project.artifactId}</finalName>

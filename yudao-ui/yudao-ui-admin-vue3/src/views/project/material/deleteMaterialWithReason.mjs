@@ -49,13 +49,18 @@ export const createMaterialFormAccessGuard = ({ isBusy, onBlocked }) => {
   }
 }
 
-export const buildMaterialSavePayload = (formData) => ({
-  ...formData,
-  materialCode: formData.materialCode.trim(),
-  materialName: formData.materialName.trim(),
-  specModel: formData.specModel?.trim(),
-  unit: formData.unit.trim()
-})
+export const buildMaterialSavePayload = (formData) => {
+  const payload = {
+    ...formData,
+    materialCode: formData.materialCode.trim(),
+    materialName: formData.materialName.trim(),
+    specModel: formData.specModel?.trim(),
+    unit: formData.unit.trim()
+  }
+  delete payload.currentStock
+  delete payload.availableStock
+  return payload
+}
 
 export const createMaterialFormSession = () => {
   let sessionId = 0

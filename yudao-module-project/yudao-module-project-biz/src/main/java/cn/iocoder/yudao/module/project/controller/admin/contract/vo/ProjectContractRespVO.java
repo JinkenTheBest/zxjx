@@ -18,6 +18,12 @@ public class ProjectContractRespVO {
     @Schema(description = "合同编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "HT-2026-001")
     private String contractNo;
 
+    @Schema(description = "客户编号，未选择时为空")
+    private Long customerId;
+
+    @Schema(description = "客户名称")
+    private String customerName;
+
     @Schema(description = "同一数据权限范围内关联项目金额合计")
     private BigDecimal contractAmount;
 

@@ -6,7 +6,6 @@ import cn.iocoder.yudao.module.project.controller.admin.ledger.vo.ProjectCostLed
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostApplyDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRequisitionDO;
-import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRequisitionItemDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectReworkRecordDO;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostLedgerMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectApprovalStatusEnum;
@@ -24,7 +23,6 @@ import org.springframework.dao.DuplicateKeyException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.Arrays;
 import java.util.Collections;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
@@ -46,6 +44,28 @@ class ProjectCostLedgerServiceImplTest extends BaseMockitoUnitTest {
 
     @Mock
     private ProjectCostLedgerMapper projectCostLedgerMapper;
+
+    @Mock private cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper projectBaseMapper;
+
+    @org.junit.jupiter.api.AfterEach void clearTenant() { cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear(); }
+
+    @org.junit.jupiter.api.BeforeEach void existingProject() {
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
+        org.mockito.Mockito.lenient().when(projectBaseMapper.selectByIdForUpdate(20L)).thenReturn(
+                cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO.builder().id(20L).build());
+    }
+
+    @Test void projectMustBeAccessibleBeforeLegacyCostWriteIncludingNullProject() {
+        org.mockito.Mockito.when(projectBaseMapper.selectByIdForUpdate(20L)).thenReturn(null);
+        assertServiceException(() -> projectCostLedgerService.createFromCostApply(ProjectCostApplyDO.builder()
+                .id(10L).projectId(20L).approvalStatus("confirmed").build()),
+                cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_NOT_EXISTS);
+        cn.iocoder.yudao.framework.common.exception.ServiceException failure = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> projectCostLedgerService.createForNewlyApprovedMaterialRequisition(ProjectMaterialRequisitionDO.builder().id(30L).approvalStatus("confirmed").build(),
+                        new BigDecimal("0.00"), LocalDate.of(2026, 7, 5), 30L));
+        assertEquals("领料审批失败：来源单据、项目归属、状态或实际出库日期无效", failure.getMessage());
+        verify(projectCostLedgerMapper, never()).insert(any(ProjectCostLedgerDO.class));
+    }
 
     @Test
     void testCreateFromCostApply_success() {
@@ -78,7 +98,7 @@ class ProjectCostLedgerServiceImplTest extends BaseMockitoUnitTest {
     @ValueSource(ints = {0, 2})
     void testCreateFromCostApply_nonSingleInsertFailsLoudly(int actualRows) {
         ProjectCostApplyDO costApply = ProjectCostApplyDO.builder()
-                .id(10L)
+                .id(10L).projectId(20L)
                 .approvalStatus(ProjectApprovalStatusEnum.CONFIRMED.getStatus())
                 .build();
         when(projectCostLedgerMapper.insert(any(ProjectCostLedgerDO.class))).thenReturn(actualRows);
@@ -90,7 +110,7 @@ class ProjectCostLedgerServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testCreateFromCostApply_idempotent() {
         ProjectCostApplyDO costApply = ProjectCostApplyDO.builder()
-                .id(10L).approvalStatus(ProjectApprovalStatusEnum.APPROVED.getStatus()).build();
+                .id(10L).projectId(20L).approvalStatus(ProjectApprovalStatusEnum.APPROVED.getStatus()).build();
         when(projectCostLedgerMapper.selectBySource(eq(ProjectBizTypeConstants.COST_APPLY), eq(10L)))
                 .thenReturn(ProjectCostLedgerDO.builder().id(101L).build());
 
@@ -124,7 +144,7 @@ class ProjectCostLedgerServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testCreateFromCostApply_statusInvalid() {
         ProjectCostApplyDO costApply = ProjectCostApplyDO.builder()
-                .id(10L).approvalStatus(ProjectApprovalStatusEnum.PROCESSING.getStatus()).build();
+                .id(10L).projectId(20L).approvalStatus(ProjectApprovalStatusEnum.PROCESSING.getStatus()).build();
 
         assertServiceException(() -> projectCostLedgerService.createFromCostApply(costApply),
                 COST_LEDGER_SOURCE_STATUS_INVALID);
@@ -133,7 +153,7 @@ class ProjectCostLedgerServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testCreateFromCostApply_approvedStatusInvalid() {
         ProjectCostApplyDO costApply = ProjectCostApplyDO.builder()
-                .id(10L).approvalStatus(ProjectApprovalStatusEnum.APPROVED.getStatus()).build();
+                .id(10L).projectId(20L).approvalStatus(ProjectApprovalStatusEnum.APPROVED.getStatus()).build();
 
         assertServiceException(() -> projectCostLedgerService.createFromCostApply(costApply),
                 COST_LEDGER_SOURCE_STATUS_INVALID);
@@ -144,18 +164,15 @@ class ProjectCostLedgerServiceImplTest extends BaseMockitoUnitTest {
         ProjectMaterialRequisitionDO requisition = ProjectMaterialRequisitionDO.builder()
                 .id(30L).projectId(20L).approvalStatus(ProjectApprovalStatusEnum.CONFIRMED.getStatus()).build();
         requisition.setCreateTime(LocalDateTime.of(2026, 7, 2, 9, 30));
-        ProjectMaterialRequisitionItemDO firstItem = ProjectMaterialRequisitionItemDO.builder()
-                .amount(new BigDecimal("6.00")).build();
-        ProjectMaterialRequisitionItemDO secondItem = ProjectMaterialRequisitionItemDO.builder()
-                .qty(new BigDecimal("2.0000")).unitPrice(new BigDecimal("3.25")).build();
         doAnswer(invocation -> {
             ProjectCostLedgerDO ledger = invocation.getArgument(0);
             ledger.setId(102L);
+            when(projectCostLedgerMapper.lockMaterialRequisitionById(1L,102L)).thenReturn(ledger);
             return 1;
         }).when(projectCostLedgerMapper).insert(any(ProjectCostLedgerDO.class));
 
-        Long ledgerId = projectCostLedgerService.createFromMaterialRequisition(requisition,
-                Arrays.asList(firstItem, secondItem));
+        Long ledgerId = projectCostLedgerService.createForNewlyApprovedMaterialRequisition(requisition,
+                new BigDecimal("12.50"), LocalDate.of(2026, 7, 5), 30L);
 
         assertEquals(102L, ledgerId);
         ArgumentCaptor<ProjectCostLedgerDO> ledgerCaptor = ArgumentCaptor.forClass(ProjectCostLedgerDO.class);
@@ -166,20 +183,23 @@ class ProjectCostLedgerServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(20L, ledger.getProjectId());
         assertEquals("material", ledger.getCostType());
         assertBigDecimal("12.50", ledger.getAmount());
-        assertEquals(LocalDate.of(2026, 7, 2), ledger.getOccurDate());
+        assertEquals(LocalDate.of(2026, 7, 5), ledger.getOccurDate());
+        assertEquals(30L, ledger.getSourceDocumentId());
+        assertEquals("30", ledger.getCreator());
     }
 
     @ParameterizedTest
     @ValueSource(ints = {0, 2})
     void testCreateFromMaterialRequisition_nonSingleInsertFailsLoudly(int actualRows) {
         ProjectMaterialRequisitionDO requisition = ProjectMaterialRequisitionDO.builder()
-                .id(30L)
+                .id(30L).projectId(20L)
                 .approvalStatus(ProjectApprovalStatusEnum.CONFIRMED.getStatus())
                 .build();
         when(projectCostLedgerMapper.insert(any(ProjectCostLedgerDO.class))).thenReturn(actualRows);
 
-        assertPersistenceFailure(() -> projectCostLedgerService.createFromMaterialRequisition(
-                requisition, Collections.emptyList()), "createFromMaterialRequisition.insert", actualRows);
+        cn.iocoder.yudao.framework.common.exception.ServiceException failure = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> projectCostLedgerService.createForNewlyApprovedMaterialRequisition(requisition, new BigDecimal("0.00"), LocalDate.of(2026, 7, 5), 30L));
+        assertEquals("领料审批失败：项目材料成本写入未完成", failure.getMessage());
     }
 
     @Test
@@ -187,9 +207,9 @@ class ProjectCostLedgerServiceImplTest extends BaseMockitoUnitTest {
         ProjectMaterialRequisitionDO requisition = ProjectMaterialRequisitionDO.builder()
                 .id(30L).projectId(20L).approvalStatus(ProjectApprovalStatusEnum.APPROVED.getStatus()).build();
 
-        assertServiceException(() -> projectCostLedgerService.createFromMaterialRequisition(requisition,
-                Arrays.asList(ProjectMaterialRequisitionItemDO.builder().amount(new BigDecimal("6.00")).build())),
-                COST_LEDGER_SOURCE_STATUS_INVALID);
+        cn.iocoder.yudao.framework.common.exception.ServiceException failure = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> projectCostLedgerService.createForNewlyApprovedMaterialRequisition(requisition, new BigDecimal("6.00"), LocalDate.of(2026, 7, 5), 30L));
+        assertEquals("领料审批失败：来源单据、项目归属、状态或实际出库日期无效", failure.getMessage());
     }
 
     @Test
@@ -202,6 +222,7 @@ class ProjectCostLedgerServiceImplTest extends BaseMockitoUnitTest {
                 .reason("尺寸返修")
                 .build();
         rework.setFinishTime(LocalDateTime.of(2026, 7, 9, 10, 30));
+        rework.setFeeDate(LocalDate.now().plusDays(3));
         doAnswer(invocation -> {
             ProjectCostLedgerDO ledger = invocation.getArgument(0);
             ledger.setId(103L);
@@ -217,9 +238,9 @@ class ProjectCostLedgerServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(ProjectBizTypeConstants.REWORK_RECORD, ledger.getSourceType());
         assertEquals(40L, ledger.getSourceId());
         assertEquals(20L, ledger.getProjectId());
-        assertEquals("rework", ledger.getCostType());
+        assertEquals("labor", ledger.getCostType());
         assertBigDecimal("88.50", ledger.getAmount());
-        assertEquals(LocalDate.of(2026, 7, 9), ledger.getOccurDate());
+        assertEquals(LocalDate.now().plusDays(3), ledger.getOccurDate());
         assertEquals("尺寸返修", ledger.getRemark());
     }
 
@@ -267,13 +288,13 @@ class ProjectCostLedgerServiceImplTest extends BaseMockitoUnitTest {
         ProjectCostLedgerPageReqVO pageReqVO = new ProjectCostLedgerPageReqVO();
         PageResult<ProjectCostLedgerDO> pageResult = new PageResult<>(
                 Collections.singletonList(ProjectCostLedgerDO.builder().id(100L).build()), 1L);
-        when(projectCostLedgerMapper.selectPage(eq(pageReqVO))).thenReturn(pageResult);
+        when(projectCostLedgerMapper.selectPage(eq(pageReqVO), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(pageResult);
 
         PageResult<ProjectCostLedgerDO> result = projectCostLedgerService.getCostLedgerPage(pageReqVO);
 
         assertEquals(1L, result.getTotal());
         assertEquals(100L, result.getList().get(0).getId());
-        verify(projectCostLedgerMapper).selectPage(eq(pageReqVO));
+        verify(projectCostLedgerMapper).selectPage(eq(pageReqVO), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
     }
 
     private void assertBigDecimal(String expected, BigDecimal actual) {

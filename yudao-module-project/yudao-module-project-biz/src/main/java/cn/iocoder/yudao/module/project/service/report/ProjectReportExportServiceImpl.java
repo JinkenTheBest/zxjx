@@ -61,6 +61,12 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
     @Override
     public ProjectReportExportResult exportReport(ProjectReportExportReqVO reqVO) {
         String reportCode = normalizeReportCode(reqVO == null ? null : reqVO.getReportCode());
+        ProjectReportMonthRange period = ProjectReportMonthRange.of(reportCode,
+                reqVO == null ? null : reqVO.getStartMonth(), reqVO == null ? null : reqVO.getEndMonth());
+        Long projectId = reqVO == null ? null : reqVO.getProjectId();
+        if (projectId != null && (projectId <= 0 || !("expense".equals(reportCode) || "cost_structure".equals(reportCode)))) {
+            throw new cn.iocoder.yudao.framework.common.exception.ServiceException(400, "报表项目筛选：项目无效或当前报表不支持选择项目");
+        }
         switch (reportCode) {
             case "project_progress":
                 return new ProjectReportExportResult("项目进度.xls", SHEET_NAME, buildProjectProgressRows());
@@ -71,13 +77,13 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
             case "profit_rank":
                 return new ProjectReportExportResult("利润排行.xls", SHEET_NAME, buildProfitRankRows());
             case "work_hours":
-                return new ProjectReportExportResult("工时统计.xls", SHEET_NAME, buildWorkHoursRows());
+                return new ProjectReportExportResult("报工统计.xls", SHEET_NAME, buildWorkHoursRows());
             case "material":
-                return new ProjectReportExportResult("领料统计.xls", SHEET_NAME, buildMaterialRows());
+                return new ProjectReportExportResult("领料统计.xls", SHEET_NAME, buildMaterialRows(period));
             case "expense":
-                return new ProjectReportExportResult("费用统计.xls", SHEET_NAME, buildExpenseRows());
+                return new ProjectReportExportResult("费用统计.xls", SHEET_NAME, buildExpenseRows(period, projectId));
             case "cost_structure":
-                return new ProjectReportExportResult("成本结构.xls", SHEET_NAME, buildCostStructureRows());
+                return new ProjectReportExportResult("成本结构.xls", SHEET_NAME, buildCostStructureRows(period, projectId));
             case "receipt_trend":
                 return new ProjectReportExportResult("回款趋势.xls", SHEET_NAME, buildReceiptTrendRows());
             case "overdue_projects":
@@ -87,7 +93,7 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
             case "rework_stats":
                 return new ProjectReportExportResult("返工统计.xls", SHEET_NAME, buildReworkStatsRows());
             case "capacity_stats":
-                return new ProjectReportExportResult("产能统计.xls", SHEET_NAME, buildCapacityStatsRows());
+                return new ProjectReportExportResult("工序生产统计.xls", SHEET_NAME, buildCapacityStatsRows());
             case "customer_trend":
                 return new ProjectReportExportResult("客户趋势.xls", SHEET_NAME, buildCustomerTrendRows());
             case "monthly_cutoff":
@@ -192,38 +198,25 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
                 : adminUserApi.getUserMap(userIds).values().stream().filter(user -> StringUtils.hasText(user.getNickname()))
                 .collect(Collectors.toMap(AdminUserRespDTO::getId, AdminUserRespDTO::getNickname));
         List<ProjectReportExportRowRespVO> rows = new ArrayList<>();
-        emptyIfNull(workHours.getProjectWorkHoursList()).forEach(project -> rows.add(row("工时统计", "项目")
-                .setProjectCode(project.getProjectCode())
-                .setProjectName(project.getProjectName())
-                .setMetricName("工时")
-                .setMetricValue(value(project.getWorkHours()))
-                .setMetricUnit("小时")
-                .setRemark("报工数量: " + value(project.getReportCount()))
-                .setAttributes(attributes("work_hours", project.getWorkHours(),
-                        "report_count", project.getReportCount()))));
-        emptyIfNull(workHours.getDeptWorkHoursList()).forEach(dept -> rows.add(row("工时统计", "部门")
-                .setItemName(deptNames.getOrDefault(dept.getDeptId(), dept.getDeptId() == null ? "" : "名称不可用"))
-                .setMetricName("工时")
-                .setMetricValue(value(dept.getWorkHours()))
-                .setMetricUnit("小时")
-                .setRemark("报工数量: " + value(dept.getReportCount()))
-                .setAttributes(attributes("department_name",
-                        deptNames.getOrDefault(dept.getDeptId(), dept.getDeptId() == null ? "" : "名称不可用"),
-                        "work_hours", dept.getWorkHours(), "report_count", dept.getReportCount()))));
-        emptyIfNull(workHours.getUserWorkHoursList()).forEach(user -> rows.add(row("工时统计", "人员")
-                .setItemName(userNames.getOrDefault(user.getUserId(), user.getUserId() == null ? "" : "名称不可用"))
-                .setMetricName("工时")
-                .setMetricValue(value(user.getWorkHours()))
-                .setMetricUnit("小时")
-                .setRemark("报工数量: " + value(user.getReportCount()))
-                .setAttributes(attributes("user_name",
-                        userNames.getOrDefault(user.getUserId(), user.getUserId() == null ? "" : "名称不可用"),
-                        "work_hours", user.getWorkHours(), "report_count", user.getReportCount()))));
+        emptyIfNull(workHours.getProjectWorkHoursList()).forEach(project -> rows.add(quantityRow("报工统计", "项目", project)));
+        emptyIfNull(workHours.getDeptWorkHoursList()).forEach(dept -> {
+            String name = deptNames.getOrDefault(dept.getDeptId(), dept.getDeptId() == null ? "" : "名称不可用");
+            ProjectReportExportRowRespVO row = quantityRow("报工统计", "部门", dept).setItemName(name);
+            row.getAttributes().put("department_name", name);
+            rows.add(row);
+        });
+        emptyIfNull(workHours.getUserWorkHoursList()).forEach(user -> {
+            String name = userNames.getOrDefault(user.getUserId(), user.getUserId() == null ? "" : "名称不可用");
+            ProjectReportExportRowRespVO row = quantityRow("报工统计", "人员", user).setItemName(name);
+            row.getAttributes().put("user_name", name);
+            rows.add(row);
+        });
         return rows;
     }
 
-    private List<ProjectReportExportRowRespVO> buildMaterialRows() {
-        ProjectDashboardMaterialRespVO material = projectDashboardService.getMaterial();
+    private List<ProjectReportExportRowRespVO> buildMaterialRows(ProjectReportMonthRange period) {
+        ProjectDashboardMaterialRespVO material = period.getStart() == null ? projectDashboardService.getMaterial()
+                : projectDashboardService.getMaterial(period.getStart(), period.getEndExclusive());
         List<ProjectReportExportRowRespVO> rows = new ArrayList<>();
         emptyIfNull(material.getProjectMaterialList()).forEach(project -> rows.add(row("领料统计", "项目")
                 .setProjectCode(project.getProjectCode())
@@ -252,8 +245,10 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
         return rows;
     }
 
-    private List<ProjectReportExportRowRespVO> buildExpenseRows() {
-        ProjectDashboardExpenseRespVO expense = projectDashboardService.getExpense();
+    private List<ProjectReportExportRowRespVO> buildExpenseRows(ProjectReportMonthRange period, Long projectId) {
+        ProjectDashboardExpenseRespVO expense = projectId != null ? projectDashboardService.getExpense(period.getStart(), period.getEndExclusive(), projectId)
+                : period.getStart() == null ? projectDashboardService.getExpense()
+                : projectDashboardService.getExpense(period.getStart(), period.getEndExclusive());
         List<ProjectReportExportRowRespVO> rows = new ArrayList<>();
         emptyIfNull(expense.getProjectExpenseList()).forEach(project -> rows.add(row("费用统计", "项目")
                 .setProjectCode(project.getProjectCode())
@@ -274,8 +269,10 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
         return rows;
     }
 
-    private List<ProjectReportExportRowRespVO> buildCostStructureRows() {
-        ProjectDashboardCostStructureRespVO costStructure = projectDashboardService.getCostStructure();
+    private List<ProjectReportExportRowRespVO> buildCostStructureRows(ProjectReportMonthRange period, Long projectId) {
+        ProjectDashboardCostStructureRespVO costStructure = projectId != null ? projectDashboardService.getCostStructure(period.getStart(), period.getEndExclusive(), projectId)
+                : period.getStart() == null ? projectDashboardService.getCostStructure()
+                : projectDashboardService.getCostStructure(period.getStart(), period.getEndExclusive());
         List<ProjectReportExportRowRespVO> rows = new ArrayList<>();
         emptyIfNull(costStructure.getCostTypeStructureList()).forEach(item -> rows.add(row("成本结构", "成本类型")
                 .setItemName(item.getStructureType())
@@ -284,7 +281,6 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
                 .setMetricUnit("元")
                 .setRemark("台账数量: " + value(item.getLedgerCount()))
                 .setAttributes(attributes("cost_type", item.getStructureType(), "amount", item.getAmount(),
-                        "work_hours", item.getWorkHours(),
                         "ledger_count", item.getLedgerCount()))));
         emptyIfNull(costStructure.getSourceTypeStructureList()).forEach(item -> rows.add(row("成本结构", "来源类型")
                 .setItemName(item.getStructureType())
@@ -408,19 +404,12 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
     private List<ProjectReportExportRowRespVO> buildCapacityStatsRows() {
         ProjectDashboardCapacityRespVO capacity = projectDashboardService.getCapacityStats();
         List<ProjectReportExportRowRespVO> rows = new ArrayList<>();
-        emptyIfNull(capacity.getProcessList()).forEach(process -> rows.add(row("产能统计", "工序")
-                .setItemName((defaultString(process.getProcessCode()) + " "
-                        + defaultString(process.getProcessName())).trim())
-                .setMetricName("工时")
-                .setMetricValue(value(process.getWorkHours()))
-                .setMetricUnit("小时")
-                .setRemark("任务数量: " + value(process.getTaskCount())
-                        + ", 完工任务数量: " + value(process.getFinishedTaskCount())
-                        + ", 报工数量: " + value(process.getReportCount()))
-                .setAttributes(attributes("process_code", process.getProcessCode(),
-                        "process_name", process.getProcessName(), "task_count", process.getTaskCount(),
-                        "finished_task_count", process.getFinishedTaskCount(), "report_count", process.getReportCount(),
-                        "work_hours", process.getWorkHours()))));
+        emptyIfNull(capacity.getProcessList()).forEach(process -> {
+            ProjectReportExportRowRespVO row = quantityRow("工序生产统计", "工序", process);
+            row.getAttributes().put("task_count", process.getTaskCount());
+            row.getAttributes().put("finished_task_count", process.getFinishedTaskCount());
+            rows.add(row);
+        });
         return rows;
     }
 
@@ -435,7 +424,7 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
                 .setMetricUnit("元")
                 .setRemark("回款数量: " + value(item.getReceiptCount()))
                 .setAttributes(attributes("receipt_date", item.getReceiptDate(),
-                        "customer_name", item.getCustomerName(), "receipt_amount", item.getReceiptAmount(),
+                          "customer_id", item.getCustomerId(), "customer_name", item.getCustomerName(), "receipt_amount", item.getReceiptAmount(),
                         "receipt_count", item.getReceiptCount()))));
         return rows;
     }
@@ -470,7 +459,49 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
                 .setAttributes(attributes("period_start", cutoff.getPeriodStart(), "period_end", cutoff.getPeriodEnd(),
                         "reconstruction_mode", reconstructionModeName(cutoff.getReconstructionMode()),
                         "approved_receipt_count", cutoff.getApprovedReceiptCount())));
+        if (cutoff.getMonthlyProjectCostAmount() == null || cutoff.getCostPeriodStart() == null
+                || cutoff.getCostPeriodEnd() == null || cutoff.getMonthlyProjectCosts() == null
+                || cutoff.getMonthlyCustomerCosts() == null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "月度成本报表失败：自然月成本数据不完整，请重试");
+        }
+        String costRemark = "自然月：" + cutoff.getCostPeriodStart() + " 至 " + cutoff.getCostPeriodEnd();
+        rows.add(row("月度经营快照", "自然月成本").setBizDate(cutoff.getAsOfDate()).setMetricName("项目成本合计")
+                .setMetricValue(value(cutoff.getMonthlyProjectCostAmount())).setMetricUnit("元").setRemark(costRemark)
+                .setAttributes(attributes("period_start", cutoff.getCostPeriodStart(), "period_end", cutoff.getCostPeriodEnd(),
+                        "amount", value(cutoff.getMonthlyProjectCostAmount()), "monthly_project_cost", value(cutoff.getMonthlyProjectCostAmount()))));
+        cutoff.getMonthlyProjectCosts().forEach(project -> rows.add(row("月度经营快照", "项目成本")
+                .setProjectCode(project.getProjectCode()).setProjectName(project.getProjectName())
+                .setBizDate(cutoff.getAsOfDate()).setMetricName("项目成本").setMetricValue(value(project.getAmount()))
+                .setMetricUnit("元").setRemark(costRemark)
+                .setAttributes(attributes("customer_name", project.getCustomerName(), "amount", value(project.getAmount()),
+                        "period_start", cutoff.getCostPeriodStart(), "period_end", cutoff.getCostPeriodEnd()))));
+        cutoff.getMonthlyCustomerCosts().forEach(customer -> rows.add(row("月度经营快照", "客户成本")
+                .setBizDate(cutoff.getAsOfDate()).setItemName(customer.getCustomerName())
+                .setMetricName("客户成本").setMetricValue(value(customer.getAmount())).setMetricUnit("元").setRemark(costRemark)
+                .setAttributes(attributes("customer_name", customer.getCustomerName(), "amount", value(customer.getAmount()),
+                        "period_start", cutoff.getCostPeriodStart(), "period_end", cutoff.getCostPeriodEnd()))));
         return rows;
+    }
+
+    private ProjectReportExportRowRespVO quantityRow(String reportName, String dimension,
+            ProjectDashboardWorkHoursRespVO.TaskQuantityRespVO task) {
+        return row(reportName, dimension).setProjectCode(task.getProjectCode()).setProjectName(task.getProjectName())
+                .setItemName(task.getProcessName()).setMetricName("本组已报量")
+                .setMetricValue(task.getGroupReportedQty() == null ? null : task.getGroupReportedQty().toPlainString())
+                .setRemark(task.getQuantityError())
+                .setAttributes(attributes("project_id", task.getProjectId() == null ? null : task.getProjectId().toString(),
+                        "project_code", task.getProjectCode(), "project_name", task.getProjectName(),
+                        "process_task_id", task.getProcessTaskId() == null ? null : task.getProcessTaskId().toString(),
+                        "process_code", task.getProcessCode(), "process_name", task.getProcessName(),
+                        "target_qty", quantityValue(task.getTargetQty()), "group_reported_qty", quantityValue(task.getGroupReportedQty()),
+                        "task_reported_qty", quantityValue(task.getTaskReportedQty()),
+                        "task_progress_percent", quantityValue(task.getTaskProgressPercent()),
+                        "quantity_error", task.getQuantityError(), "report_count", task.getReportCount()));
+    }
+
+    private String quantityValue(BigDecimal quantity) {
+        return quantity == null ? null : quantity.toPlainString();
     }
 
     private ProjectReportExportRowRespVO row(String reportName, String dimension) {

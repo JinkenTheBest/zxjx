@@ -54,10 +54,17 @@ public class ProjectWorkReportRespVO implements cn.iocoder.yudao.module.project.
     private BigDecimal workHours;
 
     @Schema(description = "Completed quantity", example = "2.0000")
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
     private BigDecimal completedQty;
 
     @Schema(description = "Process progress after this report", example = "45.0000")
     private BigDecimal progressPercent;
+
+    @Schema(description = "工序当前状态")
+    private String processStatus;
+
+    @Schema(description = "工序当前进度，不是本条报工的历史进度快照")
+    private BigDecimal currentProgressPercent;
 
     @Schema(description = "Report content", example = "Repair done")
     private String reportContent;

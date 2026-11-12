@@ -42,6 +42,36 @@ class ProjectTechnicalPrepareResponseAssemblerTest extends BaseMockitoUnitTest {
     @Mock
     private ProjectOperationLogMapper projectOperationLogMapper;
 
+    @Mock
+    private cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper projectBaseMapper;
+    @Mock
+    private cn.iocoder.yudao.module.project.service.customer.ProjectCustomerAssociationService customerAssociationService;
+
+    @Test
+    void fillProjectFactsWithoutOwnerAndBatchOnlyVisibleProjects() {
+        ProjectTechnicalPrepareRespVO a = new ProjectTechnicalPrepareRespVO();
+        a.setProjectId(10L);
+        ProjectTechnicalPrepareRespVO b = new ProjectTechnicalPrepareRespVO();
+        b.setProjectId(11L);
+        cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO project =
+                cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO.builder()
+                .id(10L).projectCode("P-10").projectName("项目甲").projectType("REPAIR")
+                .customerName("旧名").productQty(new java.math.BigDecimal("12.50")).build();
+        when(projectBaseMapper.selectBatchIds(Arrays.asList(10L, 11L))).thenReturn(Collections.singletonList(project));
+        org.mockito.Mockito.doAnswer(call -> { project.setCustomerName("客户新名"); return null; })
+                .when(customerAssociationService).fillProjectNames(Collections.singletonList(project));
+        assembler.fill(Arrays.asList(a, b));
+        assertEquals("P-10", a.getProjectCode());
+        assertEquals("项目甲", a.getProjectName());
+        assertEquals("REPAIR", a.getProjectType());
+        assertEquals("客户新名", a.getCustomerName());
+        assertEquals(new java.math.BigDecimal("12.50"), a.getProductQty());
+        assertNull(b.getProjectCode());
+        assertNull(b.getCustomerName());
+        verify(projectBaseMapper).selectBatchIds(Arrays.asList(10L, 11L));
+        verifyNoInteractions(adminUserApi);
+    }
+
     @BeforeEach
     void setTenant() {
         TenantContextHolder.setTenantId(1L);

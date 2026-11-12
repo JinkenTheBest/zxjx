@@ -246,12 +246,12 @@ class ProjectContractBindingMySqlIT extends BaseDbUnitTest {
             security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(loginUser);
             security.when(SecurityFrameworkUtils::skipPermissionCheck).thenReturn(false);
 
-            List<Long> visibleIds = projectContractMapper.selectVisibleContractIds(null, null, 0, 20);
-            long visibleTotal = projectContractMapper.selectVisibleContractCount(null, null);
+            List<Long> visibleIds = projectContractMapper.selectVisibleContractIds(null, null, null, 0, 20);
+            long visibleTotal = projectContractMapper.selectVisibleContractCount(null, null, null);
             List<Long> unboundIds = DataPermissionUtils.executeIgnore(
-                    () -> projectContractMapper.selectUnboundContractIds(null, null, 0, 20));
+                    () -> projectContractMapper.selectUnboundContractIds(null, null, null, 0, 20));
             long unboundTotal = DataPermissionUtils.executeIgnore(
-                    () -> projectContractMapper.selectUnboundContractCount(null, null));
+                    () -> projectContractMapper.selectUnboundContractCount(null, null, null));
             ProjectContractPageReqVO pageReqVO = new ProjectContractPageReqVO();
             pageReqVO.setPageNo(1);
             pageReqVO.setPageSize(20);

@@ -1,7 +1,7 @@
 <template>
   <section class="project-approval-trace" aria-label="审批轨迹" :aria-busy="loading">
     <header class="project-approval-trace__header">
-      <h3>{{ businessType === 'outsourcing-order' ? '关联计划审批' : '审批轨迹' }}</h3>
+      <h3>{{ title || (businessType === 'outsourcing-order' ? '关联计划审批' : '审批轨迹') }}</h3>
       <span v-if="trace?.sourceNo">来源单号：{{ trace.sourceNo }}</span>
       <el-button v-if="businessId && !errorMessage" size="small" plain :loading="loading" :disabled="loading" @click="loadTrace">刷新轨迹</el-button>
     </header>
@@ -10,7 +10,7 @@
       <p>{{ errorMessage }}</p>
       <el-button size="small" plain type="primary" @click="loadTrace">重试</el-button>
     </div>
-    <p v-else-if="!businessId" class="project-approval-trace__empty">请选择业务记录</p>
+    <p v-else-if="!businessId && !trace" class="project-approval-trace__empty">请选择业务记录</p>
     <p v-else-if="trace && !trace.started" class="project-approval-trace__empty">尚未发起审批流程</p>
     <template v-else-if="trace">
       <p class="project-approval-trace__status">流程状态：{{ statusLabel(trace.status) }}</p>
@@ -57,7 +57,7 @@ import { formatDisplayDateTime } from '@/utils/dateDisplay'
 import { NodeType } from '@/components/SimpleProcessDesignerV2/src/consts'
 
 defineOptions({ name: 'ProjectApprovalTracePanel' })
-const props = defineProps<{ businessType: ProjectApprovalBusinessType; businessId: string }>()
+const props = defineProps<{ businessType?: ProjectApprovalBusinessType; businessId?: string; traceData?: ProjectApprovalTraceVO; title?: string }>()
 const trace = ref<ProjectApprovalTraceVO>()
 const loading = ref(false)
 const errorMessage = ref('')
@@ -91,7 +91,11 @@ const loadTrace = async () => {
   trace.value = undefined
   errorMessage.value = ''
   loading.value = false
-  if (!props.businessId) return
+  if (props.traceData) {
+    trace.value = props.traceData
+    return
+  }
+  if (!props.businessId || !props.businessType) return
   loading.value = true
   try {
     const result = await ProjectApprovalTraceApi.getTrace(props.businessType, props.businessId)
@@ -107,7 +111,7 @@ const loadTrace = async () => {
   }
 }
 
-watch(() => [props.businessType, props.businessId], loadTrace, { immediate: true, flush: 'sync' })
+watch(() => [props.businessType, props.businessId, props.traceData], loadTrace, { immediate: true, flush: 'sync' })
 onBeforeUnmount(() => { requestSequence += 1 })
 </script>
 

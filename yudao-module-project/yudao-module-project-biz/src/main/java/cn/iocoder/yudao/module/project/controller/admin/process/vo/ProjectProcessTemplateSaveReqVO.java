@@ -59,6 +59,14 @@ public class ProjectProcessTemplateSaveReqVO {
         @DecimalMax(value = "100.0000", message = "Process weight cannot be greater than 100")
         private BigDecimal weightPercent;
 
+        /** 整道工序固定总费用，不是单价。 */
+        private BigDecimal initialLaborAmount;
+        private BigDecimal targetQty;
+        @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
+        private java.time.LocalDate planStartDate;
+        @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
+        private java.time.LocalDate planFinishDate;
+
         @Schema(description = "默认负责部门 ID", example = "200")
         private Long defaultOwnerDeptId;
 

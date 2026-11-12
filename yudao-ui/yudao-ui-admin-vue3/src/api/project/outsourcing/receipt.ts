@@ -70,7 +70,7 @@ export interface ProjectOutsourcingOutputCostAllocationVO {
 export interface ProjectOutsourcingReceiptItemVO extends ProjectOutsourcingReceiptItemReqVO {
   id: string
   receiptId: string
-  materialId: string
+  materialId?: string | null
   materialCodeSnapshot?: string
   materialNameSnapshot?: string
   specModelSnapshot?: string
@@ -83,6 +83,9 @@ export interface ProjectOutsourcingReceiptItemVO extends ProjectOutsourcingRecei
 }
 
 export interface ProjectOutsourcingReceiptVO {
+  productNameSnapshot?: string | null
+  productQtySnapshot?: string | null
+  productUnitSnapshot?: string | null
   projectName?: string
   id: string
   receiptNo: string
@@ -96,6 +99,7 @@ export interface ProjectOutsourcingReceiptVO {
   vendorNameSnapshot?: string
   orderType?: string
   currency?: string
+  virtualFlow?: boolean
   status: ProjectOutsourcingReceiptStatus
   requestId: string
   confirmedBy?: string

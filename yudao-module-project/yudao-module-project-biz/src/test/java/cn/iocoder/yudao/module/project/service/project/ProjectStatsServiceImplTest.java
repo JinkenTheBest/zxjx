@@ -31,10 +31,15 @@ class ProjectStatsServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private ProjectReceiptRecordMapper projectReceiptRecordMapper;
 
+    @org.junit.jupiter.api.BeforeEach void successfulProjectWrite() {
+        org.mockito.Mockito.lenient().when(projectBaseMapper.updateById(
+                org.mockito.ArgumentMatchers.any(ProjectBaseDO.class))).thenReturn(1);
+    }
+
     @Test
     void testRecalculateAll_updatesCostReceiptProfitAndRate() {
         Long projectId = 10L;
-        when(projectBaseMapper.selectById(eq(projectId))).thenReturn(ProjectBaseDO.builder()
+        when(projectBaseMapper.selectByIdForUpdate(eq(projectId))).thenReturn(ProjectBaseDO.builder()
                 .id(projectId).contractAmount(new BigDecimal("100.00")).build());
         when(projectCostLedgerMapper.sumAmountByProjectId(eq(projectId))).thenReturn(new BigDecimal("40.00"));
         when(projectReceiptRecordMapper.sumApprovedAmountByProjectId(eq(projectId))).thenReturn(new BigDecimal("60.00"));
@@ -47,27 +52,29 @@ class ProjectStatsServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(projectId, updateObj.getId());
         assertBigDecimal("40.00", updateObj.getTotalCostAmount());
         assertBigDecimal("60.00", updateObj.getReceivedAmount());
-        assertBigDecimal("60.00", updateObj.getProfitAmount());
-        assertBigDecimal("0.6000", updateObj.getProfitRate());
+        assertBigDecimal("20.00", updateObj.getProfitAmount());
+        assertBigDecimal("0.3333", updateObj.getProfitRate());
     }
 
     @Test
-    void testRecalculateProjectCost_updatesCostOnly() {
+    void testRecalculateProjectCost_updatesCostAndProfit() {
         Long projectId = 10L;
-        when(projectBaseMapper.selectById(eq(projectId))).thenReturn(ProjectBaseDO.builder().id(projectId).build());
+        when(projectBaseMapper.selectByIdForUpdate(eq(projectId))).thenReturn(ProjectBaseDO.builder().id(projectId).build());
         when(projectCostLedgerMapper.sumAmountByProjectId(eq(projectId))).thenReturn(new BigDecimal("88.20"));
+        when(projectBaseMapper.updateById(org.mockito.ArgumentMatchers.any(ProjectBaseDO.class))).thenReturn(1);
 
         projectStatsService.recalculateProjectCost(projectId);
 
         ArgumentCaptor<ProjectBaseDO> projectCaptor = ArgumentCaptor.forClass(ProjectBaseDO.class);
         verify(projectBaseMapper).updateById(projectCaptor.capture());
         assertBigDecimal("88.20", projectCaptor.getValue().getTotalCostAmount());
+        assertBigDecimal("-88.20", projectCaptor.getValue().getProfitAmount());
     }
 
     @Test
-    void testRecalculateProjectProfit_contractZeroUsesZeroRate() {
+    void testRecalculateProjectProfit_receivedZeroUsesZeroRate() {
         Long projectId = 10L;
-        when(projectBaseMapper.selectById(eq(projectId))).thenReturn(ProjectBaseDO.builder()
+        when(projectBaseMapper.selectByIdForUpdate(eq(projectId))).thenReturn(ProjectBaseDO.builder()
                 .id(projectId).contractAmount(BigDecimal.ZERO).totalCostAmount(new BigDecimal("20.00")).build());
 
         projectStatsService.recalculateProjectProfit(projectId);

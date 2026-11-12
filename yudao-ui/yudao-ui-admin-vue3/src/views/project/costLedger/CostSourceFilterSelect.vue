@@ -51,7 +51,9 @@ const options = computed(() => {
     if (!id) continue
     const value = `${row.sourceType}:${id}`
     const type = formatCostSource(row.sourceType)
-    const label = [row.sourceNo || row.sourceDescription || `单号不可用（编号 ${id}）`, type === '未知来源' ? row.sourceType : type, row.projectName].filter(Boolean).join(' · ')
+    const sourceLabel = row.sourceType === 'freight_allocation' && row.sourceDocumentId
+      ? row.sourceDescription || '运费单' : row.sourceNo || row.sourceDescription || '单号不可用'
+    const label = [sourceLabel, type === '未知来源' ? row.sourceType : type, row.projectName].filter(Boolean).join(' · ')
     result.set(value, { value, label, row })
   }
   return [...result.values()]

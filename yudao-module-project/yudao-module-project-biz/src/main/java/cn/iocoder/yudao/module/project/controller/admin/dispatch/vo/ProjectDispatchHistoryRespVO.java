@@ -76,4 +76,9 @@ public class ProjectDispatchHistoryRespVO implements cn.iocoder.yudao.module.pro
     @Schema(description = "备注")
     private String remark;
 
+    private BigDecimal additionalLaborAmount;
+    private java.time.LocalDate feeDate;
+    private java.time.LocalDate occurDate;
+    private String laborMonth;
+    private BigDecimal totalLaborAmount;
 }

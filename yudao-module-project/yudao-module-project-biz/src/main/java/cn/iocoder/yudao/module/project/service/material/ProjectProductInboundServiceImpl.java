@@ -4,6 +4,7 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectProductInboundPageReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectProductInboundSaveReqVO;
@@ -18,6 +19,10 @@ import cn.iocoder.yudao.module.project.enums.ProjectInboundStatusEnum;
 import cn.iocoder.yudao.module.project.service.config.ProjectCustomIndexService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
+import cn.iocoder.yudao.module.project.dal.dataobject.warehouse.ProjectWarehouseDO;
+import cn.iocoder.yudao.module.project.service.warehouse.ProjectWarehouseService;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -27,6 +32,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,12 +46,13 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PRODUCT_I
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PRODUCT_INBOUND_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PRODUCT_INBOUND_QUANTITY_INVALID;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PRODUCT_INBOUND_STATUS_INVALID;
+import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.WAREHOUSE_PARAMETER_INVALID;
 
 @Service
 @Validated
+@Slf4j
 public class ProjectProductInboundServiceImpl implements ProjectProductInboundService {
 
-    private static final String DEFAULT_WAREHOUSE_CODE = "default";
     private static final String OPERATION_LOG_OBJECT_CODE = "project_product_inbound";
     private static final int MAX_REASON_LENGTH = 500;
     private static final BigDecimal MAX_DECIMAL_18_4_EXCLUSIVE = new BigDecimal("100000000000000");
@@ -64,6 +71,10 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
     private ProjectCustomIndexService projectCustomIndexService;
     @Resource
     private ProjectOperationLogService projectOperationLogService;
+    @Resource
+    private ProjectWarehouseService warehouseService;
+    @Resource
+    private ProjectStockInboundBatchService inboundBatchService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -71,13 +82,16 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
         projectFulfillmentProgressService.lockProjectForUpdate(createReqVO.getProjectId());
         validateInboundNoUnique(null, createReqVO.getInboundNo());
         validateInboundItems(createReqVO.getItems());
+        Long currentWarehouseId = requireCurrentWarehouse(createReqVO.getWarehouseId(), "验收入库保存").getId();
+        List<ProjectProductInboundItemDO> items = buildItemList(null, createReqVO.getItems(), currentWarehouseId);
         ProjectProductInboundDO inbound = BeanUtils.toBean(createReqVO, ProjectProductInboundDO.class);
         inbound.setStatus(ProjectInboundStatusEnum.DRAFT.getStatus());
-        inbound.setWarehouseCode(normalizeWarehouseCode(inbound.getWarehouseCode()));
+        inbound.setWarehouseCode(null);
+        inbound.setWarehouseName(null);
         inbound.setTotalQty(sumQty(createReqVO.getItems()));
         requireSingleRowWrite("createProductInbound.insertInbound", projectProductInboundMapper.insert(inbound));
-        insertItems("createProductInbound.insertItems",
-                buildItemList(inbound.getId(), createReqVO.getItems()));
+        items.forEach(item -> item.setInboundId(inbound.getId()));
+        insertItems("createProductInbound.insertItems", items);
         projectCustomIndexService.refreshIndex(ProjectBizTypeConstants.PRODUCT_INBOUND, inbound.getId(),
                 createReqVO.getCustomData());
         return inbound.getId();
@@ -91,18 +105,28 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
         validateDraft(dbInbound);
         validateInboundNoUnique(updateReqVO.getId(), updateReqVO.getInboundNo());
         validateInboundItems(updateReqVO.getItems());
-        ProjectProductInboundDO updateObj = BeanUtils.toBean(updateReqVO, ProjectProductInboundDO.class);
-        updateObj.setStatus(dbInbound.getStatus());
-        updateObj.setWarehouseCode(normalizeWarehouseCode(updateObj.getWarehouseCode()));
-        updateObj.setTotalQty(sumQty(updateReqVO.getItems()));
-        requireSingleRowWrite("updateProductInbound.updateInbound",
-                projectProductInboundMapper.updateById(updateObj));
+        Long currentWarehouseId = requireCurrentWarehouse(updateReqVO.getWarehouseId(), "验收入库编辑").getId();
         List<ProjectProductInboundItemDO> oldItems =
                 projectProductInboundItemMapper.selectListByInboundId(updateReqVO.getId());
+        validateItemNotEmpty(oldItems);
+        for (ProjectProductInboundItemDO oldItem : oldItems) {
+            validateCurrentWarehouseMatch(oldItem.getWarehouseId(), currentWarehouseId, "验收入库编辑原单");
+        }
+        validateItemWarehouses(oldItems, "验收入库编辑原单");
+        List<ProjectProductInboundItemDO> items = buildItemList(updateReqVO.getId(), updateReqVO.getItems(), currentWarehouseId);
+        ProjectProductInboundDO updateObj = BeanUtils.toBean(updateReqVO, ProjectProductInboundDO.class);
+        updateObj.setStatus(dbInbound.getStatus());
+        updateObj.setWarehouseCode(null);
+        updateObj.setWarehouseName(null);
+        updateObj.setTotalQty(sumQty(updateReqVO.getItems()));
+        requireSingleRowWrite("updateProductInbound.updateInbound",
+                projectProductInboundMapper.update(updateObj, new LambdaUpdateWrapper<ProjectProductInboundDO>()
+                        .eq(ProjectProductInboundDO::getId, updateObj.getId())
+                        .set(ProjectProductInboundDO::getWarehouseCode, null)
+                        .set(ProjectProductInboundDO::getWarehouseName, null)));
         requireAffectedRows("updateProductInbound.deleteItems",
                 projectProductInboundItemMapper.deleteByInboundId(updateReqVO.getId()), oldItems.size());
-        insertItems("updateProductInbound.insertItems",
-                buildItemList(updateReqVO.getId(), updateReqVO.getItems()));
+        insertItems("updateProductInbound.insertItems", items);
         projectCustomIndexService.refreshIndex(ProjectBizTypeConstants.PRODUCT_INBOUND, updateReqVO.getId(),
                 updateReqVO.getCustomData());
     }
@@ -128,25 +152,39 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
     public void confirmProductInbound(Long id, Long operatorUserId) {
         validateOperatorUserId(operatorUserId);
         ProjectProductInboundDO snapshot = validateProductInboundExists(id);
-        if (ObjectUtil.equal(ProjectInboundStatusEnum.CONFIRMED.getStatus(), snapshot.getStatus())) {
-            return;
-        }
-        validateDraft(snapshot);
+        if (ObjectUtil.notEqual(ProjectInboundStatusEnum.CONFIRMED.getStatus(), snapshot.getStatus())) validateDraft(snapshot);
         projectFulfillmentProgressService.lockProjectForUpdate(snapshot.getProjectId());
         ProjectProductInboundDO inbound = validateProductInboundExistsForUpdate(id);
         if (ObjectUtil.notEqual(snapshot.getProjectId(), inbound.getProjectId())) {
             throw exception(PRODUCT_INBOUND_STATUS_INVALID);
         }
         if (ObjectUtil.equal(ProjectInboundStatusEnum.CONFIRMED.getStatus(), inbound.getStatus())) {
+            List<ProjectProductInboundItemDO> existingItems = projectProductInboundItemMapper.selectListByInboundId(id);
+            validateItemNotEmpty(existingItems);
+            inboundBatchService.requireExistingForInbound(ProjectBizTypeConstants.PRODUCT_INBOUND, id,
+                    existingItems.get(0).getWarehouseId());
             return;
         }
         validateDraft(inbound);
         List<ProjectProductInboundItemDO> items = projectProductInboundItemMapper.selectListByInboundId(id);
         validateItemNotEmpty(items);
         projectFulfillmentProgressService.validateInboundReady(inbound.getProjectId(), items);
+        validateItemWarehouses(items, "验收入库确认");
+        for (ProjectProductInboundItemDO item : items) {
+            validateCurrentWarehouseMatch(item.getWarehouseId(), items.get(0).getWarehouseId(), "验收入库确认");
+            validateUnitPrice(item.getUnitPrice());
+            if (item.getAmount() == null || item.getQty().multiply(item.getUnitPrice()).compareTo(item.getAmount()) != 0) {
+                throw inboundPriceFailure("原明细金额与数量乘单价不一致，请核对原单精度");
+            }
+        }
+        // 先持全部物料锁，再写任何库存流水；同仓各单采用稳定物料顺序。
+        items.sort(Comparator.comparing(ProjectProductInboundItemDO::getMaterialId).thenComparing(ProjectProductInboundItemDO::getId));
+        for (Long materialId : items.stream().map(ProjectProductInboundItemDO::getMaterialId).distinct().collect(Collectors.toList())) {
+            if (projectMaterialMapper.selectByIdForUpdate(materialId) == null) throw exception(MATERIAL_NOT_EXISTS);
+        }
         Map<String, Object> beforeSnapshot = buildInboundSnapshot(inbound, items);
         for (ProjectProductInboundItemDO item : items) {
-            inboundProduct(inbound, item);
+            inboundProduct(inbound, item, operatorUserId);
         }
         LocalDateTime confirmTime = LocalDateTime.now();
         String idempotencyKey = ProjectBizTypeConstants.PRODUCT_INBOUND + ":" + id;
@@ -160,6 +198,8 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
         if (updatedRows != 1) {
             throw exception(PRODUCT_INBOUND_STATUS_INVALID);
         }
+        inboundBatchService.createForNewlyConfirmedInbound(ProjectBizTypeConstants.PRODUCT_INBOUND, id,
+                items.get(0).getWarehouseId());
         projectFulfillmentProgressService.reconcileAfterInbound(inbound.getProjectId(), operatorUserId);
         Map<String, Object> afterSnapshot = buildInboundSnapshot(inbound, items);
         afterSnapshot.put("status", ProjectInboundStatusEnum.CONFIRMED.getStatus());
@@ -170,7 +210,7 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
                 null, beforeSnapshot, afterSnapshot);
     }
 
-    private void inboundProduct(ProjectProductInboundDO inbound, ProjectProductInboundItemDO item) {
+    private void inboundProduct(ProjectProductInboundDO inbound, ProjectProductInboundItemDO item, Long operatorUserId) {
         ProjectMaterialDO material = projectMaterialMapper.selectById(item.getMaterialId());
         if (material == null) {
             throw exception(MATERIAL_NOT_EXISTS);
@@ -183,12 +223,13 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
                 .bizNo(inbound.getInboundNo())
                 .bizId(inbound.getId())
                 .bizItemId(item.getId())
-                .warehouseCode(normalizeWarehouseCode(inbound.getWarehouseCode()))
-                .warehouseName(inbound.getWarehouseName())
+                .warehouseCode(item.getWarehouseCode())
+                .warehouseName(item.getWarehouseName())
                 .unit(item.getUnit())
                 .qty(defaultDecimal(item.getQty()))
                 .unitPrice(unitPrice)
                 .amount(defaultAmount(item.getAmount(), item.getQty(), unitPrice))
+                .operatorUserId(operatorUserId)
                 .idempotencyKey(buildStockIdempotencyKey(ProjectBizTypeConstants.PRODUCT_INBOUND, inbound.getId(),
                         item))
                 .build());
@@ -217,9 +258,10 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
         }
         List<ProjectProductInboundItemDO> items = projectProductInboundItemMapper.selectListByInboundId(id);
         validateItemNotEmpty(items);
+        validateItemWarehouses(items, "验收入库冲销");
         Map<String, Object> beforeSnapshot = buildInboundSnapshot(inbound, items);
         for (ProjectProductInboundItemDO item : items) {
-            reverseInboundProduct(inbound, item);
+            reverseInboundProduct(inbound, item, operatorUserId);
         }
         int updatedRows = projectProductInboundMapper.updateById(ProjectProductInboundDO.builder()
                 .id(id)
@@ -239,7 +281,8 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
                 reason, beforeSnapshot, afterSnapshot);
     }
 
-    private void reverseInboundProduct(ProjectProductInboundDO inbound, ProjectProductInboundItemDO item) {
+    private void reverseInboundProduct(ProjectProductInboundDO inbound, ProjectProductInboundItemDO item,
+            Long operatorUserId) {
         ProjectMaterialDO material = projectMaterialMapper.selectById(item.getMaterialId());
         if (material == null) {
             throw exception(MATERIAL_NOT_EXISTS);
@@ -252,8 +295,8 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
                 .bizNo(inbound.getInboundNo())
                 .bizId(inbound.getId())
                 .bizItemId(item.getId())
-                .warehouseCode(normalizeWarehouseCode(inbound.getWarehouseCode()))
-                .warehouseName(inbound.getWarehouseName())
+                .warehouseCode(item.getWarehouseCode())
+                .warehouseName(item.getWarehouseName())
                 .unit(item.getUnit())
                 .qty(defaultDecimal(item.getQty()))
                 .unitPrice(unitPrice)
@@ -261,23 +304,66 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
                 .idempotencyKey(buildReverseStockIdempotencyKey(ProjectBizTypeConstants.PRODUCT_INBOUND,
                         inbound.getId(), item))
                 .reverseFlag(true)
+                .operatorUserId(operatorUserId)
                 .reverseSourceIdempotencyKey(buildStockIdempotencyKey(ProjectBizTypeConstants.PRODUCT_INBOUND,
                         inbound.getId(), item))
                 .build());
     }
 
     private List<ProjectProductInboundItemDO> buildItemList(Long inboundId,
-            List<ProjectProductInboundSaveReqVO.Item> items) {
+            List<ProjectProductInboundSaveReqVO.Item> items, Long currentWarehouseId) {
         return items.stream().map(item -> {
+            validateCurrentWarehouseMatch(item.getWarehouseId(), currentWarehouseId, "验收入库明细保存");
+            ProjectWarehouseDO warehouse = warehouseService.requireAvailable(item.getWarehouseId(), "验收入库明细保存");
             ProjectMaterialDO material = validateMaterialExists(item.getMaterialId());
             BigDecimal unitPrice = defaultUnitPrice(item.getUnitPrice(), material.getReferencePrice());
+            validateUnitPrice(unitPrice);
             ProjectProductInboundItemDO itemDO = BeanUtils.toBean(item, ProjectProductInboundItemDO.class);
             itemDO.setId(null);
             itemDO.setInboundId(inboundId);
+            itemDO.setWarehouseId(warehouse.getId());
+            itemDO.setWarehouseCode(warehouse.getCode());
+            itemDO.setWarehouseName(warehouse.getName());
             itemDO.setUnitPrice(unitPrice);
             itemDO.setAmount(calculateAmount(item.getQty(), unitPrice));
             return itemDO;
         }).collect(Collectors.toList());
+    }
+
+    private ProjectWarehouseDO requireCurrentWarehouse(String warehouseId, String node) {
+        if (StrUtil.isBlank(warehouseId)) {
+            log.warn("{}失败：未选择当前仓库", node);
+            throw exception(WAREHOUSE_PARAMETER_INVALID, node, "请选择当前仓库");
+        }
+        Long currentWarehouseId;
+        try {
+            currentWarehouseId = Long.valueOf(warehouseId);
+        } catch (NumberFormatException ex) {
+            log.warn("{}失败：当前仓库编号格式不正确", node);
+            throw exception(WAREHOUSE_PARAMETER_INVALID, node, "当前仓库编号格式不正确");
+        }
+        return warehouseService.requireAvailable(currentWarehouseId, node);
+    }
+
+    private void validateCurrentWarehouseMatch(Long warehouseId, Long currentWarehouseId, String node) {
+        if (ObjectUtil.notEqual(warehouseId, currentWarehouseId)) {
+            log.warn("{}失败：明细仓库与当前仓库不一致", node);
+            throw exception(WAREHOUSE_PARAMETER_INVALID, node, "明细仓库与当前仓库不一致，请核对原单");
+        }
+    }
+
+    private void validateItemWarehouses(List<ProjectProductInboundItemDO> items, String node) {
+        Map<Long, ProjectWarehouseDO> warehouses = warehouseService.requireAvailableInOrder(
+                items.stream().map(ProjectProductInboundItemDO::getWarehouseId).collect(Collectors.toList()), node);
+        for (int index = 0; index < items.size(); index++) {
+            ProjectProductInboundItemDO item = items.get(index);
+            String itemNode = node + "第" + (index + 1) + "行";
+            ProjectWarehouseDO warehouse = warehouses.get(item.getWarehouseId());
+            if (!ObjectUtil.equal(warehouse.getCode(), item.getWarehouseCode())) {
+                log.warn("{}失败：明细仓库标识不一致，明细编号={}", itemNode, item.getId());
+                throw exception(WAREHOUSE_PARAMETER_INVALID, itemNode, "明细仓库标识不一致，请重新核对单据");
+            }
+        }
     }
 
     private void insertItems(String operation, List<ProjectProductInboundItemDO> items) {
@@ -355,6 +441,9 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
         snapshot.put("inboundId", item.getInboundId());
         snapshot.put("acceptanceRecordId", item.getAcceptanceRecordId());
         snapshot.put("materialId", item.getMaterialId());
+        snapshot.put("warehouseId", item.getWarehouseId());
+        snapshot.put("warehouseCode", item.getWarehouseCode());
+        snapshot.put("warehouseName", item.getWarehouseName());
         snapshot.put("productName", item.getProductName());
         snapshot.put("specModel", item.getSpecModel());
         snapshot.put("unit", item.getUnit());
@@ -431,7 +520,19 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
     }
 
     private BigDecimal calculateAmount(BigDecimal qty, BigDecimal unitPrice) {
-        return defaultDecimal(qty).multiply(defaultDecimal(unitPrice)).setScale(2, RoundingMode.HALF_UP);
+        return defaultDecimal(qty).multiply(defaultDecimal(unitPrice));
+    }
+
+    private void validateUnitPrice(BigDecimal price) {
+        if (price == null || price.signum() < 0 || price.scale() > 8
+                || price.compareTo(new BigDecimal("10000000000000000")) >= 0) {
+            throw inboundPriceFailure("单价必须非负，最多16位整数和8位小数");
+        }
+    }
+
+    private ServiceException inboundPriceFailure(String reason) {
+        log.warn("验收入库计价失败：{}", reason);
+        return new ServiceException(400, "验收入库计价失败：" + reason);
     }
 
     private BigDecimal defaultUnitPrice(BigDecimal unitPrice, BigDecimal referencePrice) {
@@ -454,10 +555,6 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
                 .map(ProjectProductInboundSaveReqVO.Item::getQty)
                 .map(this::defaultDecimal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-    }
-
-    private String normalizeWarehouseCode(String warehouseCode) {
-        return warehouseCode == null || warehouseCode.trim().isEmpty() ? DEFAULT_WAREHOUSE_CODE : warehouseCode;
     }
 
     private String buildStockIdempotencyKey(String bizType, Long bizId, ProjectProductInboundItemDO item) {

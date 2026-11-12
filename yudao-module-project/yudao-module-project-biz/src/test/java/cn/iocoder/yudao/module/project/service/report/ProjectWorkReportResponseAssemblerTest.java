@@ -51,9 +51,9 @@ class ProjectWorkReportResponseAssemblerTest extends BaseMockitoUnitTest {
         when(projectBaseMapper.selectNamesByAuthorizedIds(Collections.singletonList(10L)))
                 .thenReturn(Collections.singletonList(ProjectBaseDO.builder().id(10L)
                         .projectName("检修项目").projectCode("XM-10").build()));
-        when(processTaskMapper.selectBatchIds(Collections.singletonList(20L)))
+        when(processTaskMapper.selectFactsByAuthorizedReportTaskIds(Collections.singletonList(20L)))
                 .thenReturn(Collections.singletonList(ProjectProcessTaskDO.builder().id(20L)
-                        .projectId(10L).processName("装配").build()));
+                        .projectId(10L).processName("装配").status("finished").progressPercent(new BigDecimal("100")).build()));
         when(adminUserApi.getUserMap(Collections.singletonList(30L)))
                 .thenReturn(Collections.singletonMap(30L, user));
         when(deptApi.getDeptMap(Collections.singletonList(40L)))
@@ -66,6 +66,8 @@ class ProjectWorkReportResponseAssemblerTest extends BaseMockitoUnitTest {
             assertEquals("检修项目", response.getProjectName());
             assertEquals("XM-10", response.getProjectCode());
             assertEquals("装配", response.getProcessName());
+            assertEquals("finished", response.getProcessStatus());
+            assertEquals(new BigDecimal("100"), response.getCurrentProgressPercent());
             assertEquals("报工人", response.getReportUserName());
             assertEquals("报工部门", response.getReportDeptName());
             assertEquals(20L, response.getProcessTaskId());
@@ -76,7 +78,7 @@ class ProjectWorkReportResponseAssemblerTest extends BaseMockitoUnitTest {
             assertEquals("normal", response.getStatus());
         }
         verify(projectBaseMapper).selectNamesByAuthorizedIds(Collections.singletonList(10L));
-        verify(processTaskMapper).selectBatchIds(Collections.singletonList(20L));
+        verify(processTaskMapper).selectFactsByAuthorizedReportTaskIds(Collections.singletonList(20L));
         verify(adminUserApi).getUserMap(Collections.singletonList(30L));
         verify(deptApi).getDeptMap(Collections.singletonList(40L));
         verifyNoMoreInteractions(projectBaseMapper, processTaskMapper, adminUserApi, deptApi);
@@ -98,7 +100,7 @@ class ProjectWorkReportResponseAssemblerTest extends BaseMockitoUnitTest {
     void assemble_unavailableRelationsRemainUnnamedWithoutFallbackQuery() {
         when(projectBaseMapper.selectNamesByAuthorizedIds(Collections.singletonList(10L)))
                 .thenReturn(Collections.emptyList());
-        when(processTaskMapper.selectBatchIds(Collections.singletonList(20L)))
+        when(processTaskMapper.selectFactsByAuthorizedReportTaskIds(Collections.singletonList(20L)))
                 .thenReturn(Collections.emptyList());
         when(adminUserApi.getUserMap(Collections.singletonList(30L))).thenReturn(Collections.emptyMap());
         when(deptApi.getDeptMap(Collections.singletonList(40L))).thenReturn(Collections.emptyMap());
@@ -110,7 +112,7 @@ class ProjectWorkReportResponseAssemblerTest extends BaseMockitoUnitTest {
         assertNull(response.getReportUserName());
         assertNull(response.getReportDeptName());
         assertEquals(20L, response.getProcessTaskId());
-        verify(processTaskMapper).selectBatchIds(Collections.singletonList(20L));
+        verify(processTaskMapper).selectFactsByAuthorizedReportTaskIds(Collections.singletonList(20L));
         verifyNoMoreInteractions(processTaskMapper);
     }
 

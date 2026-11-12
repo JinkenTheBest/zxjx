@@ -7,13 +7,13 @@
           <span aria-hidden="true"><Icon icon="ep:document-checked" :size="25" /></span>
           <div>
             <h1>外协对账</h1>
-            <small>汇总服务费用、损耗责任与调整项，确认后冻结结算事实，冲销时保留完整反向链路。</small>
+            <small>按修好返回数量核算服务费用，确认后冻结结算事实，冲销保留完整记录。</small>
           </div>
         </div>
       </div>
       <div class="outsourcing-hero__actions">
         <div class="outsourcing-hero__context">
-          <span>业务上下文</span><strong>费用与损耗结算</strong><small>应付口径可审计、可追溯</small>
+          <span>业务上下文</span><strong>维修服务费结算</strong><small>应付口径可审计、可追溯</small>
         </div>
         <el-button
           type="primary"
@@ -121,7 +121,7 @@
         <el-table-column align="center" fixed="right" label="操作" width="300">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row.id)">详情</el-button>
-            <template v-if="row.status === 'DRAFT'">
+            <template v-if="row.virtualFlow === true && row.status === 'DRAFT'">
               <el-button
                 :disabled="actionLoading"
                 link
@@ -148,7 +148,7 @@
               >
             </template>
             <el-button
-              v-if="row.status === 'CONFIRMED'"
+              v-if="row.virtualFlow === true && row.status === 'CONFIRMED'"
               :disabled="actionLoading"
               link
               type="warning"
@@ -197,7 +197,7 @@
           <span>{{ formMode === 'create' ? 'NEW RECONCILIATION' : 'RECONCILIATION UPDATE' }}</span>
           <strong>{{ formMode === 'create' ? '建立外协对账草稿' : '更新外协对账草稿' }}</strong>
         </div>
-        <p>服务费由订单与收货事实计算；这里只登记调整项与损耗责任，保存失败会保留当前内容。</p>
+        <p>服务费按已确认修好返回数量计算；保留现有调整项，保存失败会保留当前内容。</p>
       </div>
       <el-alert
         v-if="formErrorMessage"
@@ -225,7 +225,7 @@
           </el-col>
           <el-col :span="12">
             <el-form-item label="外协订单" prop="orderId">
-              <ProjectOutsourcingOrderSelect
+              <ProjectOutsourcingOrderSelect writable-only
                 :model-value="formData.orderId"
                 :disabled="formMode === 'update'"
                 class="!w-100%"
@@ -239,7 +239,7 @@
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="调整原因">
+            <el-form-item label="调整原因" prop="adjustmentReason">
               <el-input v-model="formData.adjustmentReason" placeholder="存在非零调整时必填" />
             </el-form-item>
           </el-col>
@@ -249,50 +249,7 @@
         </el-form-item>
         </section>
 
-        <section class="outsourcing-form__section outsourcing-form__section--table">
-        <div class="outsourcing-form__section-heading">
-          <div><span>02</span><div><h3>损耗明细</h3><p>逐项明确损耗数量、责任方与原因。</p></div></div>
-          <el-button plain type="primary" @click="addLoss">
-            <Icon class="mr-5px" icon="ep:plus" />添加损耗
-          </el-button>
-        </div>
-        <div class="outsourcing-wide-table">
-        <el-table :data="formData.losses" border empty-text="无损耗明细" size="small">
-          <el-table-column align="center" label="订单明细" min-width="250">
-            <template #default="{ row }">
-              <ProjectOutsourcingOrderItemSelect
-                v-model="row.orderItemId"
-                :order-id="formData.orderId"
-                class="!w-100%"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column label="损耗数量" min-width="140">
-            <template #default="{ row }"
-              ><el-input v-model="row.quantity" placeholder="0.0000"
-            /></template>
-          </el-table-column>
-          <el-table-column label="责任方" width="130">
-            <template #default="{ row }">
-              <el-select v-model="row.responsibility" class="!w-100%">
-                <el-option label="公司" value="COMPANY" />
-                <el-option label="供应商" value="VENDOR" />
-              </el-select>
-            </template>
-          </el-table-column>
-          <el-table-column label="损耗原因" min-width="260">
-            <template #default="{ row }">
-              <el-input v-model="row.reason" />
-            </template>
-          </el-table-column>
-          <el-table-column align="center" label="操作" width="70">
-            <template #default="{ $index }">
-              <el-button link type="danger" @click="removeLoss($index)">删除</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-        </div>
-        </section>
+        <el-alert title="服务费按修好数量计算；发出数量须等于修好与未修好返回合计，不登记损耗。" type="info" :closable="false" />
       </el-form>
     </div>
     <template #footer>
@@ -309,7 +266,7 @@
       <div class="outsourcing-drawer-title">
         <span>RECONCILIATION DETAIL</span>
         <strong>{{ detail?.reconciliationNo || '外协对账详情' }}</strong>
-        <small>费用、损耗、库存与成本事实的完整审计视图</small>
+        <small>维修数量、服务费用与历史账务追溯</small>
       </div>
     </template>
     <div v-loading="detailLoading" class="outsourcing-detail min-h-160px">
@@ -319,9 +276,10 @@
         <el-button plain type="primary" @click="retryDetail">重试</el-button>
       </section>
       <template v-else-if="detail">
+        <ReconciliationPreview v-if="detailVisible && detail.virtualFlow && detail.status === 'DRAFT'" :key="detail.id" :reconciliation-id="detail.id" />
         <div class="outsourcing-detail__summary">
           <article><span>当前状态</span><strong>{{ getStatusMeta(detail.status).label }}</strong><small>对账业务状态</small></article>
-          <article><span>应付金额</span><strong>{{ formatDecimalDisplay(detail.payableAmount) }}</strong><small>含调整与供应商扣款</small></article>
+          <article><span>入账应付金额</span><strong>{{ detail.status === 'DRAFT' ? '待确认入账' : formatDecimalDisplay(detail.payableAmount) }}</strong><small>按修好数量计费，含既有调整</small></article>
           <article><span>服务含税</span><strong>{{ formatDecimalDisplay(detail.serviceGrossAmount) }}</strong></article>
         </div>
         <section class="outsourcing-detail__section">
@@ -338,10 +296,10 @@
           <el-descriptions-item label="服务含税">{{ formatDecimalDisplay(detail.serviceGrossAmount) }}</el-descriptions-item>
           <el-descriptions-item label="服务未税">{{ formatDecimalDisplay(detail.serviceNetAmount) }}</el-descriptions-item>
           <el-descriptions-item label="服务税额">{{ formatDecimalDisplay(detail.serviceTaxAmount) }}</el-descriptions-item>
-          <el-descriptions-item label="公司损耗成本">{{
+          <el-descriptions-item v-if="!detail.virtualFlow" label="公司损耗成本">{{
             detail.companyLossCost
           }}</el-descriptions-item>
-          <el-descriptions-item label="供应商损耗扣款">{{
+          <el-descriptions-item v-if="!detail.virtualFlow" label="供应商损耗扣款">{{
             detail.vendorLossDeduction
           }}</el-descriptions-item>
           <el-descriptions-item label="调整金额">{{ formatDecimalDisplay(detail.adjustmentAmount) }}</el-descriptions-item>
@@ -371,23 +329,23 @@
             <template #default="{ row }">{{ orderItemLabel(row.orderItemId) }}</template>
           </el-table-column>
           <el-table-column align="right" label="净发料" prop="netIssuedQuantity" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
-          <el-table-column align="right" label="净消耗" prop="netConsumedQuantity" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
+          <el-table-column v-if="!detail.virtualFlow" align="right" label="净消耗" prop="netConsumedQuantity" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
           <el-table-column
             align="right"
-            label="未用退回"
+            :label="detail.virtualFlow ? '未修好返回' : '未用退回'"
             prop="netUnusedReturnQuantity"
             width="110"
           :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
           <el-table-column
             align="right"
-            label="返修退回"
+            label="修好返回"
             prop="netRepairedReturnQuantity"
             width="110"
           :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
-          <el-table-column align="right" label="公司损耗" prop="companyLossQuantity" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
+          <el-table-column v-if="!detail.virtualFlow" align="right" label="公司损耗" prop="companyLossQuantity" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
           <el-table-column
             align="right"
-            label="供应商损耗"
+            label="供应商损耗" v-if="!detail.virtualFlow"
             prop="vendorLossQuantity"
             min-width="120"
           :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
@@ -411,7 +369,7 @@
         </div>
         </section>
 
-        <section class="outsourcing-detail__section outsourcing-detail__section--table">
+        <section v-if="!detail.virtualFlow" class="outsourcing-detail__section outsourcing-detail__section--table">
         <header><Icon icon="ep:connection" :size="20" /><h3>损耗分配</h3></header>
         <div class="outsourcing-wide-table">
         <el-table
@@ -441,7 +399,7 @@
         </div>
         </section>
 
-        <section class="outsourcing-detail__section outsourcing-detail__section--table">
+        <section v-if="!detail.virtualFlow" class="outsourcing-detail__section outsourcing-detail__section--table">
         <header><Icon icon="ep:tickets" :size="20" /><h3>库存台账</h3></header>
         <div class="outsourcing-wide-table">
         <el-table :data="detail.stockLedgers || []" border empty-text="暂无库存台账" size="small">
@@ -482,7 +440,7 @@
         </div>
         </section>
 
-        <section class="outsourcing-detail__section outsourcing-detail__section--table">
+        <section v-if="!detail.virtualFlow" class="outsourcing-detail__section outsourcing-detail__section--table">
         <header><Icon icon="ep:warning" :size="20" /><h3>冻结损耗与台账</h3></header>
         <div class="outsourcing-wide-table">
         <el-table :data="detail.losses || []" border empty-text="暂无损耗" size="small">
@@ -573,7 +531,7 @@
       <div class="outsourcing-drawer-footer">
         <el-button @click="detailVisible = false">关闭</el-button>
         <el-button
-          v-if="detail?.status === 'DRAFT'"
+          v-if="detail?.virtualFlow === true && detail.status === 'DRAFT'"
           type="primary"
           v-hasPermi="['project:outsourcing-reconciliation:update']"
           @click="editDetail"
@@ -603,6 +561,7 @@
       show-icon
       type="warning"
     />
+    <ReconciliationPreview v-if="actionVisible && actionKind === 'confirm' && actionTarget?.virtualFlow" :key="actionTarget.id" :reconciliation-id="actionTarget.id" />
     <el-form label-width="90px">
       <el-form-item label="对账单号">
         <el-input :model-value="actionTarget?.reconciliationNo" disabled />
@@ -618,7 +577,7 @@
         :type="actionKind === 'confirm' ? 'primary' : 'danger'"
         @click="submitAction"
       >
-        确认{{ actionTitle }}
+        {{ actionTitle }}
       </el-button>
     </template>
   </Dialog>
@@ -687,7 +646,8 @@ import { createLatestRequest } from '@/views/project/foundation/latestRequest.mj
 import ProjectAttachmentPanel from '@/views/project/shared/ProjectAttachmentPanel.vue'
 import ProjectReviewRecordPanel from '@/views/project/shared/ProjectReviewRecordPanel.vue'
 import ProjectOutsourcingOrderSelect from '../components/ProjectOutsourcingOrderSelect.vue'
-import ProjectOutsourcingOrderItemSelect from '../components/ProjectOutsourcingOrderItemSelect.vue'
+import ReconciliationPreview from './ReconciliationPreview.vue'
+
 import { normalizeOutsourcingRemark } from '../shared/remark'
 import {
   createRequestIdScope,
@@ -832,12 +792,6 @@ const createRequestId = () => {
 }
 const draftRequestIds = createRequestIdScope(createRequestId)
 const actionRequestIds = createRequestIdScope(createRequestId)
-const createLoss = (): ReconciliationLossFormData => ({
-  orderItemId: '',
-  quantity: '',
-  responsibility: 'COMPANY',
-  reason: ''
-})
 const createFormData = (): ReconciliationFormData => ({
   reconciliationNo: '',
   orderId: '',
@@ -869,7 +823,17 @@ const validateRemark: FormItemRule['validator'] = (_rule, value, callback) => {
 const formRules: FormRules = {
   reconciliationNo: [{ required: true, message: '请输入对账单号', trigger: 'blur' }],
   orderId: [{ required: true, message: '请选择外协订单', trigger: 'change' }],
-  remark: [{ validator: validateRemark, trigger: 'blur' }]
+  remark: [{ validator: validateRemark, trigger: 'blur' }],
+  adjustmentReason: [{
+    validator: (_rule, value, callback) => {
+      if (!isZeroDecimal(formData.adjustmentAmount.trim() || '0.00') && !String(value ?? '').trim()) {
+        callback(new Error('非零调整金额必须填写调整原因'))
+      } else {
+        callback()
+      }
+    },
+    trigger: 'blur'
+  }]
 }
 
 const resetForm = () => Object.assign(formData, createFormData())
@@ -901,6 +865,7 @@ const openUpdate = async (row: ProjectOutsourcingReconciliationVO) => {
   resetForm()
   try {
     const data = await ProjectOutsourcingReconciliationApi.getReconciliation(row.id)
+    if (data.virtualFlow !== true) throw new Error('历史外协单据只读，不能编辑')
     if (data.status !== 'DRAFT') throw new Error('对账单状态已变化，仅草稿允许编辑')
     Object.assign(formData, {
       id: data.id,
@@ -934,17 +899,6 @@ const retryForm = () => {
   }
   void openUpdate(row)
 }
-const addLoss = () => formData.losses.push(createLoss())
-const removeLoss = (index: number) => formData.losses.splice(index, 1)
-
-const normalizeLossQuantity = (quantity: string, rowNumber: number) => {
-  const normalized = quantity.trim()
-  const match = /^(\d+)(?:\.(\d{1,4}))?$/.exec(normalized)
-  if (!match) throw new Error(`第 ${rowNumber} 条损耗数量格式不正确`)
-  const scaled = BigInt(match[1]) * 10000n + BigInt((match[2] || '').padEnd(4, '0'))
-  if (scaled <= 0n) throw new Error(`第 ${rowNumber} 条损耗数量必须大于 0`)
-  return `${match[1]}.${(match[2] || '').padEnd(4, '0')}`
-}
 const isZeroDecimal = (value: string) => /^[+-]?0+(?:\.0+)?$/.test(value.trim())
 
 const validateFormData = async () => {
@@ -964,15 +918,7 @@ const validateFormData = async () => {
   } else if (formData.adjustmentReason.trim()) {
     formData.adjustmentReason = normalizeActionReason(formData.adjustmentReason)
   }
-  formData.losses = formData.losses.map((loss, index) => ({
-    orderItemId: normalizePositiveLong(
-      loss.orderItemId,
-      `第 ${index + 1} 条损耗的订单明细 ID`
-    ),
-    quantity: normalizeLossQuantity(loss.quantity, index + 1),
-    responsibility: loss.responsibility as ProjectOutsourcingLossResponsibility,
-    reason: normalizeActionReason(loss.reason)
-  }))
+  if (formData.losses.length) throw new Error('外协维修不允许登记损耗')
 }
 
 const submitForm = async () => {
@@ -980,7 +926,7 @@ const submitForm = async () => {
   try {
     await validateFormData()
   } catch (error) {
-    message.warning(error instanceof Error ? error.message : '请检查对账草稿')
+    if (error instanceof Error) message.warning(error.message)
     return
   }
   submitLoading.value = true
@@ -1107,7 +1053,7 @@ const quantityValidation = computed(() => {
   const value = detail.value
   if (!value?.orderType || !value.inputQuantityFacts?.length) return undefined
   return value.inputQuantityFacts.flatMap((item) => {
-    const error = validateReconciliationQuantity({ orderType: value.orderType!, ...item })
+    const error = validateReconciliationQuantity({ orderType: value.orderType!, virtualFlow: value.virtualFlow, ...item })
     return error ? [`${orderItemLabel(item.orderItemId)} ${error}`] : []
   }).join('；') || undefined
 })
@@ -1129,6 +1075,7 @@ const actionKind = ref<ActionKind>('confirm')
 const actionTarget = ref<ProjectOutsourcingReconciliationVO>()
 const actionReason = ref('')
 const actionErrorMessage = ref('')
+const RECONCILIATION_STATUS_INVALID = 1_050_402_018
 const actionTitle = computed(
   () => ({ delete: '删除草稿', confirm: '确认对账', reverse: '冲销对账' })[actionKind.value]
 )
@@ -1147,6 +1094,7 @@ const openAction = (kind: ActionKind, row: ProjectOutsourcingReconciliationVO) =
   actionVisible.value = true
 }
 const submitAction = async () => {
+  if (actionLoading.value) return
   if (!actionTarget.value) throw new Error('未选择需要操作的对账单')
   let reason: string
   try {
@@ -1156,16 +1104,17 @@ const submitAction = async () => {
     return
   }
   const row = actionTarget.value
+  const kind = actionKind.value
   const actions = getReconciliationActions(row.status)
-  if (!actions[actionKind.value]) throw new Error('对账单状态已变化，请刷新后重试')
+  if (!actions[kind]) throw new Error('对账单状态已变化，请刷新后重试')
 
   actionLoading.value = true
   actionErrorMessage.value = ''
   try {
     const requestId = actionRequestIds.get()
-    if (actionKind.value === 'delete') {
+    if (kind === 'delete') {
       await ProjectOutsourcingReconciliationApi.deleteReconciliation(row.id, reason, requestId)
-    } else if (actionKind.value === 'confirm') {
+    } else if (kind === 'confirm') {
       await ProjectOutsourcingReconciliationApi.confirmReconciliation(row.id, reason, requestId)
     } else {
       await ProjectOutsourcingReconciliationApi.reverseReconciliation(row.id, reason, requestId)
@@ -1175,8 +1124,33 @@ const submitAction = async () => {
     actionVisible.value = false
     await getList()
   } catch (error) {
-    actionErrorMessage.value =
-      error instanceof Error ? error.message : `${actionTitle.value}失败，请重试`
+    const failure = error instanceof Error ? error.message : `${actionTitle.value}失败，请重试`
+    if (
+      kind === 'confirm' && error instanceof Error && 'code' in error &&
+      error.code === RECONCILIATION_STATUS_INVALID
+    ) {
+      let latest: ProjectOutsourcingReconciliationVO
+      try {
+        latest = await ProjectOutsourcingReconciliationApi.getReconciliation(row.id, true)
+        if (!latest || String(latest.id) !== String(row.id)) throw new Error('服务未返回当前对账单')
+      } catch (readError) {
+        console.error('外协对账确认后读取最新状态失败：', readError)
+        actionErrorMessage.value = `${failure}。最新状态读取失败，请刷新后重试`
+        return
+      }
+      if (latest.status === 'CONFIRMED' || latest.status === 'REVERSED') {
+        list.value = list.value.map(item => String(item.id) === String(row.id) ? latest : item)
+        actionRequestIds.clear()
+        actionVisible.value = false
+        message.info(`对账单当前状态：${getStatusMeta(latest.status).label}`)
+        await Promise.all([
+          getList(),
+          detailVisible.value && String(detailId.value) === String(row.id) ? loadDetail(row.id) : undefined
+        ])
+        return
+      }
+    }
+    actionErrorMessage.value = failure
   } finally {
     actionLoading.value = false
   }

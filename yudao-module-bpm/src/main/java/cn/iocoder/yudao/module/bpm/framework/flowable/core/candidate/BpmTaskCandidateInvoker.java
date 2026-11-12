@@ -9,6 +9,7 @@ import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.object.ObjectUtils;
 import cn.iocoder.yudao.framework.datapermission.core.annotation.DataPermission;
 import cn.iocoder.yudao.module.bpm.enums.definition.BpmUserTaskApproveTypeEnum;
+import cn.iocoder.yudao.module.bpm.enums.definition.BpmUserTaskAssignEmptyHandlerTypeEnum;
 import cn.iocoder.yudao.module.bpm.enums.definition.BpmUserTaskAssignStartUserHandlerTypeEnum;
 import cn.iocoder.yudao.module.bpm.framework.flowable.core.enums.BpmTaskCandidateStrategyEnum;
 import cn.iocoder.yudao.module.bpm.framework.flowable.core.util.BpmnModelUtils;
@@ -128,6 +129,13 @@ public class BpmTaskCandidateInvoker {
     @DataPermission(enable = false) // 忽略数据权限，避免因为过滤，导致找不到候选人
     public Set<Long> calculateUsersByActivity(BpmnModel bpmnModel, String activityId,
                                               Long startUserId, String processDefinitionId, Map<String, Object> processVariables) {
+        return calculateUsersByActivity(bpmnModel, activityId, startUserId, processDefinitionId, processVariables, false);
+    }
+
+    /** 模型预览允许缺少已发布定义；仅跳过依赖该定义的管理员兜底。 */
+    @DataPermission(enable = false)
+    public Set<Long> calculateUsersByActivity(BpmnModel bpmnModel, String activityId,
+            Long startUserId, String processDefinitionId, Map<String, Object> processVariables, boolean modelPreview) {
         // 如果是 CallActivity 子流程，不进行计算候选人
         FlowElement flowElement = BpmnModelUtils.getFlowElementById(bpmnModel, activityId);
         if (flowElement instanceof CallActivity || flowElement instanceof SubProcess) {
@@ -149,8 +157,12 @@ public class BpmTaskCandidateInvoker {
         // 1.2 移除被禁用的用户
         removeDisableUsers(userIds);
 
+        // 未发布模型没有流程定义信息，管理员兜底此时不能确定。
+        boolean unknownAdminFallback = modelPreview && processDefinitionId == null
+                && Objects.equals(BpmnModelUtils.parseAssignEmptyHandlerType(flowElement),
+                BpmUserTaskAssignEmptyHandlerTypeEnum.ASSIGN_ADMIN.getType());
         // 2. 候选人为空时，根据“审批人为空”的配置补充
-        if (CollUtil.isEmpty(userIds)) {
+        if (CollUtil.isEmpty(userIds) && !unknownAdminFallback) {
             userIds = getCandidateStrategy(BpmTaskCandidateStrategyEnum.ASSIGN_EMPTY.getStrategy())
                     .calculateUsersByActivity(bpmnModel, activityId, param, startUserId, processDefinitionId, processVariables);
             // ASSIGN_EMPTY 策略，不需要移除被禁用的用户。原因是，再移除，可能会出现更没审批人了！！！

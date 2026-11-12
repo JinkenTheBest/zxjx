@@ -57,6 +57,8 @@ class ProjectAcceptanceApplicationControllerTest extends BaseMockitoUnitTest {
     private ProjectReworkRecordMapper reworkRecordMapper;
     @Mock
     private AdminUserApi adminUserApi;
+    @Mock
+    private cn.iocoder.yudao.module.project.service.quality.ProjectAcceptanceProgressQueryService acceptanceProgressQueryService;
 
     @BeforeEach
     void setUpAssemblers() {
@@ -67,6 +69,7 @@ class ProjectAcceptanceApplicationControllerTest extends BaseMockitoUnitTest {
         ReflectionTestUtils.setField(qualityResponseAssembler, "acceptanceRecordMapper", acceptanceRecordMapper);
         ReflectionTestUtils.setField(qualityResponseAssembler, "reworkRecordMapper", reworkRecordMapper);
         ReflectionTestUtils.setField(qualityResponseAssembler, "adminUserApi", adminUserApi);
+        ReflectionTestUtils.setField(qualityResponseAssembler, "acceptanceProgressQueryService", acceptanceProgressQueryService);
         ReflectionTestUtils.setField(controller, "projectNameAssembler", projectNameAssembler);
         ReflectionTestUtils.setField(controller, "qualityResponseAssembler", qualityResponseAssembler);
     }
@@ -103,6 +106,7 @@ class ProjectAcceptanceApplicationControllerTest extends BaseMockitoUnitTest {
         }
         verify(service).validateApplication(100L);
         verify(service).getApplicationPage(request);
+        verify(acceptanceProgressQueryService, org.mockito.Mockito.times(2)).fill(Collections.singletonList(detail));
     }
 
     @Test
@@ -136,8 +140,23 @@ class ProjectAcceptanceApplicationControllerTest extends BaseMockitoUnitTest {
                 permissionOf("create", ProjectAcceptanceApplicationCreateReqVO.class));
         assertEquals("@ss.hasPermission('project:acceptance-application:create')",
                 permissionOf("submit", ProjectAcceptanceApplicationSubmitReqVO.class));
-        assertEquals("@ss.hasPermission('project:acceptance-record:create')",
+        assertEquals("@ss.hasPermission('project:acceptance-application:process')",
                 permissionOf("process", ProjectAcceptanceApplicationProcessReqVO.class));
+    }
+
+    @Test
+    void capacityPermissionAllowsCreateOrQueryAndPreservesExactStrings() throws Exception {
+        assertEquals("@ss.hasAnyPermissions('project:acceptance-application:create', 'project:acceptance-application:query')",
+                permissionOf("capacity", Long.class));
+        cn.iocoder.yudao.module.project.service.quality.ProjectAcceptanceApplicationCapacityService capacity =
+                org.mockito.Mockito.mock(cn.iocoder.yudao.module.project.service.quality.ProjectAcceptanceApplicationCapacityService.class);
+        ReflectionTestUtils.setField(controller, "capacityService", capacity);
+        when(capacity.getCapacity(9007199254740993L)).thenReturn(
+                cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceApplicationCapacityRespVO.builder()
+                        .projectId("9007199254740993").projectType("REPAIR").productQty("99999999999999.9999")
+                        .appliedQty("0.0001").remainingQty("99999999999999.9998").build());
+        assertEquals("99999999999999.9998", controller.capacity(9007199254740993L).getData().getRemainingQty());
+        assertEquals("9007199254740993", controller.capacity(9007199254740993L).getData().getProjectId());
     }
 
     private String permissionOf(String methodName, Class<?> requestType) throws Exception {

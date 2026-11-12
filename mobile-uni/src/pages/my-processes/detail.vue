@@ -1,0 +1,24 @@
+<script setup lang="ts">
+import ProcessProgress from '@/components/ProcessProgress.vue'
+import { businessStatusLabel } from '@/domain/businessLabels'
+import { canFinishProcess } from '@/domain/processReporting'
+
+import{onLoad}from'@dcloudio/uni-app';import{nextTick,ref}from'vue';import{finishProcess,getMyProcess,pauseProcess,startProcess,type MyProcess}from'@/api/production';import AttachmentEditor from'@/components/AttachmentEditor.vue';import BusinessState from'@/components/BusinessState.vue';import PageHeader from'@/components/PageHeader.vue';import{formatDate,formatNumber}from'@/domain/businessDisplay';import{navigateTo}from'@/platform/navigation';import{decidePermission}from'@/platform/permissions';
+const task=ref<MyProcess>(),loading=ref(true),error=ref(''),busy=ref(false),finishOpen=ref(false),attachments=ref<string[]>([]),remark=ref('');const load=async(id:string)=>{loading.value=true;error.value='';try{task.value=await getMyProcess(id);return true}catch(e){task.value=undefined;error.value=e instanceof Error?e.message:'工序详情读取：加载失败';return false}finally{loading.value=false}};onLoad(async q=>{await load(String(q?.id||''));if(q?.action==='finish'&&task.value&&canFinishProcess(task.value))await openFinish()});const action=async(kind:'start'|'pause')=>{if(!task.value||busy.value)return;busy.value=true;try{kind==='start'?await startProcess(task.value.id):await pauseProcess(task.value.id);if(!await load(task.value.id))return;uni.showToast({title:kind==='start'?'工序已开始':'工序已暂停',icon:'success'})}catch(e){error.value=e instanceof Error?e.message:'工序状态操作：失败'}finally{busy.value=false}};const submitFinish=async()=>{
+  if(!task.value||busy.value)return
+  const taskId=task.value.id
+  busy.value=true
+  error.value=''
+  try{
+    if(await finishProcess(taskId,attachments.value,remark.value)!==true)throw new Error('完成工序：服务未确认提交成功，请重新读取工序状态')
+    finishOpen.value=false
+    if(!await load(taskId))return
+    if(task.value?.status==='pending_review')uni.showToast({title:'已提交交接审核',icon:'success'})
+    else if(task.value?.status==='finished')uni.showToast({title:'工序已完成',icon:'success'})
+    else error.value='完成工序：最新状态尚未显示待交接审核或已完成，请重新读取工序状态'
+  }catch(e){error.value=e instanceof Error?e.message:'完成工序：操作失败'}
+  finally{busy.value=false}
+}
+const openFinish=async()=>{finishOpen.value=true;await nextTick();uni.pageScrollTo({selector:'#process-finish-form',duration:150})}
+</script>
+<template><view class="business-page secondary-page"><PageHeader title="工序详情" eyebrow="PROCESS" back/><BusinessState v-if="loading" type="loading" title="正在读取工序"/><BusinessState v-else-if="error&&!task" type="error" title="工序读取失败" :description="error"/><template v-else-if="task"><view class="business-card process-detail-summary"><view class="business-card__head"><view class="business-card__copy"><text class="business-card__title">{{task.processName}}</text><text class="business-card__sub">{{task.projectName||'项目名称暂缺'}} · {{task.processCode||'—'}}</text></view><text class="business-status" :class="{'business-status--info':task.status==='in_progress'}">{{task.status==='pending_review'?'待交接审核':businessStatusLabel(task.status)}}</text></view><ProcessProgress :value="task.progressPercent" summary /></view><text class="detail-section-title">执行安排</text><view class="detail-list zx-card"><view v-for="i in [['目标数量',formatNumber(task.targetQty)],['已报数量',formatNumber(task.reportedQty)],['剩余数量',formatNumber(task.remainingQty)],['负责部门',task.ownerDeptName||'—'],['负责人',task.ownerUserName||'—'],['计划开始',formatDate(task.planStartDate)],['计划完成',formatDate(task.planFinishDate)],['实际开始',formatDate(task.startTime,true)],['实际完成',formatDate(task.finishTime,true)]]" :key="String(i[0])" class="detail-row"><text>{{i[0]}}</text><text>{{i[1]}}</text></view></view><text v-if="error" class="form-error">{{error}}</text><view class="business-actions"><button v-if="task.status==='pending'||task.status==='paused'" @click="action('start')">开始工序</button><button v-if="task.status==='in_progress'" @click="action('pause')">暂停工序</button><button v-if="task.status==='in_progress'&&!canFinishProcess(task)&&decidePermission('project:work-report:create')==='allowed'" @click="navigateTo(`/pages/work-reports/form?taskId=${task.id}`)">数量报工</button><button v-if="decidePermission('project:work-report:query')==='allowed'" @click="navigateTo(`/pages/work-reports/index?processTaskId=${task.id}`)">报工记录</button><button v-if="canFinishProcess(task)" @click="openFinish">完成工序</button></view><view v-if="finishOpen" id="process-finish-form" class="form-card zx-card"><text class="form-card__title">完成工序</text><AttachmentEditor v-model="attachments" directory="project/process-finish"/><label class="form-field"><text>完成备注</text><textarea v-model="remark"/></label><button class="primary-submit" :disabled="busy" @click="submitFinish">确认完成工序</button></view></template></view></template>

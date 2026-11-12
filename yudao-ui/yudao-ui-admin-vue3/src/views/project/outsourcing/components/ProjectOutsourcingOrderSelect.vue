@@ -18,15 +18,18 @@
 <script lang="ts" setup>
 import { ProjectOutsourcingOrderApi, type ProjectOutsourcingOrderVO } from '@/api/project/outsourcing/order'
 
-const props = withDefaults(defineProps<{ modelValue?: string; disabled?: boolean; placeholder?: string; disableReconciled?: boolean }>(), {
+const props = withDefaults(defineProps<{ modelValue?: string; disabled?: boolean; placeholder?: string; disableReconciled?: boolean; writableOnly?: boolean }>(), {
   disabled: false,
   placeholder: '请选择或检索外协订单'
 })
 const emit = defineEmits<{ 'update:modelValue': [value: string | undefined] }>()
 const loading = ref(false)
 const options = ref<ProjectOutsourcingOrderVO[]>([])
-const isUnavailable = (option: ProjectOutsourcingOrderVO) => props.disableReconciled && option.status === 'RECONCILED'
-const optionLabel = (option: ProjectOutsourcingOrderVO) => isUnavailable(option) ? `${option.orderNo}（已对账）` : option.orderNo
+const isUnavailable = (option: ProjectOutsourcingOrderVO) =>
+  (props.writableOnly && option.virtualFlow !== true) || (props.disableReconciled && option.status === 'RECONCILED')
+const optionLabel = (option: ProjectOutsourcingOrderVO) =>
+  props.writableOnly && option.virtualFlow !== true ? `${option.orderNo}（历史只读）`
+    : props.disableReconciled && option.status === 'RECONCILED' ? `${option.orderNo}（已对账）` : option.orderNo
 const mergeOption = (option: ProjectOutsourcingOrderVO) => {
   const index = options.value.findIndex((item) => String(item.id) === String(option.id))
   if (index === -1) options.value.unshift(option)

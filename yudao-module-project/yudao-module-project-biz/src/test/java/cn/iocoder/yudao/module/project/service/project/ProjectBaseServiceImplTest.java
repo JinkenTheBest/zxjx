@@ -71,9 +71,45 @@ import static org.mockito.Mockito.when;
 
 class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void returnToFactoryDateIsOptionalAndMappedToResponse(boolean filled) {
+        ProjectBaseSaveReqVO req = new ProjectBaseSaveReqVO();
+        req.setProjectType("REPAIR"); req.setProductQty(BigDecimal.ONE); req.setCustomerId(600L);
+        LocalDate date = filled ? LocalDate.of(2026, 10, 9) : null;
+        new BeanWrapperImpl(req).setPropertyValue("returnToFactoryDate", date);
+        projectBaseService.createProject(req);
+        ArgumentCaptor<ProjectBaseDO> saved = ArgumentCaptor.forClass(ProjectBaseDO.class);
+        verify(projectBaseMapper).insert(saved.capture());
+        assertEquals(date, new BeanWrapperImpl(saved.getValue()).getPropertyValue("returnToFactoryDate"));
+        Object response = cn.iocoder.yudao.framework.common.util.object.BeanUtils.toBean(saved.getValue(),
+                cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectBaseRespVO.class);
+        assertEquals(date, new BeanWrapperImpl(response).getPropertyValue("returnToFactoryDate"));
+    }
+
+    @Test
+    void returnToFactoryDateCanBeClearedWithoutChangingOtherUpdateStrategies() {
+        ProjectBaseDO project = projectWithQuantity("1");
+        new BeanWrapperImpl(project).setPropertyValue("returnToFactoryDate", LocalDate.of(2026, 10, 9));
+        ProjectBaseSaveReqVO req = updateRequest(project, "1");
+        new BeanWrapperImpl(req).setPropertyValue("returnToFactoryDate", null);
+        when(projectBaseMapper.selectByIdForUpdate(project.getId())).thenReturn(project);
+        when(projectBaseMapper.update(any(ProjectBaseDO.class), any())).thenReturn(1);
+        projectBaseService.updateProject(req);
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper> update =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper.class);
+        verify(projectBaseMapper).update(any(ProjectBaseDO.class), update.capture());
+        assertTrue(update.getValue().getSqlSet().contains("return_to_factory_date="));
+        assertTrue(update.getValue().getParamNameValuePairs().containsValue(null));
+        assertTrue(update.getValue().getSqlSegment().contains("id ="));
+        assertTrue(update.getValue().getParamNameValuePairs().containsValue(project.getId()));
+    }
+
     @InjectMocks
     private ProjectBaseServiceImpl projectBaseService;
 
+    @Mock
+    private cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTaskMapper projectProcessTaskMapper;
     @Mock
     private ProjectBaseMapper projectBaseMapper;
     @Mock
@@ -91,10 +127,103 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private ApplicationEventPublisher applicationEventPublisher;
 
+    @Test
+    void generatedProcessLocksQuantityBeforeProjectWrites() {
+        ProjectBaseDO project = projectWithQuantity("100");
+        ProjectBaseSaveReqVO request = updateRequest(project, "120");
+        when(projectBaseMapper.selectByIdForUpdate(project.getId())).thenReturn(project);
+        when(projectProcessTaskMapper.selectGeneratedProjectIds(Collections.singletonList(project.getId())))
+                .thenReturn(Collections.singletonList(cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTaskDO.builder().projectId(project.getId()).build()));
+        cn.iocoder.yudao.framework.common.exception.ServiceException error = assertThrows(
+                cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> projectBaseService.updateProject(request));
+        assertTrue(error.getMessage().contains("已生成工序"));
+        verify(projectBaseMapper, never()).updateById(any(ProjectBaseDO.class));
+    }
+    @Test
+    void repairCreationStartsImmediatelyWithOperationLog() {
+        ProjectBaseSaveReqVO req = new ProjectBaseSaveReqVO();
+        req.setProjectType("REPAIR"); req.setProductQty(BigDecimal.ONE); req.setCustomerId(600L);
+        projectBaseService.createProject(req);
+        ArgumentCaptor<ProjectBaseDO> project = ArgumentCaptor.forClass(ProjectBaseDO.class);
+        verify(projectBaseMapper).insert(project.capture());
+        assertEquals(ProjectMainStatusEnum.PRODUCING.getStatus(), project.getValue().getStatus());
+        ArgumentCaptor<ProjectOperationLogCreateReqDTO> audit = ArgumentCaptor.forClass(ProjectOperationLogCreateReqDTO.class);
+        verify(projectOperationLogService).createOperationLog(audit.capture());
+        assertEquals("维修项目创建并开始", audit.getValue().getActionName());
+        assertEquals(606L, audit.getValue().getOperatorUserId());
+        assertEquals(ProjectMainStatusEnum.PRODUCING.getStatus(), audit.getValue().getAfterSnapshot().get("status"));
+    }
+
+    @Test
+    void createProject_requiresCustomerSelection() {
+        org.mockito.Mockito.doCallRealMethod().when(customerAssociationService).requireCustomer(null);
+        ProjectBaseSaveReqVO req = new ProjectBaseSaveReqVO();
+        req.setProjectName("客户关联回归");
+        req.setProjectType("REPAIR");
+        req.setProductQty(BigDecimal.ONE);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> projectBaseService.createProject(req));
+        verify(projectBaseMapper, never()).insert(any(ProjectBaseDO.class));
+    }
+
+    @Mock
+    private cn.iocoder.yudao.module.project.service.customer.ProjectCustomerAssociationService customerAssociationService;
+
     @BeforeEach
     void setUpSuccessfulWrites() {
+        cn.iocoder.yudao.framework.security.core.LoginUser user =
+                new cn.iocoder.yudao.framework.security.core.LoginUser().setId(606L);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        user, null, Collections.emptyList()));
         lenient().when(projectBaseMapper.insert(any(ProjectBaseDO.class))).thenReturn(1);
         lenient().when(projectBaseMapper.updateById(any(ProjectBaseDO.class))).thenReturn(1);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearSecurityContext() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void repairCreationAuditFailureIsNotReportedAsSuccess() {
+        ProjectBaseSaveReqVO req = new ProjectBaseSaveReqVO();
+        req.setProjectType("REPAIR"); req.setProductQty(BigDecimal.ONE); req.setCustomerId(600L);
+        doThrow(new IllegalStateException("数据库写入失败"))
+                .when(projectOperationLogService).createOperationLog(any(ProjectOperationLogCreateReqDTO.class));
+        cn.iocoder.yudao.framework.common.exception.ServiceException error = assertThrows(
+                cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> projectBaseService.createProject(req));
+        assertTrue(error.getMessage().contains("维修项目创建失败"));
+    }
+
+    @Test
+    void createAndUpdatePersistStableCustomerIdAndUseAssociationAudit() {
+        ProjectBaseSaveReqVO req = new ProjectBaseSaveReqVO();
+        req.setProjectType("REPAIR"); req.setProductQty(BigDecimal.ONE);
+        req.setCustomerId(600L); req.setProjectCode("CUSTOMER-ID");
+        cn.iocoder.yudao.module.project.dal.dataobject.customer.ProjectCustomerDO customer =
+                cn.iocoder.yudao.module.project.dal.dataobject.customer.ProjectCustomerDO.builder().id(600L).build();
+        when(customerAssociationService.requireCustomer(600L)).thenReturn(customer);
+        projectBaseService.createProject(req);
+        ArgumentCaptor<ProjectBaseDO> created = ArgumentCaptor.forClass(ProjectBaseDO.class);
+        verify(projectBaseMapper).insert(created.capture());
+        assertEquals(600L, created.getValue().getCustomerId());
+        org.junit.jupiter.api.Assertions.assertNull(created.getValue().getCustomerName());
+        req.setId(20L);
+        ProjectBaseDO existing = ProjectBaseDO.builder().id(20L).customerId(500L)
+                .productQty(BigDecimal.ONE).projectCode("CUSTOMER-ID").build();
+        when(projectBaseMapper.selectByIdForUpdate(20L)).thenReturn(existing);
+        projectBaseService.updateProject(req);
+        ArgumentCaptor<ProjectBaseDO> changed = ArgumentCaptor.forClass(ProjectBaseDO.class);
+        verify(projectBaseMapper).updateById(changed.capture());
+        assertEquals(600L, changed.getValue().getCustomerId());
+        org.junit.jupiter.api.Assertions.assertNull(changed.getValue().getCustomerName());
+        InOrder order = inOrder(projectBaseMapper, customerAssociationService);
+        order.verify(projectBaseMapper).selectByIdForUpdate(20L);
+        order.verify(customerAssociationService).requireCustomer(600L);
+        order.verify(projectBaseMapper).updateById(any(ProjectBaseDO.class));
+        order.verify(customerAssociationService).recordChange(20L, 500L, customer);
     }
 
     @Test
@@ -175,12 +304,60 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(BigDecimal.ZERO, project.getReceivedAmount());
         assertEquals(BigDecimal.ZERO, project.getTotalCostAmount());
         assertEquals(BigDecimal.ZERO, project.getProfitAmount());
-        assertEquals(BigDecimal.ZERO, project.getProfitRate());
+        assertEquals(new BigDecimal("0.0000"), project.getProfitRate());
         assertEquals(BigDecimal.ZERO, project.getProgressPercent());
     }
 
+    @Test
+    void testCreateProject_savesExplicitZeroContractAmount() {
+        ProjectBaseSaveReqVO request = new ProjectBaseSaveReqVO();
+        request.setProjectCode("PJ-ZERO-AMOUNT");
+        request.setProjectType("PROCESS");
+        request.setProductQty(BigDecimal.ONE);
+        request.setContractAmount(new BigDecimal("0.00"));
+
+        projectBaseService.createProject(request);
+
+        ArgumentCaptor<ProjectBaseDO> saved = ArgumentCaptor.forClass(ProjectBaseDO.class);
+        verify(projectBaseMapper).insert(saved.capture());
+        assertEquals(new BigDecimal("0.00"), saved.getValue().getContractAmount());
+    }
+
+    @Test
+    void testUpdateProject_contractAmountCanBeExplicitZero() {
+        ProjectBaseDO project = projectWithQuantity("1");
+        project.setContractAmount(new BigDecimal("150.00"));
+        ProjectBaseSaveReqVO request = updateRequest(project, "1");
+        request.setContractAmount(BigDecimal.ZERO);
+        when(projectBaseMapper.selectByIdForUpdate(project.getId())).thenReturn(project);
+
+        projectBaseService.updateProject(request);
+
+        ArgumentCaptor<ProjectBaseDO> saved = ArgumentCaptor.forClass(ProjectBaseDO.class);
+        verify(projectBaseMapper).updateById(saved.capture());
+        assertEquals(BigDecimal.ZERO, saved.getValue().getContractAmount());
+    }
+
+    @Test
+    void testUpdateProject_omittedContractAmountRetainsAmountWhenSavingDate() {
+        ProjectBaseDO project = projectWithQuantity("1");
+        project.setContractAmount(new BigDecimal("150.00"));
+        ProjectBaseSaveReqVO request = updateRequest(project, "1");
+        request.setContractAmount(null);
+        LocalDate newDate = LocalDate.of(2026, 11, 11);
+        request.setPlanFinishDate(newDate);
+        when(projectBaseMapper.selectByIdForUpdate(project.getId())).thenReturn(project);
+
+        projectBaseService.updateProject(request);
+
+        ArgumentCaptor<ProjectBaseDO> saved = ArgumentCaptor.forClass(ProjectBaseDO.class);
+        verify(projectBaseMapper).updateById(saved.capture());
+        assertEquals(project.getContractAmount(), saved.getValue().getContractAmount());
+        assertEquals(newDate, saved.getValue().getPlanFinishDate());
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"0", "-0.01", "1.234", "10000000000000000.00"})
+    @ValueSource(strings = {"-0.01", "1.234", "10000000000000000.00"})
     void testCreateProject_rejectsInvalidContractAmount(String contractAmount) {
         ProjectBaseSaveReqVO createReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
             o.setId(null);
@@ -259,11 +436,11 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void testCreateProject_forcesDraftStatus() {
+    void testCreateProject_processForcesOpenedStatus() {
         ProjectBaseSaveReqVO createReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
             o.setId(null);
             o.setProjectCode("PJ-STATUS-001");
-            setPropertyIfPresent(o, "projectType", "REPAIR");
+            setPropertyIfPresent(o, "projectType", "PROCESS");
             o.setStatus(ProjectMainStatusEnum.COMPLETED.getStatus());
             o.setProductQty(BigDecimal.ONE);
         });
@@ -277,7 +454,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
 
         ArgumentCaptor<ProjectBaseDO> captor = ArgumentCaptor.forClass(ProjectBaseDO.class);
         verify(projectBaseMapper).insert(captor.capture());
-        assertEquals(ProjectMainStatusEnum.DRAFT.getStatus(), captor.getValue().getStatus());
+        assertEquals(ProjectMainStatusEnum.OPENED.getStatus(), captor.getValue().getStatus());
     }
 
     @ParameterizedTest
@@ -505,8 +682,8 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(0, updateReqVO.getContractAmount().compareTo(update.getContractAmount()));
         assertEquals(0, dbProject.getReceivedAmount().compareTo(update.getReceivedAmount()));
         assertEquals(0, dbProject.getTotalCostAmount().compareTo(update.getTotalCostAmount()));
-        assertEquals(0, dbProject.getProfitAmount().compareTo(update.getProfitAmount()));
-        assertEquals(0, dbProject.getProfitRate().compareTo(update.getProfitRate()));
+        assertEquals(new BigDecimal("-100.00"), update.getProfitAmount());
+        assertEquals(new BigDecimal("-1.0000"), update.getProfitRate());
         assertEquals(0, dbProject.getProgressPercent().compareTo(update.getProgressPercent()));
     }
 

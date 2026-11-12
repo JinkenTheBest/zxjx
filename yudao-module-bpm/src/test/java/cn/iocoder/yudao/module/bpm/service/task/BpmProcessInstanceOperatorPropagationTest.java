@@ -111,6 +111,9 @@ class BpmProcessInstanceOperatorPropagationTest extends BaseMockitoUnitTest {
     @Mock
     private BpmProcessInstanceEventPublisher processInstanceEventPublisher;
 
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher applicationEventPublisher;
+
     @Test
     void testRecordProcessInstanceOperator_writesDeterministicProcessVariable() {
         processInstanceService.recordProcessInstanceOperator(PROCESS_INSTANCE_ID, OPERATOR_USER_ID);
@@ -137,7 +140,8 @@ class BpmProcessInstanceOperatorPropagationTest extends BaseMockitoUnitTest {
 
     @Test
     void testValidateTask_wrongHumanUserIsRejected() {
-        Task task = mockTask("review-task");
+        Task task = mock(Task.class);
+        when(task.getAssignee()).thenReturn(String.valueOf(OPERATOR_USER_ID));
         doReturn(task).when(bpmTaskService).getTask(TASK_ID);
 
         assertServiceException(() -> bpmTaskService.validateTask(EXISTING_OPERATOR_USER_ID, TASK_ID),
@@ -187,6 +191,22 @@ class BpmProcessInstanceOperatorPropagationTest extends BaseMockitoUnitTest {
                 org.mockito.ArgumentMatchers.argThat(BpmProcessInstanceOperatorPropagationTest::hasHumanApproveContext));
         inOrder.verify(flowableTaskService).complete(eq(TASK_ID),
                 org.mockito.ArgumentMatchers.argThat(BpmProcessInstanceOperatorPropagationTest::hasHumanApproveContext), eq(true));
+    }
+
+    @Test
+    void testApproveTask_businessAuthorityOverridesClientBeforeWritingAndCompleting() {
+        prepareApproveTask(OPERATOR_USER_ID);
+        org.mockito.Mockito.doAnswer(call -> {
+            cn.iocoder.yudao.module.bpm.api.event.BpmTaskApproveBeforeEvent event = call.getArgument(0);
+            event.getAuthoritativeVariables().put("amount", new java.math.BigDecimal("3.71"));
+            return null;
+        }).when(applicationEventPublisher).publishEvent(any(cn.iocoder.yudao.module.bpm.api.event.BpmTaskApproveBeforeEvent.class));
+        bpmTaskService.approveTask(OPERATOR_USER_ID, new BpmTaskApproveReqVO().setId(TASK_ID)
+                .setReason(APPROVE_REASON).setVariables(Collections.singletonMap("amount", new java.math.BigDecimal("999"))));
+        verify(runtimeService).setVariables(eq(PROCESS_INSTANCE_ID),argThat(variables ->
+                new java.math.BigDecimal("3.71").equals(variables.get("amount")) && hasHumanApproveContext(new HashMap<>(variables))));
+        verify(flowableTaskService).complete(eq(TASK_ID),argThat(variables ->
+                new java.math.BigDecimal("3.71").equals(variables.get("amount")) && hasHumanApproveContext(variables)),eq(true));
     }
 
     @Test
@@ -274,7 +294,6 @@ class BpmProcessInstanceOperatorPropagationTest extends BaseMockitoUnitTest {
     @Test
     void testProcessTaskTimeout_autoApproveUsesNullActorAndClearsBeforeComplete() {
         Task task = prepareApproveTask(null);
-        when(task.getAssignee()).thenReturn(String.valueOf(OPERATOR_USER_ID));
         doReturn(Collections.singletonList(task)).when(bpmTaskService)
                 .getRunningTaskListByProcessInstanceId(PROCESS_INSTANCE_ID, true, START_USER_NODE_ID);
 
@@ -294,7 +313,6 @@ class BpmProcessInstanceOperatorPropagationTest extends BaseMockitoUnitTest {
     @Test
     void testProcessTaskTimeout_autoRejectUsesNullActorAndClearsBeforeMoveToEnd() {
         Task task = mockTask("review-task");
-        when(task.getAssignee()).thenReturn(String.valueOf(OPERATOR_USER_ID));
         ProcessInstance instance = prepareRejectTask(null, task);
         doReturn(Collections.singletonList(task)).when(bpmTaskService)
                 .getRunningTaskListByProcessInstanceId(PROCESS_INSTANCE_ID, true, "review-task");
@@ -388,7 +406,6 @@ class BpmProcessInstanceOperatorPropagationTest extends BaseMockitoUnitTest {
                         EXISTING_OPERATOR_USER_ID)
                 : Collections.emptyMap();
         when(instance.getProcessVariables()).thenReturn(processVariables);
-        when(instance.getProcessDefinitionId()).thenReturn(PROCESS_DEFINITION_ID);
         doReturn(task).when(bpmTaskService).getTask(TASK_ID);
         when(taskProcessInstanceService.getProcessInstance(PROCESS_INSTANCE_ID)).thenReturn(instance);
         when(modelService.getBpmnModelByDefinitionId(PROCESS_DEFINITION_ID))
@@ -404,8 +421,8 @@ class BpmProcessInstanceOperatorPropagationTest extends BaseMockitoUnitTest {
         ProcessInstance instance = mock(ProcessInstance.class);
         doReturn(task).when(bpmTaskService).getTask(TASK_ID);
         when(taskProcessInstanceService.getProcessInstance(PROCESS_INSTANCE_ID)).thenReturn(instance);
-        when(modelService.getBpmnModelByDefinitionId(PROCESS_DEFINITION_ID))
-                .thenReturn(createBpmnModel(task.getTaskDefinitionKey()));
+        BpmnModel model = createBpmnModel(task.getTaskDefinitionKey());
+        when(modelService.getBpmnModelByDefinitionId(PROCESS_DEFINITION_ID)).thenReturn(model);
         doNothing().when(bpmTaskService).moveTaskToEnd(eq(PROCESS_INSTANCE_ID), anyString());
         return instance;
     }
@@ -416,7 +433,8 @@ class BpmProcessInstanceOperatorPropagationTest extends BaseMockitoUnitTest {
         when(task.getProcessInstanceId()).thenReturn(PROCESS_INSTANCE_ID);
         when(task.getProcessDefinitionId()).thenReturn(PROCESS_DEFINITION_ID);
         when(task.getTaskDefinitionKey()).thenReturn(taskDefinitionKey);
-        when(task.getAssignee()).thenReturn(String.valueOf(OPERATOR_USER_ID));
+        // 同一任务fixture供人工及自动动作使用；自动动作沿原策略不读取assignee。
+        org.mockito.Mockito.lenient().when(task.getAssignee()).thenReturn(String.valueOf(OPERATOR_USER_ID));
         return task;
     }
 

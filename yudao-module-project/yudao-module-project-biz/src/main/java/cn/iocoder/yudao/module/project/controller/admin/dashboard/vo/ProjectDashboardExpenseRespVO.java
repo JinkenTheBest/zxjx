@@ -12,7 +12,7 @@ import java.util.List;
 @Accessors(chain = true)
 public class ProjectDashboardExpenseRespVO {
 
-    @Schema(description = "已确认费用申请金额与外协入账净额合计（含反冲）", example = "12800.50")
+    @Schema(description = "项目有效成本金额合计（含冲销），排除采购入库及虚拟外协损耗", example = "12800.50")
     private BigDecimal totalAmount;
 
     @Schema(description = "Confirmed expense application count", example = "12")

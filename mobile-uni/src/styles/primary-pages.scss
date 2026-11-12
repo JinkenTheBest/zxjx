@@ -1,0 +1,23 @@
+// PH2-079：主导航页与业务页共用主题，保留首页驾驶舱及全部入口。
+.home-page.home-page.home-page,.features-page.features-page.features-page,.profile-page.profile-page.profile-page {
+  background: var(--zx-color-canvas);
+  .zx-card { border: 0; border-radius: 22rpx; box-shadow: none; }
+  .home-hero { padding: 28rpx 4rpx; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .home-hero::after { display: none; }
+  .home-hero__title,.page-header__title,.profile-name { font-family: 'Songti SC','STSong','SimSun',serif; font-weight: 600; }
+  .home-hero__date { padding: 0; background: transparent; font-weight: 500; }
+  .profile-button { border: 0; background: transparent; }
+  .section-title__mark,.feature-group__mark { background: var(--zx-color-primary); }
+  .section-title__mark--gold { background: var(--zx-color-warning); }
+  .section-title__main,.feature-group__title,.profile-card__heading { font-weight: 600; }
+  .metric-card__icon,.entry-card__icon,.feature-card__icon { background: var(--zx-color-primary-soft); }
+  .metric-card__value,.entry-card__title,.feature-card__name { font-weight: 500; }
+  .search-box { border: 0; background: #eeefea; box-shadow: none; }
+  .search-box__label { padding: 0; background: transparent; font-weight: 400; }
+  .feature-group__title { margin-top: 28rpx; }
+  .feature-card { min-height: 104rpx; }
+  .profile-avatar { background: var(--zx-color-primary); font-weight: 500; }
+  .profile-row text:last-child { font-weight: 400; }
+  .logout-button { border: 0; font-weight: 500; }
+}
+.bottom-nav.bottom-nav { border: 0; box-shadow: 0 -4rpx 18rpx rgba(32,52,55,.04); }

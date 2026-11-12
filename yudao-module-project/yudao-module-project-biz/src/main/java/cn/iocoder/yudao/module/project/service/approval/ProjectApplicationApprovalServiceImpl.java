@@ -4,9 +4,7 @@ import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostApplyDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRequisitionDO;
-import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRequisitionItemDO;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostApplyMapper;
-import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialRequisitionItemMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialRequisitionMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectApprovalStatusEnum;
 import cn.iocoder.yudao.module.project.service.cost.ProjectCostApplyServiceImpl;
@@ -22,7 +20,6 @@ import org.springframework.validation.annotation.Validated;
 
 import javax.annotation.Resource;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -32,6 +29,7 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_REQUISITION_STATUS_INVALID;
 
 @Service
+@lombok.extern.slf4j.Slf4j
 @Validated
 public class ProjectApplicationApprovalServiceImpl implements ProjectApplicationApprovalService {
 
@@ -41,8 +39,6 @@ public class ProjectApplicationApprovalServiceImpl implements ProjectApplication
     private ProjectCostApplyMapper projectCostApplyMapper;
     @Resource
     private ProjectMaterialRequisitionMapper projectMaterialRequisitionMapper;
-    @Resource
-    private ProjectMaterialRequisitionItemMapper projectMaterialRequisitionItemMapper;
     @Resource
     private ProjectMaterialRequisitionService projectMaterialRequisitionService;
     @Resource
@@ -106,28 +102,34 @@ public class ProjectApplicationApprovalServiceImpl implements ProjectApplication
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void approveMaterialRequisition(String processInstanceId, Long operatorUserId, String originalReason) {
-        validateOperatorUserId(operatorUserId);
-        validateOriginalReasonLength(originalReason);
-        ProjectMaterialRequisitionDO requisition =
-                validateMaterialRequisitionByProcessInstanceIdForUpdate(processInstanceId);
-        if (ObjectUtil.equal(ProjectApprovalStatusEnum.CONFIRMED.getStatus(), requisition.getApprovalStatus())) {
-            return;
-        }
-        validateApprovalCanBeApproved(requisition.getApprovalStatus(), MATERIAL_REQUISITION_STATUS_INVALID);
-        Map<String, Object> beforeSnapshot = buildMaterialRequisitionApprovalSnapshot(requisition,
-                requisition.getApprovalStatus());
-        projectMaterialRequisitionService.approveMaterialRequisition(requisition.getId(), operatorUserId);
-        if (ObjectUtil.notEqual(ProjectApprovalStatusEnum.CONFIRMED.getStatus(), requisition.getApprovalStatus())) {
+        try {
+            if (operatorUserId == null || operatorUserId <= 0) {
+                throw new cn.iocoder.yudao.framework.common.exception.ServiceException(400, "领料审批失败：实际操作人缺失或无效");
+            }
+            validateOriginalReasonLength(originalReason);
+            ProjectMaterialRequisitionDO requisition = validateMaterialRequisitionByProcessInstanceIdForUpdate(processInstanceId);
+            if (ObjectUtil.equal(ProjectApprovalStatusEnum.CONFIRMED.getStatus(), requisition.getApprovalStatus())) {
+                projectMaterialRequisitionService.approveMaterialRequisition(requisition.getId(), operatorUserId);
+                return;
+            }
+            validateApprovalCanBeApproved(requisition.getApprovalStatus(), MATERIAL_REQUISITION_STATUS_INVALID);
+            Map<String, Object> beforeSnapshot = buildMaterialRequisitionApprovalSnapshot(requisition, requisition.getApprovalStatus());
+            projectMaterialRequisitionService.approveMaterialRequisition(requisition.getId(), operatorUserId);
             requisition.setApprovalStatus(ProjectApprovalStatusEnum.CONFIRMED.getStatus());
+            createApprovalOperationLog(ProjectMaterialRequisitionServiceImpl.PROCESS_KEY, requisition.getId(),
+                    requisition.getProjectId(), "material_requisition_approve", "领料申请审批通过", operatorUserId,
+                    originalReason, beforeSnapshot, buildMaterialRequisitionApprovalSnapshot(requisition,
+                            ProjectApprovalStatusEnum.CONFIRMED.getStatus()));
+        } catch (cn.iocoder.yudao.framework.common.exception.ServiceException error) {
+            log.warn("领料审批失败：流程={}，原因={}", processInstanceId, error.getMessage());
+            if (error.getMessage().startsWith("领料审批失败：") || error.getMessage().startsWith("批次FIFO出库失败：")) throw error;
+            throw new cn.iocoder.yudao.framework.common.exception.ServiceException(error.getCode(),
+                    "领料审批失败：原单不存在、不可访问或状态不允许批准");
+        } catch (RuntimeException error) {
+            log.error("领料审批失败：批准或审批日志写入异常，流程={}", processInstanceId, error);
+            throw new cn.iocoder.yudao.framework.common.exception.ServiceException(400,
+                    "领料审批失败：批准或审批日志处理未完成，已取消本次操作");
         }
-        List<ProjectMaterialRequisitionItemDO> items =
-                projectMaterialRequisitionItemMapper.selectListByRequisitionId(requisition.getId());
-        projectCostLedgerService.createFromMaterialRequisition(requisition, items);
-        projectStatsService.recalculateAll(requisition.getProjectId());
-        createApprovalOperationLog(ProjectMaterialRequisitionServiceImpl.PROCESS_KEY, requisition.getId(),
-                requisition.getProjectId(), "material_requisition_approve", "领料申请审批通过", operatorUserId,
-                originalReason, beforeSnapshot, buildMaterialRequisitionApprovalSnapshot(requisition,
-                        ProjectApprovalStatusEnum.CONFIRMED.getStatus()));
     }
 
     @Override

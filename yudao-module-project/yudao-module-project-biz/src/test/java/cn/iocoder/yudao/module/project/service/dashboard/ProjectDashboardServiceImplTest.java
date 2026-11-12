@@ -42,6 +42,7 @@ import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
 import cn.iocoder.yudao.module.project.enums.ProjectProcessStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectWorkReportStatusEnum;
 import cn.iocoder.yudao.module.project.service.approval.ProjectApprovalCenterService;
+import cn.iocoder.yudao.module.project.service.report.ProjectWorkReportQuantityService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -73,6 +74,8 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private ProjectWorkReportMapper projectWorkReportMapper;
     @Mock
+    private ProjectWorkReportQuantityService quantityService;
+    @Mock
     private ProjectCostApplyMapper projectCostApplyMapper;
     @Mock
     private ProjectCostLedgerMapper projectCostLedgerMapper;
@@ -80,6 +83,8 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
     private ProjectMaterialRequisitionMapper projectMaterialRequisitionMapper;
     @Mock
     private ProjectMaterialRequisitionItemMapper projectMaterialRequisitionItemMapper;
+    @Mock
+    private ProjectDashboardMaterialCostService materialCostService;
     @Mock
     private ProjectMaterialMapper projectMaterialMapper;
     @Mock
@@ -437,6 +442,15 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void testGetWorkHours_buildsProjectDeptAndUserStatistics() {
+        List<ProjectProcessTaskDO> tasks = Arrays.asList(
+                ProjectProcessTaskDO.builder().id(101L).projectId(1L).targetQty(decimal("10")).build(),
+                ProjectProcessTaskDO.builder().id(102L).projectId(2L).targetQty(decimal("20")).build());
+        when(projectProcessTaskMapper.selectQuantityFactsByAuthorizedReportTaskIds(Arrays.asList(101L, 102L)))
+                .thenReturn(tasks);
+        Map<Long, ProjectWorkReportQuantityService.Summary> summaries = new HashMap<>();
+        summaries.put(101L, new ProjectWorkReportQuantityService.Summary(decimal("5.5"), decimal("4.5"), null));
+        summaries.put(102L, new ProjectWorkReportQuantityService.Summary(decimal("4"), decimal("16"), null));
+        when(quantityService.summarizeAuthorizedTasks(tasks)).thenReturn(summaries);
         when(projectWorkReportMapper.selectListForDashboardWorkHours(eq(ProjectWorkReportStatusEnum.NORMAL.getStatus())))
                 .thenReturn(Arrays.asList(
                         workReport(1L, 10L, 100L, "2.5000"),
@@ -451,7 +465,7 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
 
         ProjectDashboardWorkHoursRespVO result = projectDashboardService.getWorkHours();
 
-        assertBigDecimal("9.5000", result.getTotalWorkHours());
+        org.junit.jupiter.api.Assertions.assertNull(result.getTotalWorkHours());
         assertEquals(3L, result.getReportCount());
 
         assertEquals(2, result.getProjectWorkHoursList().size());
@@ -460,27 +474,32 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(1L, firstProject.getProjectId());
         assertEquals("PJ-001", firstProject.getProjectCode());
         assertEquals("Pump Station Repair", firstProject.getProjectName());
-        assertBigDecimal("5.5000", firstProject.getWorkHours());
+        assertBigDecimal("5.5000", firstProject.getGroupReportedQty());
+        assertBigDecimal("5.5000", firstProject.getTaskReportedQty());
+        assertBigDecimal("55", firstProject.getTaskProgressPercent());
         assertEquals(2L, firstProject.getReportCount());
         ProjectDashboardWorkHoursRespVO.ProjectWorkHoursRespVO secondProject =
                 result.getProjectWorkHoursList().get(1);
         assertEquals(2L, secondProject.getProjectId());
-        assertBigDecimal("4.0000", secondProject.getWorkHours());
+        assertBigDecimal("4.0000", secondProject.getGroupReportedQty());
         assertEquals(1L, secondProject.getReportCount());
 
         assertEquals(2, result.getDeptWorkHoursList().size());
         assertEquals(10L, result.getDeptWorkHoursList().get(0).getDeptId());
-        assertBigDecimal("5.5000", result.getDeptWorkHoursList().get(0).getWorkHours());
+        assertBigDecimal("5.5000", result.getDeptWorkHoursList().get(0).getGroupReportedQty());
         assertEquals(2L, result.getDeptWorkHoursList().get(0).getReportCount());
         assertEquals(20L, result.getDeptWorkHoursList().get(1).getDeptId());
-        assertBigDecimal("4.0000", result.getDeptWorkHoursList().get(1).getWorkHours());
+        assertBigDecimal("4.0000", result.getDeptWorkHoursList().get(1).getGroupReportedQty());
 
-        assertEquals(2, result.getUserWorkHoursList().size());
+        assertEquals(3, result.getUserWorkHoursList().size());
         assertEquals(100L, result.getUserWorkHoursList().get(0).getUserId());
-        assertBigDecimal("6.5000", result.getUserWorkHoursList().get(0).getWorkHours());
-        assertEquals(2L, result.getUserWorkHoursList().get(0).getReportCount());
-        assertEquals(101L, result.getUserWorkHoursList().get(1).getUserId());
-        assertBigDecimal("3.0000", result.getUserWorkHoursList().get(1).getWorkHours());
+        assertBigDecimal("2.5000", result.getUserWorkHoursList().get(0).getGroupReportedQty());
+        assertEquals(1L, result.getUserWorkHoursList().get(0).getReportCount());
+        assertEquals(100L, result.getUserWorkHoursList().get(1).getUserId());
+        assertBigDecimal("4.0000", result.getUserWorkHoursList().get(1).getGroupReportedQty());
+        assertEquals(101L, result.getUserWorkHoursList().get(2).getUserId());
+        assertBigDecimal("3.0000", result.getUserWorkHoursList().get(2).getGroupReportedQty());
+        assertBigDecimal("5.5000", result.getUserWorkHoursList().get(2).getTaskReportedQty());
     }
 
     @Test
@@ -490,7 +509,7 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
 
         ProjectDashboardWorkHoursRespVO result = projectDashboardService.getWorkHours();
 
-        assertBigDecimal("0", result.getTotalWorkHours());
+        org.junit.jupiter.api.Assertions.assertNull(result.getTotalWorkHours());
         assertEquals(0L, result.getReportCount());
         assertEquals(0, result.getProjectWorkHoursList().size());
         assertEquals(0, result.getDeptWorkHoursList().size());
@@ -584,11 +603,11 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void testGetExpense_buildsConfirmedCostApplyStatistics() {
-        when(projectCostApplyMapper.selectListForDashboardExpense(eq(ProjectApprovalStatusEnum.CONFIRMED.getStatus())))
+        when(projectCostLedgerMapper.selectListForDashboardCostStructure())
                 .thenReturn(Arrays.asList(
-                        costApply(10L, 1L, "labor", "100.00"),
-                        costApply(11L, 1L, "transport", "50.00"),
-                        costApply(12L, 2L, "labor", "200.00")
+                        costLedger(ProjectBizTypeConstants.COST_APPLY, "labor", "100.00").setProjectId(1L),
+                        costLedger(ProjectBizTypeConstants.COST_APPLY, "transport", "50.00").setProjectId(1L),
+                        costLedger(ProjectBizTypeConstants.COST_APPLY, "labor", "200.00").setProjectId(2L)
                 ));
         when(projectBaseMapper.selectListForDashboardExpenseProjects(Arrays.asList(1L, 2L)))
                 .thenReturn(Arrays.asList(
@@ -626,14 +645,12 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
         assertBigDecimal("50.00", result.getCostTypeExpenseList().get(1).getAmount());
         assertEquals(1L, result.getCostTypeExpenseList().get(1).getApplyCount());
 
-        verify(projectCostApplyMapper).selectListForDashboardExpense(
-                eq(ProjectApprovalStatusEnum.CONFIRMED.getStatus()));
+        verify(projectCostLedgerMapper).selectListForDashboardCostStructure();
     }
 
     @Test
     void testGetExpense_emptyAppliesReturnsZeroAndEmptyLists() {
-        when(projectCostApplyMapper.selectListForDashboardExpense(eq(ProjectApprovalStatusEnum.CONFIRMED.getStatus())))
-                .thenReturn(Collections.emptyList());
+        when(projectCostLedgerMapper.selectListForDashboardCostStructure()).thenReturn(Collections.emptyList());
 
         ProjectDashboardExpenseRespVO result = projectDashboardService.getExpense();
 
@@ -809,12 +826,13 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
         return ProjectProcessTaskDO.builder().status(status).build();
     }
 
-    private ProjectWorkReportDO workReport(Long projectId, Long reportDeptId, Long reportUserId, String workHours) {
+    private ProjectWorkReportDO workReport(Long projectId, Long reportDeptId, Long reportUserId, String quantity) {
         return ProjectWorkReportDO.builder()
                 .projectId(projectId)
+                .processTaskId(projectId + 100L)
                 .reportDeptId(reportDeptId)
                 .reportUserId(reportUserId)
-                .workHours(decimal(workHours))
+                .completedQty(decimal(quantity))
                 .status(ProjectWorkReportStatusEnum.NORMAL.getStatus())
                 .build();
     }

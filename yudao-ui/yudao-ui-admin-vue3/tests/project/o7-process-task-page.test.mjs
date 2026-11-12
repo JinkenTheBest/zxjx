@@ -156,11 +156,15 @@ const compilePage = async () => {
 const virtualPlugin = {
   name: 'pc-process-task-page-test-virtuals',
   resolveId(id) {
+    if (id === './assignmentLabor') return path.join(pcRoot, 'src/views/project/processTask/assignmentLabor.ts')
     if (Object.values(virtualIds).includes(id)) return id
+    if (id === '@/components/ProjectSelect/index.vue') return '@pc-process-task-selector'
+    if (id.startsWith('@/utils/')) return path.join(pcRoot, 'src', id.slice(2) + '.ts')
     if (id.endsWith('/processTask/index.vue')) return pagePrefix + pageFile
     return undefined
   },
   async load(id) {
+    if (id === '@pc-process-task-selector') return 'export default { render() { return null } }'
     if (id === virtualIds.vue) return vueBridge
     if (id === virtualIds.element) {
       return `export const useMessage = () => ({
@@ -473,6 +477,7 @@ const mountPage = (permissions = ['project:process-task:query', 'project:process
   app.component('ElInputNumber', InputNumberStub)
   app.component('el-select', FieldStub)
   app.component('ElSelect', FieldStub)
+  app.component('el-date-picker', FieldStub)
   app.component('el-button', ButtonStub)
   app.component('ElButton', ButtonStub)
   app.component('el-table', TableStub)
@@ -509,6 +514,26 @@ const serialTest = (name, fn) => test(name, async () => {
   } finally {
     release()
   }
+})
+
+serialTest('PH2-015 完成状态与逾期信息并列显示且详情只读', async () => {
+  const { root, vm } = mountPage()
+  await flush()
+  const completed = { ...initialRows[0], status: 'finished', overdue: true, overdueDays: 1,
+    initialLaborAmount: '300.00', targetQty: '100', planFinishDate: '2026-09-20', finishTime: '2026-09-21 10:00:00' }
+  vm.$.setupState.list = [completed]
+  await flush()
+  assert.match(collectText(root), /已完工/)
+  assert.match(collectText(root), /已逾期/)
+  assert.match(collectText(root), /1 天/)
+  pageState.buttons.get(`detail-${LARGE_PROCESS_TASK_ID}`).click()
+  await flush()
+  pageState.detailPending.get(LARGE_PROCESS_TASK_ID).resolve(completed)
+  await flush()
+  assert.equal(vm.$.setupState.detail.overdueDays, 1)
+  assert.match(collectText(root), /逾期天数1 天/)
+  assert.match(collectText(root), /300.00/)
+  assert.match(collectText(root), /2026-09-20/)
 })
 
 serialTest('真实工序任务页面查询、分页、详情和旧响应保护', async () => {
@@ -702,6 +727,38 @@ serialTest('真实派工表单按权限、状态和后端参数执行且失败�
   })
   assert.equal(vm.$.setupState.actionLoading, false)
   assert.equal(pageState.assignmentDialogOpen, false)
+})
+
+serialTest('PH2-018 追加工费支持0、同请求失败重试及金额变更，非法金额不提交', async () => {
+  const { vm } = mountPage()
+  await flush()
+  pageState.list = pageState.list.map(row => ({ ...row, projectType: 'PROCESS' }))
+  await vm.$.setupState.getList()
+  await flush()
+  pageState.buttons.get(`assign-${LARGE_PROCESS_TASK_ID}`).click()
+  await flush()
+  pageState.fieldUpdates.get('ownerDeptId')(LARGE_OWNER_DEPT_ID)
+  pageState.fieldUpdates.get('ownerUserId')(LARGE_OWNER_USER_ID)
+  pageState.fieldUpdates.get('additionalLaborAmount')('-1')
+  pageState.buttons.get('assignment-submit').click()
+  await flush()
+  assert.equal(pageState.actionCalls.length, 0)
+  pageState.fieldUpdates.get('additionalLaborAmount')('0')
+  pageState.actionFailure = true
+  pageState.buttons.get('assignment-submit').click()
+  await flush()
+  const first = pageState.actionCalls.at(-1).params
+  assert.equal(first.additionalLaborAmount, '0')
+  assert.match(first.feeDate, /^\d{4}-\d{2}-\d{2}$/)
+  assert.ok(first.requestId)
+  assert.equal(pageState.assignmentDialogOpen, true)
+  pageState.buttons.get('assignment-submit').click()
+  await flush()
+  assert.deepEqual(pageState.actionCalls.at(-1).params, first)
+  pageState.fieldUpdates.get('additionalLaborAmount')('50')
+  pageState.buttons.get('assignment-submit').click()
+  await flush()
+  assert.notEqual(pageState.actionCalls.at(-1).params.requestId, first.requestId)
 })
 
 serialTest('无 update 权限不显示派工动作且列表刷新失败保留旧数据', async () => {

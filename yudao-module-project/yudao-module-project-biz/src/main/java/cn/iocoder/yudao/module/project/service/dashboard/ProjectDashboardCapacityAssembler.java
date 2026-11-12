@@ -2,141 +2,36 @@ package cn.iocoder.yudao.module.project.service.dashboard;
 
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCapacityRespVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTaskDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.report.ProjectWorkReportDO;
 import cn.iocoder.yudao.module.project.enums.ProjectProcessStatusEnum;
-import cn.iocoder.yudao.module.project.enums.ProjectWorkReportStatusEnum;
+import cn.iocoder.yudao.module.project.service.report.ProjectWorkReportQuantityService.Summary;
 
-import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.TreeMap;
-import java.util.stream.Collectors;
+import java.util.*;
 
 final class ProjectDashboardCapacityAssembler {
-
-    private static final Comparator<ProcessKey> PROCESS_KEY_COMPARATOR =
-            Comparator.comparing(ProcessKey::getProcessCode,
-                            Comparator.nullsLast(String::compareTo))
-                    .thenComparing(ProcessKey::getProcessName,
-                            Comparator.nullsLast(String::compareTo));
-
     ProjectDashboardCapacityRespVO buildCapacity(List<ProjectProcessTaskDO> tasks,
-                                                  List<ProjectWorkReportDO> workReports) {
-        List<ProjectProcessTaskDO> safeTasks = tasks == null ? Collections.emptyList() : tasks;
-        List<ProjectWorkReportDO> safeWorkReports = workReports == null ? Collections.emptyList() : workReports;
-        Map<ProcessKey, CapacityAggregate> aggregateMap = new TreeMap<>(PROCESS_KEY_COMPARATOR);
-        Map<Long, CapacityAggregate> taskAggregateMap = new HashMap<>();
-
-        safeTasks.stream().filter(Objects::nonNull).forEach(task -> {
-            ProcessKey key = new ProcessKey(task.getProcessCode(), task.getProcessName());
-            CapacityAggregate aggregate = aggregateMap.computeIfAbsent(key, ignored -> new CapacityAggregate());
-            aggregate.addTask(ProjectProcessStatusEnum.FINISHED.getStatus().equals(task.getStatus()));
-            if (task.getId() != null) {
-                taskAggregateMap.put(task.getId(), aggregate);
-            }
+            List<ProjectWorkReportDO> reports, Map<Long, Summary> summaries, Map<Long, ProjectBaseDO> projects) {
+        Map<Long, ProjectProcessTaskDO> taskMap = ProjectDashboardQuantityProjection.taskMap(tasks);
+        Map<Long, List<ProjectWorkReportDO>> contributions = new HashMap<>();
+        for (ProjectWorkReportDO report : ProjectDashboardQuantityProjection.normalReports(reports)) {
+            // 工序统计仍只展示原工序查询范围内任务，不以报工扩大工序列表权限。
+            ProjectProcessTaskDO task = taskMap.get(report.getProcessTaskId());
+            if (task == null) continue;
+            ProjectDashboardQuantityProjection.requireAssociation(report, task);
+            contributions.computeIfAbsent(task.getId(), ignored -> new ArrayList<>()).add(report);
+        }
+        List<ProjectDashboardCapacityRespVO.ProcessCapacityRespVO> rows = new ArrayList<>();
+        tasks.stream().sorted(ProjectDashboardQuantityProjection.TASK_ORDER).forEach(task -> {
+            ProjectDashboardCapacityRespVO.ProcessCapacityRespVO row =
+                    new ProjectDashboardCapacityRespVO.ProcessCapacityRespVO().setTaskCount(1L)
+                            .setFinishedTaskCount(ProjectProcessStatusEnum.FINISHED.getStatus()
+                                    .equals(task.getStatus()) ? 1L : 0L);
+            rows.add(ProjectDashboardQuantityProjection.fill(row, task, summaries.get(task.getId()),
+                    contributions.getOrDefault(task.getId(), Collections.emptyList()), projects));
         });
-
-        safeWorkReports.stream()
-                .filter(Objects::nonNull)
-                .filter(report -> ProjectWorkReportStatusEnum.NORMAL.getStatus().equals(report.getStatus()))
-                .forEach(report -> {
-                    CapacityAggregate aggregate = taskAggregateMap.get(report.getProcessTaskId());
-                    if (aggregate != null) {
-                        aggregate.addReport(ProjectDashboardCommon.defaultDecimal(report.getWorkHours()));
-                    }
-                });
-
-        List<ProjectDashboardCapacityRespVO.ProcessCapacityRespVO> processList = aggregateMap.entrySet().stream()
-                .map(entry -> entry.getValue().toRespVO(entry.getKey()))
-                .collect(Collectors.toList());
-        CapacityAggregate total = aggregateMap.values().stream()
-                .reduce(new CapacityAggregate(), CapacityAggregate::merge);
-        return new ProjectDashboardCapacityRespVO()
-                .setTaskCount(total.getTaskCount())
-                .setFinishedTaskCount(total.getFinishedTaskCount())
-                .setReportCount(total.getReportCount())
-                .setWorkHours(total.getWorkHours())
-                .setProcessList(new ArrayList<>(processList));
+        return new ProjectDashboardCapacityRespVO().setTaskCount((long) rows.size())
+                .setFinishedTaskCount(rows.stream().mapToLong(row -> row.getFinishedTaskCount()).sum())
+                .setReportCount(rows.stream().mapToLong(row -> row.getReportCount()).sum()).setProcessList(rows);
     }
-
-    private static final class ProcessKey {
-
-        private final String processCode;
-        private final String processName;
-
-        private ProcessKey(String processCode, String processName) {
-            this.processCode = processCode;
-            this.processName = processName;
-        }
-
-        String getProcessCode() {
-            return processCode;
-        }
-
-        String getProcessName() {
-            return processName;
-        }
-
-    }
-
-    private static final class CapacityAggregate {
-
-        private long taskCount;
-        private long finishedTaskCount;
-        private long reportCount;
-        private BigDecimal workHours = BigDecimal.ZERO;
-
-        void addTask(boolean finished) {
-            taskCount++;
-            if (finished) {
-                finishedTaskCount++;
-            }
-        }
-
-        void addReport(BigDecimal hours) {
-            reportCount++;
-            workHours = workHours.add(hours);
-        }
-
-        CapacityAggregate merge(CapacityAggregate other) {
-            taskCount += other.taskCount;
-            finishedTaskCount += other.finishedTaskCount;
-            reportCount += other.reportCount;
-            workHours = workHours.add(other.workHours);
-            return this;
-        }
-
-        Long getTaskCount() {
-            return taskCount;
-        }
-
-        Long getFinishedTaskCount() {
-            return finishedTaskCount;
-        }
-
-        Long getReportCount() {
-            return reportCount;
-        }
-
-        BigDecimal getWorkHours() {
-            return workHours;
-        }
-
-        ProjectDashboardCapacityRespVO.ProcessCapacityRespVO toRespVO(ProcessKey key) {
-            return new ProjectDashboardCapacityRespVO.ProcessCapacityRespVO()
-                    .setProcessCode(key.getProcessCode())
-                    .setProcessName(key.getProcessName())
-                    .setTaskCount(getTaskCount())
-                    .setFinishedTaskCount(getFinishedTaskCount())
-                    .setReportCount(getReportCount())
-                    .setWorkHours(getWorkHours());
-        }
-
-    }
-
 }

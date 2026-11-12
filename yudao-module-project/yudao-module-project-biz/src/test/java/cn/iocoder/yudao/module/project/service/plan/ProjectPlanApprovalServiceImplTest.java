@@ -62,6 +62,9 @@ class ProjectPlanApprovalServiceImplTest extends BaseMockitoUnitTest {
 
     private static final String SUPPLEMENTARY_EMOJI = "\uD83D\uDEE0";
 
+    @org.mockito.Mock
+    private cn.iocoder.yudao.module.project.service.purchase.ProjectPurchaseProcessGate purchaseProcessGate;
+
     @InjectMocks
     private ProjectPlanApprovalServiceImpl projectPlanApprovalService;
 

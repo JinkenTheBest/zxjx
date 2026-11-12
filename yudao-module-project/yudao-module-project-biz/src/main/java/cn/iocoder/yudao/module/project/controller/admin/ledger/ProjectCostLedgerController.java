@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.project.service.cost.ProjectCostLedgerResponseAss
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -32,6 +33,7 @@ public class ProjectCostLedgerController {
     private ProjectCostLedgerResponseAssembler responseAssembler;
 
     @GetMapping("/page")
+    @PreAuthorize("@ss.hasPermission('project:cost-ledger:query')")
     @Operation(summary = "Get project cost ledger page")
     public CommonResult<PageResult<ProjectCostLedgerRespVO>> getCostLedgerPage(
             @Valid ProjectCostLedgerPageReqVO pageReqVO) {

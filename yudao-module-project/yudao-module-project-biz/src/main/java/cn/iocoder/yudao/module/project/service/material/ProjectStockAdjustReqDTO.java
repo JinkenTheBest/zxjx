@@ -37,6 +37,9 @@ public class ProjectStockAdjustReqDTO {
 
     private Long bizItemId;
 
+    // 仅供可信业务入口传入实际操作人；未传入时沿用当前登录人。
+    private Long operatorUserId;
+
     private String idempotencyKey;
 
     private Boolean reverseFlag;

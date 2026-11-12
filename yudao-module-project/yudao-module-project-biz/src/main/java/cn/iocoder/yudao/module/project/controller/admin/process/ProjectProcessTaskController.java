@@ -70,8 +70,11 @@ public class ProjectProcessTaskController {
     public CommonResult<Boolean> assignProcessTask(@RequestParam("id") Long id,
             @RequestParam("ownerDeptId") Long ownerDeptId,
             @RequestParam("ownerUserId") Long ownerUserId,
-            @RequestParam(value = "reason", required = false) String reason) {
-        projectProcessTaskService.assignProcessTask(id, ownerDeptId, ownerUserId, getLoginUserId(), reason);
+            @RequestParam(value = "reason", required = false) String reason,
+            @RequestParam(value = "additionalLaborAmount", required = false) java.math.BigDecimal additionalLaborAmount,
+            @RequestParam(value = "feeDate", required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate feeDate,
+            @RequestParam(value = "requestId", required = false) String requestId) {
+        projectProcessTaskService.assignProcessTask(id, ownerDeptId, ownerUserId, getLoginUserId(), reason, additionalLaborAmount, feeDate, requestId);
         return success(true);
     }
 
@@ -81,8 +84,11 @@ public class ProjectProcessTaskController {
     public CommonResult<Boolean> supplementProcessTask(@RequestParam("id") Long id,
             @RequestParam("ownerDeptId") Long ownerDeptId,
             @RequestParam("ownerUserId") Long ownerUserId,
-            @RequestParam(value = "reason", required = false) String reason) {
-        projectProcessTaskService.supplementProcessTask(id, ownerDeptId, ownerUserId, getLoginUserId(), reason);
+            @RequestParam(value = "reason", required = false) String reason,
+            @RequestParam(value = "additionalLaborAmount", required = false) java.math.BigDecimal additionalLaborAmount,
+            @RequestParam(value = "feeDate", required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate feeDate,
+            @RequestParam(value = "requestId", required = false) String requestId) {
+        projectProcessTaskService.supplementProcessTask(id, ownerDeptId, ownerUserId, getLoginUserId(), reason, additionalLaborAmount, feeDate, requestId);
         return success(true);
     }
 

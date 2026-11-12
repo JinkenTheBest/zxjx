@@ -1,10 +1,9 @@
 <template>
   <section class="project-expenses">
     <header><Icon icon="ep:coin" /><h3>支出明细</h3></header>
-    <p class="project-expenses__hint">按已入账成本展示，包含冲销记录；报工单独统计工时，尚未计价的人工金额显示“—”。</p>
+    <p class="project-expenses__hint">按已入账成本展示，包含冲销记录；报工数量和工序进度请查看报工统计。历史未计价的人工金额显示“—”。</p>
     <div class="project-expenses__summary">
       <div><span>项目总成本</span><strong>{{ formatDecimalDisplay(totalCostAmount, '—') }}</strong><small>元</small></div>
-      <div><span>累计工时</span><strong>{{ formatDecimalDisplay(totalWorkHours, '—') }}</strong><small>小时</small></div>
     </div>
     <p v-if="!canQuery" class="project-expenses__hint">当前账号没有成本台账查看权限。</p>
     <template v-else>
@@ -17,24 +16,22 @@
           <template #default="{ row }">{{ formatDisplayDate(row.occurDate, row.occurDate == null || row.occurDate === '' ? '—' : '日期异常') }}</template>
         </el-table-column>
         <el-table-column label="费用类型" min-width="110">
-          <template #default="{ row }">{{ formatCostType(row.costType) }}</template>
+          <template #default="{ row }">{{ formatCostType(row.costType, row.sourceType) }}</template>
         </el-table-column>
         <el-table-column label="业务来源" min-width="170">
           <template #default="{ row }">
             <div>{{ formatCostSource(row.sourceType) }}</div>
-            <div class="project-expenses__source">{{ formatBusinessName(row.sourceNo || row.sourceDescription, row.sourceId) }}</div>
+            <div class="project-expenses__source"><ProjectCostSourceLink :row="row" @open-monthly="monthlyDetailRef?.openGroup($event)" /></div>
             <div v-if="row.sourceNo && row.sourceDescription && row.sourceNo !== row.sourceDescription" class="project-expenses__source">{{ row.sourceDescription }}</div>
           </template>
         </el-table-column>
         <el-table-column label="金额（元）" align="right" min-width="120">
           <template #default="{ row }">{{ row.sourceType === 'work_report' && row.costType === 'labor' ? '—' : formatDecimalDisplay(row.amount, '—') }}</template>
         </el-table-column>
-        <el-table-column label="工时（小时）" align="right" min-width="115">
-          <template #default="{ row }">{{ row.sourceType === 'work_report' && row.costType === 'labor' && row.workHours != null && row.workHours !== '' ? formatDecimalDisplay(row.workHours) : '—' }}</template>
-        </el-table-column>
       </el-table>
       <Pagination v-if="total > 0" v-model:page="pageNo" v-model:limit="pageSize" :total="total" @pagination="load" />
     </template>
+    <MonthlyExpenseDetail ref="monthlyDetailRef" />
   </section>
 </template>
 
@@ -44,9 +41,12 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ProjectCostLedgerApi, type ProjectCostLedgerVO } from '@/api/project/costLedger'
 import { checkPermi } from '@/utils/permission'
 import { formatDisplayDate } from '@/utils/dateDisplay'
-import { formatBusinessName, formatCostSource, formatCostType } from '@/views/project/shared/businessDisplay'
+import { formatCostSource, formatCostType } from '@/views/project/shared/businessDisplay'
+import ProjectCostSourceLink from '@/views/project/shared/ProjectCostSourceLink.vue'
+import MonthlyExpenseDetail from '@/views/project/monthlyExpense/MonthlyExpenseDetail.vue'
 
-const props = defineProps<{ projectId: string; totalCostAmount?: string; totalWorkHours?: string }>()
+const props = defineProps<{ projectId: string; totalCostAmount?: string }>()
+const monthlyDetailRef = ref<InstanceType<typeof MonthlyExpenseDetail>>()
 const canQuery = computed(() => checkPermi(['project:cost-ledger:query']))
 const list = ref<ProjectCostLedgerVO[]>([])
 const total = ref(0)

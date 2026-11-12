@@ -9,7 +9,7 @@ export const getIssueActions = (status: IssueStatus | string) => ({
   reverse: status === 'CONFIRMED'
 })
 
-export const canSubmitIssueDraft = (mode: 'create' | 'update', id?: number) =>
+export const canSubmitIssueDraft = (mode: 'create' | 'update', id?: string | number) =>
   mode === 'create' || (mode === 'update' && !!id)
 
 export const normalizeActionReason = (reason: string) => {

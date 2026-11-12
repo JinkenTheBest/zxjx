@@ -1,0 +1,179 @@
+{
+  "easycom": {
+    "autoscan": true,
+    "custom": { "^uni-(.*)": "@dcloudio/uni-ui/lib/uni-$1/uni-$1.vue" }
+  },
+  "pages": [
+    {
+      "path": "pages/login/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "账号登录"
+      }
+    },
+    { "path": "pages/acceptances/detail", "style": { "navigationStyle": "custom", "navigationBarTitleText": "验收详情" } },
+    { "path": "pages/outsourcing/detail", "style": { "navigationStyle": "custom", "navigationBarTitleText": "外协详情" } },
+    { "path": "pages/projects/detail", "style": { "navigationStyle": "custom", "navigationBarTitleText": "项目详情" } },
+    { "path": "pages/technical/detail", "style": { "navigationStyle": "custom", "navigationBarTitleText": "技术准备详情" } },
+    { "path": "pages/process-templates/detail", "style": { "navigationStyle": "custom", "navigationBarTitleText": "工序模板详情" } },
+    { "path": "pages/process-tasks/detail", "style": { "navigationStyle": "custom", "navigationBarTitleText": "工序详情" } },
+    { "path": "pages/dispatch-history/detail", "style": { "navigationStyle": "custom", "navigationBarTitleText": "调度记录详情" } },
+    {
+      "path": "pages/home/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "移动工作台"
+      }
+    },
+    {
+      "path": "pages/features/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "全部功能"
+      }
+    },
+    {
+      "path": "pages/dashboard/index",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "经营驾驶舱" }
+    },
+    {
+      "path": "pages/ai-insights/index",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "AI 洞察" }
+    },
+    {
+      "path": "pages/reports/index",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "经营报表" }
+    },
+    { "path": "pages/cost-ledger/index", "style": { "navigationStyle": "custom", "navigationBarTitleText": "成本台账" } },
+    {
+      "path": "pages/profile/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "个人中心"
+      }
+    },
+    {
+      "path": "pages/contracts/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "合同管理"
+      }
+    },
+    {
+      "path": "pages/contracts/detail",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "合同详情"
+      }
+    },
+    {
+      "path": "pages/customers/index",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "客户管理" }
+    },
+    {
+      "path": "pages/customers/form",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "客户档案" }
+    },
+    {
+      "path": "pages/customers/detail",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "客户详情" }
+    },
+    {
+      "path": "pages/repair-labor/index",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "维修普通工费" }
+    },
+    {
+      "path": "pages/repair-labor/detail",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "工费详情" }
+    },
+    {
+      "path": "pages/repair-labor/form",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "新增维修普通工费" }
+    },
+    {
+      "path": "pages/monthly-expense/index",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "月度费用" }
+    },
+    {
+      "path": "pages/monthly-expense/form",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "月度费用表单" }
+    },
+    {
+      "path": "pages/monthly-expense/detail",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "月度费用详情" }
+    },
+    {
+      "path": "pages/company-cost/index",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "公司成本" }
+    },
+    {
+      "path": "pages/company-cost/form",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "新增公司费用" }
+    },
+    {
+      "path": "pages/company-cost/detail",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "公司成本详情" }
+    },
+    {
+      "path": "pages/freight/index",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "运费管理" }
+    },
+    {
+      "path": "pages/freight/form",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "新增运费" }
+    },
+    {
+      "path": "pages/freight/detail",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "运费详情" }
+    },
+    {
+      "path": "pages/projects/index",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "项目档案" }
+    },
+    {
+      "path": "pages/technical/index",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "技术准备" }
+    },
+    {
+      "path": "pages/process-templates/index",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "工序模板" }
+    },
+    {
+      "path": "pages/process-tasks/index",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "管理工序" }
+    },
+    {
+      "path": "pages/dispatch-history/index",
+      "style": { "navigationStyle": "custom", "navigationBarTitleText": "调度记录" }
+    },
+    { "path": "pages/my-processes/index", "style": { "navigationStyle": "custom", "navigationBarTitleText": "我的工序" } },
+    { "path": "pages/my-processes/detail", "style": { "navigationStyle": "custom", "navigationBarTitleText": "工序详情" } },
+    { "path": "pages/work-reports/index", "style": { "navigationStyle": "custom", "navigationBarTitleText": "报工记录" } },
+    { "path": "pages/work-reports/form", "style": { "navigationStyle": "custom", "navigationBarTitleText": "数量报工" } },
+    { "path": "pages/handovers/index", "style": { "navigationStyle": "custom", "navigationBarTitleText": "交接审核" } },
+    { "path": "pages/applications/index", "style": { "navigationStyle": "custom", "navigationBarTitleText": "申请中心" } },
+    { "path": "pages/applications/form", "style": { "navigationStyle": "custom", "navigationBarTitleText": "申请办理" } },
+    { "path": "pages/applications/detail", "style": { "navigationStyle": "custom", "navigationBarTitleText": "申请详情" } },
+    { "path": "pages/approvals/index", "style": { "navigationStyle": "custom", "navigationBarTitleText": "我的审批" } },
+    { "path": "pages/approvals/detail", "style": { "navigationStyle": "custom", "navigationBarTitleText": "审批详情" } },
+    { "path": "pages/acceptances/index", "style": { "navigationStyle": "custom", "navigationBarTitleText": "质量验收" } },
+    { "path": "pages/acceptances/form", "style": { "navigationStyle": "custom", "navigationBarTitleText": "验收申请" } },
+    { "path": "pages/acceptances/process", "style": { "navigationStyle": "custom", "navigationBarTitleText": "处理验收" } },
+    { "path": "pages/reworks/index", "style": { "navigationStyle": "custom", "navigationBarTitleText": "返工与复验" } },
+    { "path": "pages/outsourcing/index", "style": { "navigationStyle": "custom", "navigationBarTitleText": "外协维修" } },
+    { "path": "pages/outsourcing/form", "style": { "navigationStyle": "custom", "navigationBarTitleText": "外协业务办理" } },
+    {
+      "path": "pages/foundation/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "移动端视觉基线"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "智造项目审批平台",
+    "navigationBarBackgroundColor": "#f6f5f1",
+    "backgroundColor": "#f6f5f1"
+  }
+}

@@ -2,6 +2,7 @@ import type { RouteMeta } from 'vue-router'
 import { Icon } from '@/components/Icon'
 import { useI18n } from '@/hooks/web/useI18n'
 import ApprovalTodoBadge from './ApprovalTodoBadge.vue'
+import AcceptancePendingBadge from './AcceptancePendingBadge.vue'
 
 export const useRenderMenuTitle = () => {
   const renderMenuTitle = (meta: RouteMeta) => {
@@ -13,13 +14,15 @@ export const useRenderMenuTitle = () => {
         <Icon icon={meta.icon}></Icon>
         <span class="v-menu__title overflow-hidden overflow-ellipsis whitespace-nowrap">
           {t(title as string)}
-          {title === '审批' && <ApprovalTodoBadge />}
+          {(title === '审批' || meta.approvalBadge === true) && <ApprovalTodoBadge />}
+          {title === '验收申请' && <AcceptancePendingBadge />}
         </span>
       </>
     ) : (
       <span class="v-menu__title overflow-hidden overflow-ellipsis whitespace-nowrap">
         {t(title as string)}
-        {title === '审批' && <ApprovalTodoBadge />}
+        {(title === '审批' || meta.approvalBadge === true) && <ApprovalTodoBadge />}
+          {title === '验收申请' && <AcceptancePendingBadge />}
       </span>
     )
   }

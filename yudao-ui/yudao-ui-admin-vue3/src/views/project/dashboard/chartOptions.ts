@@ -1,4 +1,4 @@
-import { formatDecimalDisplay, formatGroupedDecimalDisplay } from '@/utils/numberDisplay'
+import { formatGroupedDecimalDisplay } from '@/utils/numberDisplay'
 import type { EChartsOption } from 'echarts'
 import { formatDisplayDate } from '@/utils/dateDisplay'
 import type {
@@ -166,45 +166,20 @@ export const createReceiptOptions = (data?: ReceiptTrendResult): EChartsOption =
   ]
 })
 
-export const createCostOptions = (data?: CostStructureResult): EChartsOption => ({
-  ...getMotion(),
-  color: colors,
-  tooltip: {
-    ...tooltipSurface,
-    trigger: 'item',
-    renderMode: 'richText',
-    formatter: (params) => {
+export const createCostOptions = (data?: CostStructureResult): EChartsOption => {
+  const rows = [...(data?.costTypeStructureList || [])].sort((a, b) => toNumber(b.amount) - toNumber(a.amount))
+  return {
+    ...getMotion(),
+    grid: { top: 12, left: 100, right: 100, bottom: 26 },
+    tooltip: { ...tooltipSurface, trigger: 'item', renderMode: 'richText', formatter: params => {
       const item = Array.isArray(params) ? params[0] : params
-      const total = (data?.costTypeStructureList || []).reduce((sum, row) => sum + toNumber(row.amount), 0)
-      const percent = total > 0 ? toNumber(item.value) / total * 100 : 0
-      return `${item.name}\n¥ ${formatGroupedDecimalDisplay(item.value)}（${formatDecimalDisplay(percent)}%）`
-    }
-  },
-  legend: {
-    type: 'scroll',
-    bottom: 0,
-    left: 'center',
-    itemWidth: 8,
-    itemHeight: 8,
-    textStyle: { color: textColor, fontSize: 10 }
-  },
-  series: [
-    {
-      name: '成本构成',
-      type: 'pie',
-      radius: ['47%', '70%'],
-      center: ['50%', '42%'],
-      padAngle: 2,
-      itemStyle: { borderColor: '#fff', borderWidth: 2, borderRadius: 5 },
-      label: { color: textColor, formatter: (item) => {
-        const total = (data?.costTypeStructureList || []).reduce((sum, row) => sum + toNumber(row.amount), 0)
-        return `${item.name}\n${formatDecimalDisplay(total > 0 ? toNumber(item.value) / total * 100 : 0)}%`
-      }, fontSize: 9 },
-      labelLine: { length: 8, length2: 5, lineStyle: { color: '#c9d3df' } },
-      data: (data?.costTypeStructureList || []).map((item) => ({
-        name: getStructureLabel(item.structureType),
-        value: toNumber(item.amount)
-      }))
-    }
-  ]
-})
+      return `${item.name}\n${formatGroupedDecimalDisplay((item.data as { amount: unknown }).amount)} 元`
+    } },
+    xAxis: { type: 'value', axisLabel: { color: textColor, fontSize: 10, formatter: value => formatMoney(value) }, splitLine: { lineStyle: { color: gridLine } } },
+    yAxis: { type: 'category', inverse: true, data: rows.map(row => getStructureLabel(row.structureType)), axisTick: { show: false }, axisLine: { show: false }, axisLabel: { color: strongTextColor, fontSize: 12, width: 88, overflow: 'truncate' } },
+    series: [{ name: '项目支出', type: 'bar', barMaxWidth: 24, itemStyle: { color: '#2878e8', borderRadius: 3 },
+      label: { show: true, position: 'right', color: strongTextColor, formatter: params => `${formatGroupedDecimalDisplay((params.data as { amount: unknown }).amount)} 元` },
+      data: rows.map(row => ({ value: toNumber(row.amount), amount: row.amount }))
+    }]
+  }
+}

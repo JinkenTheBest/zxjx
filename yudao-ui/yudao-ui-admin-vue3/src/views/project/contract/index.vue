@@ -49,7 +49,7 @@
           <span>FILTER</span>
           <h2>筛选合同</h2>
         </div>
-        <p>按编号和状态定位合同。</p>
+        <p>按编号、客户和状态定位合同。</p>
       </div>
       <el-form
         ref="queryFormRef"
@@ -67,6 +67,11 @@
             @keyup.enter="handleQuery"
           />
         </el-form-item>
+        <el-form-item label="客户" prop="customerId">
+          <el-select v-model="queryParams.customerId" class="!w-240px" clearable filterable :loading="customerLoading" placeholder="全部客户">
+            <el-option v-for="customer in customerOptions" :key="customer.id" :label="customer.customerName" :value="String(customer.id)" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="合同状态" prop="status">
           <el-select v-model="queryParams.status" class="!w-190px" clearable placeholder="全部状态">
             <el-option label="有效" value="active" />
@@ -82,6 +87,7 @@
           </el-button>
         </el-form-item>
       </el-form>
+      <div v-if="customerError" class="contract-state" role="alert"><div><strong>客户选项加载失败</strong><p>{{ customerError }}</p></div><el-button :loading="customerLoading" @click="loadCustomers">重新加载客户</el-button></div>
     </ContentWrap>
 
     <ContentWrap class="contract-data-card" :aria-busy="loading">
@@ -89,7 +95,7 @@
         <div>
           <span>CONTRACT LIST</span>
           <h2>合同列表</h2>
-          <p>一个合同可归集多个订单；合同仅维护编号、附件、备注、自定义字段和订单关联。</p>
+          <p>一个合同可归集多个订单；合同维护编号、选填客户、附件、备注、自定义字段和订单关联。</p>
           <p>合同金额按当前可见范围内所属项目金额合计，随项目金额和关联变化更新。</p>
         </div>
         <div class="contract-result-count" aria-label="合同总数">
@@ -125,6 +131,7 @@
           <el-table-column label="合同编号" min-width="190" prop="contractNo" show-overflow-tooltip>
             <template #default="{ row }"><strong class="contract-number">{{ row.contractNo }}</strong></template>
           </el-table-column>
+          <el-table-column label="客户" min-width="180" show-overflow-tooltip><template #default="{ row }">{{ row.customerName || '—' }}</template></el-table-column>
           <el-table-column align="center" label="关联订单数" width="110">
             <template #default="{ row }">{{ row.projectIds?.length ?? 0 }}</template>
           </el-table-column>
@@ -221,6 +228,11 @@
               placeholder="必填，请手动输入合同编号"
             />
           </el-form-item>
+          <el-form-item label="客户" prop="customerId">
+            <el-select v-model="formData.customerId" clearable filterable :loading="customerLoading" placeholder="请选择客户（选填）">
+              <el-option v-for="customer in customerOptions" :key="customer.id" :label="customer.customerName" :value="String(customer.id)" />
+            </el-select>
+          </el-form-item>
           <el-form-item label="合同附件" prop="attachmentUrls">
             <UploadFile v-model="formData.attachmentUrls" :limit="10" />
           </el-form-item>
@@ -296,6 +308,7 @@
                 <header><Icon icon="ep:document" /><h3>合同基础信息</h3></header>
                 <dl class="contract-detail-grid">
                   <div><dt>合同编号</dt><dd>{{ detailContract.contractNo }}</dd></div>
+                  <div><dt>客户</dt><dd>{{ detailContract.customerName || '未选择' }}</dd></div>
                   <div><dt>合同金额（元）</dt><dd>{{ formatContractAmount(detailContract.contractAmount) }}</dd></div>
                   <div><dt>创建时间</dt><dd>{{ formatDateTime(detailContract.createTime) }}</dd></div>
                   <div><dt>更新时间</dt><dd>{{ formatDateTime(detailContract.updateTime) }}</dd></div>
@@ -386,7 +399,7 @@
       </template>
     </Dialog>
 
-    <Dialog v-model="bindDialogVisible" title="归集订单到合同" width="min(560px, calc(100vw - 32px))">
+    <Dialog v-model="bindDialogVisible" title="归集订单到合同" width="min(560px, calc(100vw - 32px))" :before-close="closeBindDialog">
       <div class="contract-association-dialog">
         <el-alert v-if="associationError" :closable="false" :title="associationError" show-icon type="error" />
         <div class="contract-association-dialog__hint"><Icon icon="ep:link" /><span>归集后，订单会出现在目标合同的关联清单中。</span></div>
@@ -394,13 +407,16 @@
           <el-form-item label="目标合同"><el-input :model-value="bindTarget?.contractNo" disabled /></el-form-item>
           <el-form-item label="项目/订单" required>
             <ProjectSelect
-              v-model="bindProjectId"
+              v-model="bindProjectIds"
+              multiple
+              :disabled="associationLoading"
               class="!w-100%"
-              data-field="bindProjectId"
-              placeholder="请选择或检索需要归集的项目/订单"
+              data-field="bindProjectIds"
+              placeholder="可搜索并选择多个项目/订单"
             />
           </el-form-item>
         </el-form>
+        <small class="contract-field-help">已选择 {{ bindProjectIds.length }} 个订单；确认后逐项归集，失败项会保留供重试。</small>
       </div>
       <template #footer>
         <el-button :disabled="associationLoading" @click="bindDialogVisible = false">取消</el-button>
@@ -445,6 +461,7 @@
 </template>
 
 <script lang="ts" setup>
+import { ProjectCustomerApi, type ProjectCustomerSimpleVO } from '@/api/project/customer'
 import { ProjectBaseApi } from '@/api/project/base'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
 import type { FormInstance, FormRules } from 'element-plus'
@@ -518,11 +535,24 @@ const contractOverview = computed(() => [
     tone: 'slate'
   }
 ])
+const customerOptions = ref<ProjectCustomerSimpleVO[]>([])
+const customerLoading = ref(false)
+const customerError = ref('')
+const loadCustomers = async () => {
+  customerLoading.value = true
+  customerError.value = ''
+  try { customerOptions.value = await ProjectCustomerApi.getCustomerSimpleList() }
+  catch (cause) {
+    console.error('合同客户选择加载失败：', cause)
+    customerError.value = '客户列表读取失败，请重新加载'
+  } finally { customerLoading.value = false }
+}
 const queryFormRef = ref<FormInstance>()
 const queryParams = reactive<ProjectContractPageReqVO>({
   pageNo: 1,
   pageSize: 10,
   contractNo: undefined,
+  customerId: undefined,
   status: undefined
 })
 
@@ -563,6 +593,7 @@ const formRef = ref<FormInstance>()
 const customFieldsValid = ref(true)
 const formData = reactive<ContractFormData>({
   contractNo: '',
+  customerId: undefined,
   attachmentUrls: [],
   customData: {},
   remark: ''
@@ -573,7 +604,7 @@ const formRules = reactive<FormRules>({
 const formTitle = computed(() => (editingId.value ? '编辑合同' : '新增合同'))
 
 const resetFormData = () => {
-  Object.assign(formData, { contractNo: '', attachmentUrls: [], customData: {}, remark: '' })
+  Object.assign(formData, { contractNo: '', customerId: undefined, attachmentUrls: [], customData: {}, remark: '' })
   customFieldsValid.value = true
   formError.value = ''
   formLoadError.value = false
@@ -592,6 +623,7 @@ const openForm = async (mode: 'create' | 'update', id?: string) => {
       if (requestId !== formRequestId) return
       Object.assign(formData, {
         contractNo: contract.contractNo,
+        customerId: contract.customerId == null ? undefined : String(contract.customerId),
         attachmentUrls: [...(contract.attachmentUrls ?? [])],
         customData: contract.customData ? { ...contract.customData } : {},
         remark: contract.remark ?? ''
@@ -641,6 +673,7 @@ const submitForm = async () => {
     }
     const payload: ProjectContractSaveReqVO = {
       contractNo: formData.contractNo,
+      customerId: formData.customerId || null,
       attachmentUrls: [...(formData.attachmentUrls ?? [])],
       ...(Object.keys(formData.customData).length
         ? { customData: { ...formData.customData } }
@@ -750,45 +783,63 @@ const retryVoid = () => {
 
 const bindDialogVisible = ref(false)
 const bindTarget = ref<ProjectContractVO>()
-const bindProjectId = ref<string>()
+const bindProjectIds = ref<string[]>([])
 const associationLoading = ref(false)
 const associationError = ref('')
 
 const openBind = (contract: ProjectContractVO) => {
+  if (associationLoading.value) return
   bindTarget.value = contract
-  bindProjectId.value = undefined
+  bindProjectIds.value = []
   associationError.value = ''
   bindDialogVisible.value = true
 }
+const closeBindDialog = (done: () => void) => { if (!associationLoading.value) done() }
 
 const submitBind = async () => {
   if (associationLoading.value) return
-  const projectId = normalizeLongId(bindProjectId.value)
-  if (!bindTarget.value || !projectId) {
+  const projectIds = [...new Set(bindProjectIds.value.map((id) => normalizeLongId(id)))]
+  if (!bindTarget.value || !projectIds.length || projectIds.some((id) => !id)) {
     message.warning('请选择需要归集的项目/订单')
     return
   }
-  bindProjectId.value = projectId
+  const target = bindTarget.value
   associationLoading.value = true
   associationError.value = ''
   try {
-    const project = await ProjectBaseApi.getProject(projectId)
-    if (!project.projectName?.trim()) throw new Error('项目名称加载失败，请刷新后重试')
+    const projects = await Promise.allSettled(projectIds.map((id) => ProjectBaseApi.getProject(id!)))
+    const names = projects.map((result, index) => result.status === 'fulfilled' && result.value.projectName?.trim()
+      ? result.value.projectName : `项目 ${projectIds[index]}（资料读取失败）`)
     const confirmed = await confirmAction(
-      `确认将订单「${project.projectName}」归集到合同 ${bindTarget.value.contractNo} 吗？`
+      `确认将 ${projects.length} 个订单（${names.join('、')}）归集到合同 ${target.contractNo} 吗？读取失败的订单将保留供重试。`
     )
     if (!confirmed) return
 
-    await ProjectContractApi.bindContract({
-      contractId: bindTarget.value.id,
-      projectId
-    })
-    message.success('订单已归集到合同')
-    bindDialogVisible.value = false
-    if (detailContract.value?.id === bindTarget.value.id) await loadDetail(bindTarget.value.id)
+    const failures: string[] = []
+    const failedIds: string[] = []
+    for (let index = 0; index < projectIds.length; index++) {
+      const projectId = projectIds[index]!
+      try {
+        const project = projects[index]
+        if (project.status === 'rejected') throw project.reason
+        if (!project.value.projectName?.trim()) throw new Error('项目名称加载失败，请刷新后重试')
+        await ProjectContractApi.bindContract({ contractId: target.id, projectId })
+      } catch (error) {
+        failedIds.push(projectId)
+        failures.push(`${names[index]}：${error instanceof Error ? error.message : '归集失败，请重试'}`)
+      }
+    }
+    bindProjectIds.value = failedIds
+    if (failures.length) {
+      associationError.value = `归集结果：成功 ${projectIds.length - failedIds.length} 个，失败 ${failedIds.length} 个。${failures.join('；')}`
+    } else {
+      message.success(`已归集 ${projectIds.length} 个订单`)
+      bindDialogVisible.value = false
+    }
+    if (detailContract.value?.id === target.id) await loadDetail(target.id)
     await getList()
   } catch (error) {
-    associationError.value = error instanceof Error ? error.message : '合同归集失败，请重试'
+    associationError.value = [associationError.value, error instanceof Error ? error.message : '合同归集失败，请重试'].filter(Boolean).join('；')
   } finally {
     associationLoading.value = false
   }
@@ -867,7 +918,7 @@ const submitAssociation = async () => {
   }
 }
 
-onMounted(getList)
+onMounted(() => { void getList(); void loadCustomers() })
 </script>
 
 <style lang="scss" scoped>

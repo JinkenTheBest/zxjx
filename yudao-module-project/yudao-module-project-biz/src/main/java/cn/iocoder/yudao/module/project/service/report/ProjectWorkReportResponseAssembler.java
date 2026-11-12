@@ -42,7 +42,7 @@ public class ProjectWorkReportResponseAssembler {
                 .collect(Collectors.toMap(ProjectBaseDO::getId, Function.identity()));
         List<Long> taskIds = ids(authorizedReports, ProjectWorkReportDO::getProcessTaskId);
         Map<Long, ProjectProcessTaskDO> tasks = taskIds.isEmpty() ? Collections.emptyMap()
-                : processTaskMapper.selectBatchIds(taskIds).stream()
+                : processTaskMapper.selectFactsByAuthorizedReportTaskIds(taskIds).stream()
                 .collect(Collectors.toMap(ProjectProcessTaskDO::getId, Function.identity()));
         List<Long> userIds = ids(authorizedReports, ProjectWorkReportDO::getReportUserId);
         Map<Long, AdminUserRespDTO> users = userIds.isEmpty() ? Collections.emptyMap()
@@ -57,7 +57,11 @@ public class ProjectWorkReportResponseAssembler {
                 response.setProjectCode(project.getProjectCode());
             }
             ProjectProcessTaskDO task = tasks.get(report.getProcessTaskId());
-            if (task != null) response.setProcessName(task.getProcessName());
+            if (task != null) {
+                response.setProcessName(task.getProcessName());
+                response.setProcessStatus(task.getStatus());
+                response.setCurrentProgressPercent(task.getProgressPercent());
+            }
             AdminUserRespDTO user = users.get(report.getReportUserId());
             if (user != null) response.setReportUserName(user.getNickname());
             DeptRespDTO dept = depts.get(report.getReportDeptId());

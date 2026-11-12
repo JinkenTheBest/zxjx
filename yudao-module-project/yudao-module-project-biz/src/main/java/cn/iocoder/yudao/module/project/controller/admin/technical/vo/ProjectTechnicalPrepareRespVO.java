@@ -24,6 +24,15 @@ public class ProjectTechnicalPrepareRespVO implements cn.iocoder.yudao.module.pr
     @Schema(description = "项目名称")
     private String projectName;
 
+    @Schema(description = "项目编号")
+    private String projectCode;
+    @Schema(description = "项目类型")
+    private String projectType;
+    @Schema(description = "客户名称")
+    private String customerName;
+    @Schema(description = "项目数量")
+    private java.math.BigDecimal productQty;
+
     @Schema(description = "技术负责人", example = "1024")
     private Long technicalOwnerUserId;
 

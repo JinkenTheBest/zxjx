@@ -25,7 +25,7 @@ export interface ProjectOutsourcingOrderItemSaveReqVO {
   id?: string
   itemRole: ProjectOutsourcingOrderItemRole
   returnOfItemId?: string
-  materialId: string
+  materialId?: string | null
   plannedQuantity: string
   settlementBasis: ProjectOutsourcingSettlementBasis
   taxIncludedUnitPrice: string
@@ -61,6 +61,9 @@ export interface ProjectOutsourcingOrderVO extends Omit<
   ProjectOutsourcingOrderSaveReqVO,
   'id' | 'items'
 > {
+  productNameSnapshot?: string
+  productQtySnapshot?: string
+  productUnitSnapshot?: string
   projectName?: string
   id: string
   planName?: string
@@ -68,6 +71,7 @@ export interface ProjectOutsourcingOrderVO extends Omit<
   vendorCodeSnapshot: string
   vendorNameSnapshot: string
   currency: string
+  virtualFlow?: boolean
   status: ProjectOutsourcingOrderStatus
   releasedBy?: string
   releasedByName?: string
@@ -80,6 +84,8 @@ export interface ProjectOutsourcingOrderVO extends Omit<
 }
 
 export const ProjectOutsourcingOrderApi = {
+  getProjectProduct: (projectId: string): Promise<{ productName?: string; productQty: string; productUnit?: string }> => request.get({ url: '/project/outsourcing/order/project-product', params: { projectId } }),
+
   getOrderPage: async (params: ProjectOutsourcingOrderPageReqVO) =>
     request.get<PageResult<ProjectOutsourcingOrderVO[]>>({
       url: '/project/outsourcing/order/page',

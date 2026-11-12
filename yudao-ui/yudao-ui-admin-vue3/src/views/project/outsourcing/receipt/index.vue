@@ -5,7 +5,7 @@
         <p>OUTSOURCING RECEIPT · 外协产出入库</p>
         <div class="outsourcing-hero__title">
           <span aria-hidden="true"><Icon icon="ep:box" :size="25" /></span>
-          <div><h1>外协收货</h1><small>登记加工产出、投入耗用和退回事实，确认后冻结投入映射、成本分配与库存流水。</small></div>
+          <div><h1>外协收货</h1><small>登记外协维修的修好与未修好返回数量，不改变真实库存。</small></div>
         </div>
       </div>
       <div class="outsourcing-hero__actions">
@@ -107,7 +107,7 @@
         <template #default="{ row }">
           <el-button link type="primary" @click="openDetail(row.id)">详情</el-button>
           <el-button
-            v-if="row.status === 'DRAFT'"
+            v-if="row.virtualFlow === true && row.status === 'DRAFT'"
             :disabled="actionLoading"
             link
             type="primary"
@@ -116,7 +116,7 @@
             >编辑</el-button
           >
           <el-button
-            v-if="getReceiptActions(row.status).confirm"
+            v-if="row.virtualFlow === true && getReceiptActions(row.status).confirm"
             :disabled="actionLoading"
             link
             type="success"
@@ -125,7 +125,7 @@
             >确认</el-button
           >
           <el-button
-            v-if="getReceiptActions(row.status).reverse"
+            v-if="row.virtualFlow === true && getReceiptActions(row.status).reverse"
             :disabled="actionLoading"
             link
             type="warning"
@@ -134,7 +134,7 @@
             >反冲</el-button
           >
           <el-button
-            v-if="getReceiptActions(row.status).delete"
+            v-if="row.virtualFlow === true && getReceiptActions(row.status).delete"
             :disabled="actionLoading"
             link
             type="danger"
@@ -200,7 +200,7 @@
           </el-col>
           <el-col :span="8">
             <el-form-item label="外协订单" prop="orderId">
-              <ProjectOutsourcingOrderSelect
+              <ProjectOutsourcingOrderSelect writable-only
                 disable-reconciled
                 :model-value="formData.orderId"
                 :disabled="formMode === 'update'"
@@ -278,23 +278,23 @@
         </el-descriptions>
         </section>
         <section class="outsourcing-detail__section outsourcing-detail__section--table">
-        <header><Icon icon="ep:list" /><h3>收货数量与库存流水</h3></header><div class="outsourcing-wide-table">
+        <header><Icon icon="ep:list" /><h3>返回数量与历史追溯</h3></header><div class="outsourcing-wide-table">
         <el-table :data="detail.items ?? []" border empty-text="暂无收货明细" size="small">
           <el-table-column type="index" label="序号" width="70" />
-          <el-table-column label="物料" min-width="160"
+          <el-table-column :label="detail.virtualFlow ? '项目产品' : '物料'" min-width="160" show-overflow-tooltip
             ><template #default="{ row }">{{
-              row.materialNameSnapshot || row.materialCodeSnapshot || '物料名称不可用'
+              detail.virtualFlow ? (detail.productNameSnapshot || '未命名产品') : (row.materialNameSnapshot || row.materialCodeSnapshot || '物料名称不可用')
             }}</template></el-table-column
           >
           <el-table-column label="类型" min-width="150"
             ><template #default="{ row }">{{
-              itemTypeLabel(row.itemType)
+              detail.virtualFlow && row.itemType === 'UNUSED_INPUT_RETURN' ? '未修好返回' : itemTypeLabel(row.itemType)
             }}</template></el-table-column
           >
           <el-table-column align="right" label="数量" prop="quantity" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
           <el-table-column label="来源" min-width="130"><template #default="{ row }">{{ row.itemType === 'PROCESSED_OUTPUT' || row.itemType === 'REPAIRED_RETURN' ? '供应商交货' : '供应商处材料' }}</template></el-table-column>
-          <el-table-column label="入库仓库" min-width="130"><template #default="{ row }">{{ row.itemType === 'INPUT_CONSUMPTION' ? '—（实际耗用）' : '默认仓库' }}</template></el-table-column>
-          <el-table-column align="center" label="来源流水" width="110"
+          <el-table-column v-if="!detail.virtualFlow" label="入库仓库" min-width="130"><template #default="{ row }">{{ row.itemType === 'INPUT_CONSUMPTION' ? '—（实际耗用）' : '默认仓库' }}</template></el-table-column>
+          <el-table-column v-if="!detail.virtualFlow" align="center" label="来源流水" width="110"
             ><template #default="{ row }"
               ><el-button
                 v-if="row.sourceStockLedgerId"
@@ -305,7 +305,7 @@
               ><span v-else>-</span></template
             ></el-table-column
           >
-          <el-table-column align="center" label="目标流水" width="110"
+          <el-table-column v-if="!detail.virtualFlow" align="center" label="目标流水" width="110"
             ><template #default="{ row }"
               ><el-button
                 v-if="row.targetStockLedgerId"
@@ -318,7 +318,7 @@
           >
         </el-table>
         </div></section>
-        <section class="outsourcing-detail__section outsourcing-detail__section--table">
+        <section v-if="!detail.virtualFlow" class="outsourcing-detail__section outsourcing-detail__section--table">
         <header><Icon icon="ep:connection" /><h3>收回物料与耗用材料</h3></header><div class="outsourcing-wide-table">
         <el-table :data="consumptionMappings" border empty-text="暂无投入映射" size="small">
           <el-table-column type="index" label="序号" width="70" />
@@ -334,7 +334,7 @@
           <el-table-column align="right" label="耗用数量" prop="quantity" width="130" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
         </el-table>
         </div></section>
-        <section class="outsourcing-detail__section outsourcing-detail__section--table">
+        <section v-if="!detail.virtualFlow" class="outsourcing-detail__section outsourcing-detail__section--table">
         <header><Icon icon="ep:coin" /><h3>产出成本分配</h3></header><div class="outsourcing-wide-table">
         <el-table :data="outputCostAllocations" border empty-text="暂无产出成本分配" size="small">
           <el-table-column type="index" label="序号" width="70" />
@@ -367,7 +367,7 @@
         <div class="outsourcing-drawer-footer">
           <el-button @click="detailVisible = false">关闭</el-button>
           <el-button
-            v-if="detail?.status === 'DRAFT'"
+            v-if="detail?.virtualFlow === true && detail.status === 'DRAFT'"
             type="primary"
             v-hasPermi="['project:outsourcing-receipt:update']"
             @click="editDetail"
@@ -619,6 +619,7 @@ const openEdit = async (id: string) => {
   resetFormData()
   try {
     const data = await ProjectOutsourcingReceiptApi.getReceipt(id)
+    if (data.virtualFlow !== true) throw new Error('历史外协单据只读，不能编辑')
     if (data.status !== 'DRAFT') throw new Error('仅草稿收货单可编辑')
     resetFormData({
       id: data.id,
@@ -803,8 +804,8 @@ const actionHint = computed(
   () =>
     ({
       delete: '删除后草稿、明细和草稿映射不可恢复。',
-      confirm: '确认后将冻结投入映射、成本分配与库存流水。',
-      reverse: '反冲使用已冻结分配生成反向流水，不会重新计算 FIFO。'
+      confirm: '确认后冻结虚拟返回数量，不改变真实库存。',
+      reverse: '反冲将撤销本单已确认的虚拟返回数量，不改变真实库存；已关联对账时须先冲销对账。'
     })[actionType.value]
 )
 const openAction = (type: ActionType, row: ProjectOutsourcingReceiptVO) => {

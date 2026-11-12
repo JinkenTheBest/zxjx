@@ -20,14 +20,13 @@ test('seed resolves the canonical material requisition page', async () => {
   assert.ok(seed.includes("'ProjectMaterialRequisition'"))
 })
 
-test('material requisition API forwards exact methods, URLs and payloads', async () => {
+test('material requisition API declares the frozen methods, URLs and string ID contracts', async () => {
   const source = await readPcFile('src/api/project/materialRequisition/index.ts')
   assertTokens(source, [
     'ProjectMaterialRequisitionPageReqVO extends PageParam',
     'ProjectMaterialRequisitionItemSaveReqVO',
     'ProjectMaterialRequisitionSaveReqVO',
     'ProjectMaterialRequisitionUpdateReqVO',
-    'ProjectMaterialRequisitionChangeReqVO',
     'ProjectMaterialRequisitionVO',
     'getRequisitionPage',
     'getRequisition',
@@ -35,17 +34,16 @@ test('material requisition API forwards exact methods, URLs and payloads', async
     'createRequisition',
     'updateRequisition',
     'deleteRequisition',
-    'submitRequisition',
-    'changeRequisition'
+    'submitRequisition'
   ])
   assert.match(source, /request\.get<PageResult<ProjectMaterialRequisitionVO\[]>>\(\{\s*url: '\/project\/material-requisition\/page',\s*params\s*\}\)/)
   assert.match(source, /request\.get<ProjectMaterialRequisitionVO>\(\{\s*url: '\/project\/material-requisition\/get',\s*params: \{ id \}\s*\}\)/)
   assert.match(source, /request\.get<ProjectMaterialRequisitionVO\[]>\(\{\s*url: '\/project\/material-requisition\/version-chain',\s*params: \{ id \}\s*\}\)/)
-  assert.match(source, /request\.post<number>\(\{\s*url: '\/project\/material-requisition\/create',\s*data\s*\}\)/)
-  assert.match(source, /request\.put<boolean>\(\{\s*url: '\/project\/material-requisition\/update',\s*data\s*\}\)/)
+  assert.match(source, /request\.post<string>\(\{\s*url: '\/project\/material-requisition\/create',\s*data: savePayload\(data\)\s*\}\)/)
+  assert.match(source, /request\.put<boolean>\(\{\s*url: '\/project\/material-requisition\/update',\s*data: savePayload\(data\)\s*\}\)/)
   assert.match(source, /request\.delete<boolean>\(\{\s*url: '\/project\/material-requisition\/delete',\s*params: \{ id \}\s*\}\)/)
   assert.match(source, /request\.post<boolean>\(\{\s*url: '\/project\/material-requisition\/submit',\s*data\s*\}\)/)
-  assert.match(source, /request\.post<number>\(\{\s*url: '\/project\/material-requisition\/change',\s*data\s*\}\)/)
+  assert.doesNotMatch(source, /changeRequisition|ProjectMaterialRequisitionChangeReqVO|material-requisition\/change/)
 })
 
 test('material requisition rules are deterministic for statuses and DECIMAL quantities', async () => {
@@ -54,28 +52,32 @@ test('material requisition rules are deterministic for statuses and DECIMAL quan
   ).href
   const { getRequisitionActions, validateRequisitionItems } = await import(moduleUrl)
 
-  assert.deepEqual(getRequisitionActions({ approvalStatus: 'draft', latestFlag: true }), {
+  assert.deepEqual(getRequisitionActions({ approvalStatus: 'draft', latestFlag: true, availableActions: ['EDIT', 'DELETE', 'SUBMIT'] }), {
     edit: true,
     delete: true,
     submit: true,
+    withdraw: false,
     change: false
   })
-  assert.deepEqual(getRequisitionActions({ approvalStatus: 'processing', latestFlag: true }), {
+  assert.deepEqual(getRequisitionActions({ approvalStatus: 'processing', latestFlag: true, availableActions: ['WITHDRAW', 'CHANGE'] }), {
     edit: false,
     delete: false,
     submit: false,
-    change: true
+    withdraw: true,
+    change: false
   })
   assert.deepEqual(getRequisitionActions({ approvalStatus: 'processing', latestFlag: false }), {
     edit: false,
     delete: false,
     submit: false,
+    withdraw: false,
     change: false
   })
   assert.deepEqual(getRequisitionActions({ approvalStatus: 'confirmed', latestFlag: true }), {
     edit: false,
     delete: false,
     submit: false,
+    withdraw: false,
     change: false
   })
 
@@ -94,7 +96,7 @@ test('material requisition rules are deterministic for statuses and DECIMAL quan
   )
   assert.equal(
     validateRequisitionItems([{ materialId: 9, qty: '1.0000', unitPrice: '-0.01' }]),
-    '第 1 条明细的单价不能小于 0'
+    undefined, '历史申请报价不再参与新领料校验'
   )
   assert.equal(
     validateRequisitionItems([{ materialId: 9, qty: '', unitPrice: '2.00' }]),
@@ -106,7 +108,7 @@ test('material requisition rules are deterministic for statuses and DECIMAL quan
   )
   assert.equal(
     validateRequisitionItems([{ materialId: 9, qty: '1.0000', unitPrice: 'oops' }]),
-    '第 1 条明细的单价格式不正确'
+    undefined, '申请报价字段应忽略并从请求白名单移除'
   )
 })
 
@@ -145,19 +147,19 @@ test('DECIMAL payloads preserve all 18 digits and reject database overflow', asy
   assert.equal(validateRequisitionItems(items), undefined)
   const payload = buildRequisitionItemPayloads(items)
   assert.equal(payload[0].qty, '99999999999999.9999')
-  assert.equal(payload[0].unitPrice, '1.00')
+  assert.equal(Object.hasOwn(payload[0], 'unitPrice'), false)
   assert.equal(payload[0].remark, '保留原值')
   assert.equal(payload[1].qty, '1.0000')
-  assert.equal(payload[1].unitPrice, '9999999999999999.99')
+  assert.equal(Object.hasOwn(payload[1], 'unitPrice'), false)
   assert.equal(validateRequisitionItems([{ ...items[0], qty: '100000000000000.0000' }]), '第 1 条明细的数量超出 DECIMAL(18,4) 范围')
-  assert.equal(validateRequisitionItems([{ ...items[0], unitPrice: '10000000000000000.00' }]), '第 1 条明细的单价超出 DECIMAL(18,2) 范围')
+  assert.equal(validateRequisitionItems([{ ...items[0], unitPrice: '10000000000000000.00' }]), undefined)
   assert.equal(
     validateRequisitionItems([{ ...items[0], qty: '1.0000', unitPrice: '9999999999999999.99' }]),
     undefined
   )
   assert.equal(
     validateRequisitionItems([{ ...items[0], qty: '1.0001', unitPrice: '9999999999999999.99' }]),
-    '第 1 条明细的金额超出 DECIMAL(18,2) 范围'
+    undefined, '数量有效时旧报价不能阻止草稿保存'
   )
 })
 
@@ -313,28 +315,28 @@ test('material requisition page wires real flows, permissions and persistent fai
     '@click="getList"',
     'detailErrorMessage',
     'versionErrorMessage',
-    ':disabled="actionLoading"',
-    ':loading="actionLoading"',
+    ':disabled="actionLoadingId !== undefined"',
+    ':loading="actionLoadingId === asLongString(row.id)"',
     '<MaterialRequisitionForm',
     '@success="handleFormSuccess"',
     '<Pagination',
     '@pagination="getList"'
   ])
-  assert.match(source, /if \(!confirmed\) return[\s\S]*?await ProjectMaterialRequisitionApi\.deleteRequisition/)
-  assert.match(source, /if \(!confirmed\) return[\s\S]*?await ProjectMaterialRequisitionApi\.submitRequisition/)
+  assert.match(source, /if \(!confirmed\) \{ lastAction\.value = undefined; return \}[\s\S]*?await ProjectMaterialRequisitionApi\.deleteRequisition/)
+  assert.match(source, /if \(!confirmed\) \{ lastAction\.value = undefined; return \}[\s\S]*?await ProjectMaterialRequisitionApi\.submitRequisition/)
   assert.match(source, /onSuccess: \(data: PageResult<ProjectMaterialRequisitionVO\[]>\)/)
   assert.doesNotMatch(source, /catch\s*\([^)]*\)\s*\{\s*\}/)
 })
 
-test('material requisition form validates dynamic items and sends create, update or change payloads', async () => {
+test('material requisition form preserves item validation and atomic saves while removing change', async () => {
   const source = await readPcFile(
     'src/views/project/materialRequisition/MaterialRequisitionForm.vue'
   )
   assertTokens(source, [
     'ProjectMaterialRequisitionApi.createRequisition',
     'ProjectMaterialRequisitionApi.updateRequisition',
-    'ProjectMaterialRequisitionApi.changeRequisition',
-    'validateRequisitionItems',
+    'validateItemValues',
+    'onOwnerTypeChange',
     'buildRequisitionItemPayloads',
     'createDetailSession',
     'createAtomicActionLock',
@@ -345,11 +347,11 @@ test('material requisition form validates dynamic items and sends create, update
     'removeItem',
     'item.materialId',
     'item.qty',
-    'item.unitPrice',
     ':loading="submitLoading"',
     ':disabled="submitLoading"',
     "emit('success')"
   ])
+  assert.doesNotMatch(source, /changeRequisition|ProjectMaterialRequisitionChangeReqVO|planApprovalId|item\.unitPrice|referencePrice/)
   assert.match(source, /try\s*\{[\s\S]*?await ProjectMaterialRequisitionApi\.[\s\S]*?\}\s*finally\s*\{[\s\S]*?submitLoading\.value = false/)
   assert.doesNotMatch(source, /Number\(item\.(qty|unitPrice)\)/)
   assert.doesNotMatch(source, /item\.qty\s*===|item\.qty\s*!==/)
@@ -370,7 +372,7 @@ test('material requisition API models DECIMAL fields as strings', async () => {
   assert.doesNotMatch(source, /qty: number \| string|unitPrice\?: number \| string/)
   assert.match(
     source,
-    /export interface ProjectMaterialRequisitionUpdateReqVO[\s\S]*?extends ProjectMaterialRequisitionSaveReqVO[\s\S]*?id: number/
+    /export interface ProjectMaterialRequisitionUpdateReqVO[\s\S]*?extends ProjectMaterialRequisitionSaveReqVO[\s\S]*?id: string/
   )
   assert.match(source, /updateRequisition: async \(data: ProjectMaterialRequisitionUpdateReqVO\)/)
 })

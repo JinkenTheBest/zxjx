@@ -33,11 +33,14 @@ export interface ProjectReportSortReqVO {
 }
 
 export interface ProjectReportQueryReqVO {
+  projectId?: string
   reportCode: string
   filters?: ProjectReportFilterReqVO[]
   groupBy?: string[]
   sorts?: ProjectReportSortReqVO[]
   asOfDate?: string
+  startMonth?: string
+  endMonth?: string
 }
 
 export interface ProjectReportColumnVO {

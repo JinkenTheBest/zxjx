@@ -5,7 +5,7 @@ export type ProjectOutsourcingDocumentStatus = 'DRAFT' | 'CONFIRMED' | 'REVERSED
 export interface ProjectOutsourcingIssueItemReqVO {
   orderItemId: string
   quantity: string
-  sourceWarehouseCode: string
+  sourceWarehouseCode?: string
 }
 
 export interface ProjectOutsourcingIssueCreateReqVO {
@@ -33,7 +33,7 @@ export interface ProjectOutsourcingIssuePageReqVO extends PageParam {
 export interface ProjectOutsourcingIssueItemVO extends ProjectOutsourcingIssueItemReqVO {
   id: string
   issueId: string
-  materialId: string
+  materialId?: string | null
   materialCodeSnapshot?: string
   materialNameSnapshot?: string
   specModelSnapshot?: string
@@ -51,12 +51,16 @@ export interface ProjectOutsourcingIssueItemVO extends ProjectOutsourcingIssueIt
 }
 
 export interface ProjectOutsourcingIssueVO {
+  productNameSnapshot?: string | null
+  productQtySnapshot?: string | null
+  productUnitSnapshot?: string | null
   projectName?: string
   id: string
   issueNo: string
   orderId: string
   projectId: string
   orderNo?: string
+  virtualFlow?: boolean
   status: ProjectOutsourcingDocumentStatus
   requestId: string
   confirmedBy?: string
@@ -108,6 +112,7 @@ export const ProjectOutsourcingIssueApi = {
   confirmIssue: async (id: string, reason: string, requestId: string) => {
     return await request.post<boolean>({
       url: '/project/outsourcing/issue/confirm',
+      suppressBusinessError: true,
       params: { id },
       data: { reason, requestId }
     })

@@ -4,6 +4,7 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.project.controller.admin.process.vo.ProjectProcessTaskPageReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTaskDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTemplateDO;
@@ -24,15 +25,25 @@ import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleTransit
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import cn.iocoder.yudao.module.project.service.technical.ProjectTechnicalPrepareService;
+import cn.iocoder.yudao.module.project.service.quality.ProjectAcceptanceApplicationService;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
+import lombok.extern.slf4j.Slf4j;
+import cn.iocoder.yudao.module.project.enums.ProjectTypeEnum;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
+import cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseLockService;
+import cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseAllocationService;
 import org.springframework.validation.annotation.Validated;
 
 import javax.annotation.Resource;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.util.Collections;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,6 +51,9 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
+import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_TYPE_INVALID;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROCESS_HANDOVER_STATUS_INVALID;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROCESS_TASK_FINAL_HANDOVER_ATTACHMENT_UNSUPPORTED;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROCESS_TASK_ALREADY_EXISTS;
@@ -54,8 +68,16 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_N
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_STATUS_PRECONDITION_FAILED;
 
 @Service
+@Slf4j
 @Validated
 public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService {
+
+    @Resource
+    private cn.iocoder.yudao.module.project.service.labor.ProjectProcessLaborService processLaborService;
+
+    // 工费影响同月全部项目，必须先锁月份及完整项目并集；财务规则仍由月费领域负责。
+    @Resource private ProjectMonthlyExpenseLockService monthlyExpenseLockService;
+    @Resource private ProjectMonthlyExpenseAllocationService monthlyExpenseAllocationService;
 
     private static final int PROGRESS_SCALE = 4;
     private static final int OPERATION_TEXT_MAX_LENGTH = 500;
@@ -86,19 +108,23 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
     private ProjectOperationLogService projectOperationLogService;
     @Resource
     private ProjectTemplateDispatchService projectTemplateDispatchService;
+    @Resource
+    private ProjectAcceptanceApplicationService projectAcceptanceApplicationService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void generateFromTemplate(Long projectId, Long templateId, Long operatorUserId) {
         validateOperatorUserId(operatorUserId);
         ProjectBaseDO project = validateProjectExistsForUpdate(projectId);
+        validateProcessProject(project);
         projectTechnicalPrepareService.validateProjectTechnicalConfirmed(projectId);
         validateTemplateExists(templateId);
-        if (projectProcessTaskMapper.selectListByProjectId(projectId).stream()
+        List<ProjectProcessTaskDO> existingTasks = projectProcessTaskMapper.selectListByProjectIdForProgress(projectId);
+        if (existingTasks.stream()
                 .anyMatch(task -> !isStatus(task, ProjectProcessStatusEnum.PENDING))) {
             throw exception(PROCESS_TASK_TOPOLOGY_FROZEN);
         }
-        if (CollUtil.isNotEmpty(projectProcessTaskMapper.selectListByProjectIdAndTemplateId(projectId, templateId))) {
+        if (existingTasks.stream().anyMatch(task -> ObjectUtil.equal(task.getTemplateId(), templateId))) {
             throw exception(PROCESS_TASK_ALREADY_EXISTS);
         }
         List<ProjectProcessTemplateItemDO> templateItems =
@@ -106,6 +132,7 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
         if (CollUtil.isEmpty(templateItems)) {
             throw exception(PROCESS_TEMPLATE_ITEM_EMPTY);
         }
+        ProjectProcessPlanPolicy.validateGeneration(project, templateItems);
         List<ProjectProcessTaskDO> generatedTasks = templateItems.stream()
                 .map(item -> buildTask(projectId, templateId, item))
                 .collect(Collectors.toList());
@@ -117,14 +144,33 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void assignProcessTask(Long id, Long ownerDeptId, Long ownerUserId, Long operatorUserId, String reason) {
+        assignProcessTask(id, ownerDeptId, ownerUserId, operatorUserId, reason, null, null, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public void assignProcessTask(Long id, Long ownerDeptId, Long ownerUserId, Long operatorUserId, String reason,
+            BigDecimal additionalLaborAmount, java.time.LocalDate feeDate, String requestId) {
         validateOperatorUserId(operatorUserId);
         String normalizedReason = normalizeOptionalOperationText(reason);
+        LocalDate operationDate = LocalDate.now(ZoneId.of("Asia/Shanghai"));
         ProjectProcessTaskDO taskSnapshot = validateProcessTaskExists(id);
+        ProjectMonthlyExpenseLockService.LockedScope monthlyScope = null;
+        if (additionalLaborAmount != null) {
+            ProjectBaseDO authorizedProject = projectBaseMapper.selectById(taskSnapshot.getProjectId());
+            if (authorizedProject == null) throw exception(PROJECT_NOT_EXISTS);
+            validateProcessProject(authorizedProject);
+            monthlyScope = monthlyExpenseLockService.lockForMonths(Collections.singleton(YearMonth.from(operationDate)),
+                    Collections.singleton(taskSnapshot.getProjectId()));
+        }
         ProjectBaseDO project = validateProjectExistsForUpdate(taskSnapshot.getProjectId());
+        validateProcessProject(project);
         ProjectProcessTaskDO task = validateProcessTaskExistsForUpdate(id);
         validateTaskSnapshotUnchanged(taskSnapshot, task);
+        if (processLaborService.isRetry(task, ownerDeptId, ownerUserId, operatorUserId, "assign",
+                normalizedReason, additionalLaborAmount, feeDate, requestId, operationDate)) return;
         validateTaskDispatchable(task);
         validateNoPendingRelatedReview(id);
         boolean sameOwner = ObjectUtil.equal(task.getOwnerDeptId(), ownerDeptId)
@@ -133,10 +179,12 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
         boolean hasCurrentOwner = (task.getOwnerDeptId() != null || task.getOwnerUserId() != null)
                 && projectDispatchHistoryService.hasEffectiveDispatchHistory(
                         id, task.getOwnerDeptId(), task.getOwnerUserId());
-        if (sameOwner && hasCurrentOwner) {
+        if (sameOwner && hasCurrentOwner && additionalLaborAmount == null) {
+            processLaborService.preserveInitial(task);
             return;
         }
         projectTechnicalPrepareService.validateProjectTechnicalConfirmed(task.getProjectId());
+        processLaborService.preserveInitial(task);
         if (!sameOwner) {
             validateTaskUpdated("assign process task", projectProcessTaskMapper.updateById(
                     ProjectProcessTaskDO.builder()
@@ -161,22 +209,53 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
                         task.getProgressPercent(), task.getStartTime(), task.getFinishTime(), task.getRemark()))
                 .build());
         advanceDispatchStatus(project, operatorUserId, normalizedReason);
+        processLaborService.recordAdditional(task, ownerDeptId, ownerUserId, operatorUserId, "assign",
+                normalizedReason, additionalLaborAmount, feeDate, requestId, dispatchHistoryId, operationDate);
+        // 首次有效分派时固定原始工费归属；已存在事实不会改写。
+        ProjectProcessTaskDO initialOwner = ProjectProcessTaskDO.builder().id(task.getId()).projectId(task.getProjectId())
+                .initialLaborAmount(task.getInitialLaborAmount()).ownerDeptId(ownerDeptId).ownerUserId(ownerUserId).build();
+        processLaborService.preserveInitial(initialOwner);
         createTaskOperationLog(task, hasCurrentOwner ? "process_task_reassign" : "process_task_assign",
                 hasCurrentOwner ? "工序改派" : "工序派工", operatorUserId, normalizedReason, null,
                 taskSnapshot(task), taskSnapshotWithDispatchHistory(dispatchHistoryId, task, task.getStatus(),
                         ownerDeptId, ownerUserId, task.getProgressPercent(), task.getStartTime(),
                         task.getFinishTime(), task.getRemark()));
+        if (additionalLaborAmount != null && task.getStartTime() != null) {
+            monthlyExpenseAllocationService.recalculateMonths(monthlyScope, operatorUserId, null, "工序派工追加工费");
+        }
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void supplementProcessTask(Long id, Long ownerDeptId, Long ownerUserId, Long operatorUserId, String reason) {
+        supplementProcessTask(id, ownerDeptId, ownerUserId, operatorUserId, reason, null, null, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public void supplementProcessTask(Long id, Long ownerDeptId, Long ownerUserId, Long operatorUserId, String reason,
+            BigDecimal additionalLaborAmount, java.time.LocalDate feeDate, String requestId) {
         validateOperatorUserId(operatorUserId);
         String normalizedReason = normalizeOptionalOperationText(reason);
+        LocalDate operationDate = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+        ProjectProcessTaskDO taskSnapshot = validateProcessTaskExists(id);
+        ProjectMonthlyExpenseLockService.LockedScope monthlyScope = null;
+        if (additionalLaborAmount != null) {
+            ProjectBaseDO authorizedProject = projectBaseMapper.selectById(taskSnapshot.getProjectId());
+            if (authorizedProject == null) throw exception(PROJECT_NOT_EXISTS);
+            validateProcessProject(authorizedProject);
+            monthlyScope = monthlyExpenseLockService.lockForMonths(Collections.singleton(YearMonth.from(operationDate)),
+                    Collections.singleton(taskSnapshot.getProjectId()));
+        }
+        validateProcessProject(validateProjectExistsForUpdate(taskSnapshot.getProjectId()));
         ProjectProcessTaskDO task = validateProcessTaskExistsForUpdate(id);
+        validateTaskSnapshotUnchanged(taskSnapshot, task);
+        if (processLaborService.isRetry(task, ownerDeptId, ownerUserId, operatorUserId, "supplement",
+                normalizedReason, additionalLaborAmount, feeDate, requestId, operationDate)) return;
         validateTaskDispatchable(task);
         validateNoPendingRelatedReview(id);
         projectTechnicalPrepareService.validateProjectTechnicalConfirmed(task.getProjectId());
+        processLaborService.preserveInitial(task);
         Long dispatchHistoryId = projectDispatchHistoryService.recordDispatch(ProjectDispatchRecordReqDTO.builder()
                 .projectId(task.getProjectId())
                 .processTaskId(id)
@@ -191,8 +270,13 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
                 .beforeSnapshot(taskSnapshot(task))
                 .afterSnapshot(historySupplementSnapshot(task, ownerDeptId, ownerUserId))
                 .build());
+        processLaborService.recordAdditional(task, ownerDeptId, ownerUserId, operatorUserId, "supplement",
+                normalizedReason, additionalLaborAmount, feeDate, requestId, dispatchHistoryId, operationDate);
         createTaskOperationLog(task, "process_task_supplement", "工序补派", operatorUserId, normalizedReason, null,
                 taskSnapshot(task), supplementSnapshot(dispatchHistoryId, ownerDeptId, ownerUserId));
+        if (additionalLaborAmount != null && task.getStartTime() != null) {
+            monthlyExpenseAllocationService.recalculateMonths(monthlyScope, operatorUserId, null, "工序增派追加工费");
+        }
     }
 
     @Override
@@ -200,12 +284,16 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
     public void withdrawProcessTask(Long id, Long operatorUserId, String reason) {
         validateOperatorUserId(operatorUserId);
         String normalizedReason = normalizeRequiredOperationText(reason);
+        ProjectProcessTaskDO taskSnapshot = validateProcessTaskExists(id);
+        validateProcessProject(validateProjectExistsForUpdate(taskSnapshot.getProjectId()));
         ProjectProcessTaskDO task = validateProcessTaskExistsForUpdate(id);
+        validateTaskSnapshotUnchanged(taskSnapshot, task);
         if (!isStatus(task, ProjectProcessStatusEnum.PENDING)
                 || (task.getOwnerDeptId() == null && task.getOwnerUserId() == null)) {
             throw exception(PROCESS_TASK_STATUS_INVALID);
         }
         validateNoPendingRelatedReview(id);
+        processLaborService.preserveInitial(task);
         validateTaskUpdated("withdraw process task", projectProcessTaskMapper.update(null,
                 new UpdateWrapper<ProjectProcessTaskDO>()
                 .eq("id", id)
@@ -231,10 +319,30 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void startProcessTask(Long id, Long operatorUserId) {
+        try {
+            doStartProcessTask(id, operatorUserId);
+        } catch (ServiceException failure) {
+            log.warn("工序开始失败：{}，工序编号={}", failure.getMessage(), id);
+            throw failure;
+        } catch (RuntimeException failure) {
+            log.error("工序开始失败：工序、费用、项目或操作记录保存异常，工序编号={}", id, failure);
+            throw invalidParamException("工序开始失败：数据处理未完成，请稍后重试");
+        }
+    }
+
+    private void doStartProcessTask(Long id, Long operatorUserId) {
         validateOperatorUserId(operatorUserId);
+        LocalDateTime operationTime = LocalDateTime.now(ZoneId.of("Asia/Shanghai"));
         ProjectProcessTaskDO taskSnapshot = validateProcessTaskExists(id);
+        // 开始权限来自任务负责人，不能改成项目负责人范围；锁后仍复核当前负责人。
+        validateTaskOwner(taskSnapshot, operatorUserId);
+        ProjectMonthlyExpenseLockService.LockedScope monthlyScope = null;
+        if (taskSnapshot.getStartTime() == null) {
+            monthlyScope = monthlyExpenseLockService.lockForMonths(Collections.singleton(YearMonth.from(operationTime)),
+                    Collections.singleton(taskSnapshot.getProjectId()));
+        }
         ProjectBaseDO project = validateProjectExistsForProcessFlowUpdate(taskSnapshot.getProjectId());
         ProjectProcessTaskDO previousTask;
         try {
@@ -245,6 +353,9 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
         ProjectProcessTaskDO task = validateProcessTaskExistsForUpdate(id);
         validateTaskSnapshotUnchanged(taskSnapshot, task);
         validateTaskStartable(task, operatorUserId);
+        if (taskSnapshot.getStartTime() != null && task.getStartTime() == null) {
+            throw invalidParamException("工序开始失败：实际开始日期已变化，请重新提交");
+        }
         if (previousTask != null) {
             projectProcessHandoverService.validatePreviousTaskApproved(previousTask.getId(), id);
         }
@@ -252,12 +363,16 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
         // 兼容旧版本已生成且带负责人的模板工序，不要求再次手工派工。
         projectTemplateDispatchService.synchronize(project, task, operatorUserId, true);
         validateProjectStartable(project);
-        LocalDateTime startTime = task.getStartTime() == null ? LocalDateTime.now() : task.getStartTime();
+        LocalDateTime startTime = task.getStartTime() == null ? operationTime : task.getStartTime();
         validateTaskUpdated("start process task", projectProcessTaskMapper.updateById(ProjectProcessTaskDO.builder()
                 .id(id)
                 .status(ProjectProcessStatusEnum.IN_PROGRESS.getStatus())
                 .startTime(startTime)
                 .build()));
+        // 暂停恢复保留实际开始时间，不补记历史工费。
+        if (task.getStartTime() == null) {
+            processLaborService.postAtStart(task, startTime);
+        }
         if (isProjectStatus(project, ProjectMainStatusEnum.DISPATCHED)) {
             projectLifecycleService.transitionForProcessFlow(ProjectLifecycleTransitionReqDTO.builder()
                     .projectId(project.getId())
@@ -271,6 +386,9 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
                 taskSnapshot(task), taskSnapshot(task, ProjectProcessStatusEnum.IN_PROGRESS.getStatus(),
                         task.getOwnerDeptId(), task.getOwnerUserId(), task.getProgressPercent(), startTime,
                         task.getFinishTime(), task.getRemark()));
+        if (task.getStartTime() == null) {
+            monthlyExpenseAllocationService.recalculateMonths(monthlyScope, operatorUserId, null, "工序首次开始工费入账");
+        }
     }
 
     @Override
@@ -299,14 +417,34 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void finishProcessTask(Long id, Long operatorUserId, List<String> attachmentUrls, String remark) {
+        try {
+            doFinishProcessTask(id, operatorUserId, attachmentUrls, remark);
+        } catch (ServiceException failure) {
+            log.warn("工序完成失败：{}，工序编号={}", failure.getMessage(), id);
+            throw failure;
+        } catch (RuntimeException failure) {
+            log.error("工序完成失败：工序、项目、初验或操作记录保存异常，工序编号={}", id, failure);
+            throw invalidParamException("工序完成失败：数据处理未完成，请稍后重试");
+        }
+    }
+
+    private void doFinishProcessTask(Long id, Long operatorUserId, List<String> attachmentUrls, String remark) {
         validateOperatorUserId(operatorUserId);
         String normalizedRemark = normalizeOptionalOperationText(remark);
         ProjectProcessTaskDO taskSnapshot = validateProcessTaskExists(id);
         ProjectBaseDO project = validateProjectExistsForProcessFlowUpdate(taskSnapshot.getProjectId());
-        validateProjectProducing(project);
         ProjectProcessTaskDO task = validateProcessTaskExistsForUpdate(id);
         validateTaskSnapshotUnchanged(taskSnapshot, task);
         validateTaskOwner(task, operatorUserId);
+        if (isStatus(task, ProjectProcessStatusEnum.FINISHED)
+                && projectProcessTaskMapper.selectNextTask(task) == null) {
+            if (CollUtil.isNotEmpty(attachmentUrls)) {
+                throw exception(PROCESS_TASK_FINAL_HANDOVER_ATTACHMENT_UNSUPPORTED);
+            }
+            projectAcceptanceApplicationService.findProcessingInitial(operatorUserId, id);
+            return;
+        }
+        validateProjectProducing(project);
         if (!isStatus(task, ProjectProcessStatusEnum.IN_PROGRESS)) {
             throw exception(PROCESS_TASK_STATUS_INVALID);
         }
@@ -334,6 +472,7 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
                 .build()));
         projectProcessProgressService.recalculateProjectProgress(task.getProjectId());
         advanceFinalTaskToPendingAcceptance(project, operatorUserId, normalizedRemark);
+        projectAcceptanceApplicationService.createProcessingInitial(operatorUserId, id);
         createTaskOperationLog(task, "process_task_finish", "完成工序", operatorUserId, null, normalizedRemark,
                 taskSnapshot(task), taskSnapshot(task, ProjectProcessStatusEnum.FINISHED.getStatus(),
                         task.getOwnerDeptId(), task.getOwnerUserId(), FINISHED_PROGRESS, task.getStartTime(),
@@ -368,6 +507,15 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
             throw exception(PROCESS_TASK_NOT_EXISTS);
         }
         return task;
+    }
+
+    private void validateProcessProject(ProjectBaseDO project) {
+        if (ProjectTypeEnum.REPAIR.getType().equals(project.getProjectType())) {
+            log.warn("加工工序操作失败：维修项目不允许生成或派发加工工序，项目编号={}", project.getId());
+            throw exception0(
+                    PROJECT_TYPE_INVALID.getCode(),
+                    "加工工序操作失败：维修项目不允许生成或派发加工工序");
+        }
     }
 
     private ProjectBaseDO validateProjectExistsForUpdate(Long projectId) {
@@ -407,7 +555,7 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
     }
 
     private ProjectProcessTemplateDO validateTemplateExists(Long templateId) {
-        ProjectProcessTemplateDO template = projectProcessTemplateMapper.selectById(templateId);
+        ProjectProcessTemplateDO template = projectProcessTemplateMapper.selectByIdForUpdate(templateId);
         if (template == null) {
             throw exception(PROCESS_TEMPLATE_NOT_EXISTS);
         }
@@ -474,6 +622,10 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
                 .processName(item.getProcessName())
                 .sortNo(item.getSortNo())
                 .weightPercent(defaultDecimal(item.getWeightPercent()))
+                .initialLaborAmount(item.getInitialLaborAmount())
+                .targetQty(item.getTargetQty())
+                .planStartDate(item.getPlanStartDate())
+                .planFinishDate(item.getPlanFinishDate())
                 .ownerDeptId(item.getDefaultOwnerDeptId())
                 .ownerUserId(item.getDefaultOwnerUserId())
                 .status(ProjectProcessStatusEnum.PENDING.getStatus())

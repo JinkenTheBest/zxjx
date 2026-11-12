@@ -16,4 +16,7 @@ public class ProjectMobileOptionRespVO {
     @Schema(description = "项目名称", requiredMode = Schema.RequiredMode.REQUIRED, example = "液压支架维修项目")
     private String projectName;
 
+    @Schema(description = "项目类型", allowableValues = {"REPAIR", "PROCESS"})
+    private String projectType;
+
 }

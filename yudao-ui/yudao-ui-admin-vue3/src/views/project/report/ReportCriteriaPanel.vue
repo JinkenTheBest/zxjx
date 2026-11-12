@@ -1,8 +1,15 @@
 <template>
   <ContentWrap class="report-query-card" :body-style="{ padding: '0' }">
-    <el-form v-if="quickFields.length || report?.cutoffDate" class="report-quick-form" label-position="left" label-width="76px" @submit.prevent="$emit('run')">
+    <el-form v-if="projectFilter || quickFields.length || report?.cutoffDate || report?.monthRange" class="report-quick-form" label-position="left" label-width="76px" @submit.prevent="$emit('run')">
+      <el-form-item v-if="projectFilter" label="项目"><ProjectSelect v-model="projectId" placeholder="全部项目，可搜索选择" /></el-form-item>
+      <el-form-item v-if="report?.monthRange" label="统计月份" class="is-date">
+        <el-date-picker v-model="monthRange" type="monthrange" value-format="YYYY-MM" format="YYYY年MM月" range-separator="至" start-placeholder="开始月份" end-placeholder="结束月份" clearable />
+      </el-form-item>
       <el-form-item v-for="field in quickFields" :key="field.value" :label="field.label" :class="{ 'is-date': field.type === 'date' }">
         <el-date-picker v-if="field.type === 'date'" :model-value="quickValue(field)" type="daterange" value-format="YYYY-MM-DD" range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期" @update:model-value="updateQuickValue(field, $event)" />
+        <el-select v-else-if="businessOptions(field.value).length" :model-value="quickValue(field)" clearable filterable allow-create default-first-option placeholder="全部类型" @update:model-value="updateQuickValue(field, $event)">
+          <el-option v-for="option in businessOptions(field.value)" :key="option.value" :label="option.label" :value="option.value" />
+        </el-select>
         <el-select v-else-if="field.type === 'enum'" :model-value="quickValue(field)" clearable filterable placeholder="全部" @update:model-value="updateQuickValue(field, $event)">
           <el-option v-for="option in enumOptions(field.value)" :key="option" :label="option" :value="option" />
         </el-select>
@@ -28,6 +35,9 @@
                 <el-select v-model="filter.operator" class="!w-130px" placeholder="运算符"><el-option v-for="operator in operatorOptions(filter.fieldCode)" :key="operator.value" :label="operator.label" :value="operator.value" /></el-select>
                 <el-date-picker v-if="fieldType(filter.fieldCode) === 'date'" v-model="filter.value" class="!w-260px" :type="filter.operator === 'between' ? 'daterange' : 'date'" value-format="YYYY-MM-DD" range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期" placeholder="选择日期" />
                 <el-input-number v-else-if="fieldType(filter.fieldCode) === 'number'" v-model="filter.value" class="!w-220px" :controls="false" placeholder="请输入数值" />
+                <el-select v-else-if="businessOptions(filter.fieldCode).length" v-model="filter.value" class="!w-220px" clearable filterable allow-create default-first-option placeholder="选择类型">
+                  <el-option v-for="option in businessOptions(filter.fieldCode)" :key="option.value" :label="option.label" :value="option.value" />
+                </el-select>
                 <el-select v-else-if="fieldType(filter.fieldCode) === 'enum'" v-model="filter.value" class="!w-220px" allow-create clearable filterable placeholder="选择或输入值"><el-option v-for="option in enumOptions(filter.fieldCode)" :key="option" :label="option" :value="option" /></el-select>
                 <el-input v-else v-model="filter.value" class="!w-260px" clearable placeholder="请输入筛选值" @keyup.enter="$emit('run')" />
                 <el-button link type="danger" @click="filters.splice(index, 1)">移除</el-button>
@@ -39,7 +49,7 @@
           <el-form-item label="排序规则">
             <div class="report-rule-list">
               <div v-for="(sort, index) in sorts" :key="`sort-${index}`" class="report-rule-row">
-                <el-select v-model="sort.fieldCode" class="!w-180px" placeholder="业务字段"><el-option v-for="item in fields" :key="item.value" :label="item.label" :value="item.value" /></el-select>
+                <el-select v-model="sort.fieldCode" class="!w-180px" placeholder="业务字段"><el-option v-for="item in sortFields" :key="item.value" :label="item.label" :value="item.value" /></el-select>
                 <el-select v-model="sort.order" class="!w-130px" placeholder="方向"><el-option label="升序" value="asc" /><el-option label="降序" value="desc" /></el-select>
                 <el-button link type="danger" @click="sorts.splice(index, 1)">移除</el-button>
               </div>
@@ -53,20 +63,43 @@
 </template>
 
 <script lang="ts" setup>
+import ProjectSelect from '@/components/ProjectSelect/index.vue'
 import { REPORT_FIELD_CODES } from './reportRequest.mjs'
+import { REPORT_CATALOG } from './reportCatalog.mjs'
+import { costTypeOptions, costSourceOptions } from '@/views/project/shared/businessDisplay'
 
 interface FieldOption { value: string; label: string; type?: string }
 interface FilterDraft { fieldCode: string; operator: string; value: any }
 interface SortDraft { fieldCode: string; order: 'asc' | 'desc' }
 
-const props = defineProps<{ report?: { name: string; description: string; cutoffDate?: boolean }; fields: FieldOption[]; groupFields: FieldOption[] }>()
+const props = defineProps<{ report?: { code: string; name: string; description: string; cutoffDate?: boolean; monthRange?: boolean }; fields: FieldOption[]; groupFields: FieldOption[] }>()
 defineEmits<{ run: [] }>()
 const filters = defineModel<FilterDraft[]>('filters', { required: true })
 const groupBy = defineModel<string[]>('groupBy', { required: true })
 const sorts = defineModel<SortDraft[]>('sorts', { required: true })
 const cutoffDate = defineModel<string>('cutoffDate', { default: '' })
+const monthRange = defineModel<string[]>('monthRange', { default: () => [] })
+const businessOptions = (field: string) => field === 'cost_type' ? costTypeOptions : field === 'source_type' ? costSourceOptions : []
+const sortFields = computed(() => {
+  const options = new Map<string, FieldOption>(props.fields.map(field => [field.value, field]))
+  const labels = new Map<string, FieldOption>(REPORT_CATALOG.flatMap(report => report.fields).map(field => [field.value, field]))
+  const common = [
+    { value: 'metric_value', label: props.fields.find(field => field.value === 'amount')?.label || '指标值' },
+    { value: 'metric_name', label: '统计指标' }, { value: 'metric_unit', label: '指标单位' },
+    { value: 'item_name', label: '业务项目' }, { value: 'biz_date', label: '业务日期' },
+    { value: 'report_name', label: '报表名称' }, { value: 'remark', label: '备注' }
+  ]
+  common.forEach(field => options.set(field.value, field))
+  sorts.value.forEach(sort => {
+    if (sort.fieldCode && !options.has(sort.fieldCode)) options.set(sort.fieldCode, labels.get(sort.fieldCode) || { value: sort.fieldCode, label: '统计字段' })
+  })
+  return [...options.values()]
+})
+const projectId = defineModel<string>('projectId')
+const projectFilter = computed(() => ['expense', 'cost-structure'].includes(props.report?.code || ''))
 const advancedOpen = ref(false)
 const quickFields = computed(() => props.fields.filter((field) =>
+  !(projectFilter.value && ['project_code', 'project_name'].includes(field.value)) &&
   REPORT_FIELD_CODES.includes(field.value) && field.type !== 'number' &&
   !['dimension', 'metric_name', 'warning_reason'].includes(field.value)
 ).slice(0, 4))

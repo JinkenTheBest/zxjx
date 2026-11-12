@@ -38,6 +38,9 @@ import static org.mockito.Mockito.when;
 
 class ProjectObjectDefServiceImplTest extends BaseMockitoUnitTest {
 
+    @org.mockito.Mock
+    private cn.iocoder.yudao.module.project.service.purchase.ProjectPurchaseProcessGate purchaseProcessGate;
+
     @InjectMocks
     private ProjectObjectDefServiceImpl projectObjectDefService;
 

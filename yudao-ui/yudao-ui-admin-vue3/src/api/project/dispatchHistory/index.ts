@@ -7,6 +7,11 @@ export interface ProjectDispatchHistoryPageReqVO extends PageParam {
 }
 
 export interface ProjectDispatchHistoryVO {
+  additionalLaborAmount?: string
+  feeDate?: string
+  occurDate?: string
+  laborMonth?: string
+  totalLaborAmount?: string
   projectName?: string
   processName?: string
   id: string

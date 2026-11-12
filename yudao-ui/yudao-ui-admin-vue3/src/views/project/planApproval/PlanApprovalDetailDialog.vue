@@ -1,7 +1,7 @@
 <template>
   <Dialog
     v-model="visible"
-    title="计划审批详情"
+    :title="isPurchaseDetail ? '采购审批详情' : '计划审批详情'"
     width="min(1120px, calc(100vw - 32px))"
     @close="clearDetail"
   >
@@ -20,7 +20,7 @@
             <div>
               <span class="plan-approval-detail__eyebrow">APPROVAL RECORD</span>
               <h2 id="plan-approval-detail-title">{{ detail.planNo }}</h2>
-              <p>计划审批单<span v-if="detail.projectId"> · 项目 {{ formatBusinessName(detail.projectName, detail.projectId) }}</span></p>
+              <p>{{ isPurchaseDetail ? '采购审批单' : '计划审批单' }}<span v-if="detail.projectId"> · 项目 {{ formatBusinessName(detail.projectName, detail.projectId) }}</span></p>
             </div>
             <div
               class="plan-approval-detail__status"
@@ -44,7 +44,7 @@
             </div>
             <div>
               <span>申请金额</span>
-              <strong>{{ formatDecimalDisplay(detail.amount, '-') }}</strong>
+              <strong>{{ isUnpricedPurchase(detail) ? '待采购定价' : formatDecimalDisplay(detail.amount, '-') }}</strong>
             </div>
             <div>
               <span>预算金额</span>
@@ -59,13 +59,13 @@
             <span>业务字段</span>
           </div>
           <el-descriptions :column="2" border>
-            <el-descriptions-item label="计划名称">{{ detail.planNo }}</el-descriptions-item>
+            <el-descriptions-item :label="isPurchaseDetail ? '采购名称' : '计划名称'">{{ detail.planNo }}</el-descriptions-item>
             <el-descriptions-item v-if="detail.projectId" label="项目名称">{{ formatBusinessName(detail.projectName, detail.projectId) }}</el-descriptions-item>
             <el-descriptions-item label="计划类型">
               {{ getPlanApprovalTypeLabel(detail.planType) }}
             </el-descriptions-item>
             <el-descriptions-item label="供应商">{{ detail.supplier || '-' }}</el-descriptions-item>
-            <el-descriptions-item label="申请金额">{{ formatDecimalDisplay(detail.amount, '-') }}</el-descriptions-item>
+            <el-descriptions-item label="申请金额">{{ isUnpricedPurchase(detail) ? '待采购定价' : formatDecimalDisplay(detail.amount, '-') }}</el-descriptions-item>
             <el-descriptions-item label="预算金额">{{ detail.budget || '-' }}</el-descriptions-item>
             <el-descriptions-item label="申请人">
               {{ formatBusinessName(detail.applicantUserName, detail.applicantUserId) }}
@@ -170,6 +170,7 @@
 
 <script lang="ts" setup>
 import PurchaseItems from './PurchaseItems.vue'
+import { isUnpricedPurchase } from './purchaseItems'
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
 import { ref } from 'vue'
@@ -179,7 +180,7 @@ import ProjectApplicationApprovalActions from '@/views/project/shared/ProjectApp
 import ProjectOperationLogPanel from '@/views/project/shared/ProjectOperationLogPanel.vue'
 import ProjectApprovalTracePanel from '@/views/project/shared/ProjectApprovalTracePanel.vue'
 import { formatBusinessName } from '@/views/project/shared/businessDisplay'
-import { getPlanApprovalTypeLabel } from './planApprovalTypes'
+import { normalizePlanApprovalType, getPlanApprovalTypeLabel } from './planApprovalTypes'
 
 defineOptions({ name: 'ProjectPlanApprovalDetailDialog' })
 
@@ -195,6 +196,7 @@ const detailLoading = ref(false)
 const detailError = ref('')
 const detailId = ref<string>()
 const detail = ref<ProjectPlanApprovalVO>()
+const isPurchaseDetail = computed(() => normalizePlanApprovalType(detail.value?.planType || '') === 'purchase')
 let detailRequestId = 0
 const runLatestDetailRequest = createLatestRequest()
 

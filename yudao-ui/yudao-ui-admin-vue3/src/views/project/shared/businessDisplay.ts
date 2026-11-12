@@ -4,6 +4,13 @@ const costSourceLabels: Record<string, string> = {
   cost_apply: '费用申请',
   material_requisition: '领料申请',
   rework_record: '返工记录',
+  process_initial_labor: '工序初始工费',
+  process_dispatch_labor: '工序追加工费',
+  monthly_manufacturing_allocation: '制造费用分摊',
+  monthly_social_insurance_allocation: '五险一金分摊',
+  repair_labor: '维修普通工费',
+  freight_allocation: '运费分配',
+  rework_labor: '返工工费',
   work_report: '报工',
   outsourcing_reconciliation: '外协对账',
   outsourcing_reconciliation_reverse: '外协对账冲销'
@@ -13,6 +20,9 @@ const costTypeLabels: Record<string, string> = {
   purchase: '采购',
   material: '材料',
   labor: '人工',
+  freight: '运费',
+  manufacturing: '制造费用',
+  social_insurance: '五险一金',
   rework: '返工',
   outsourcing: '外协',
   expense: '费用',
@@ -36,7 +46,8 @@ export const formatCostSource = (value: unknown): string => {
 }
 
 // 费用申请允许自定义费用类型；只翻译已知内置值，不改写用户自由文本。
-export const formatCostType = (value: unknown): string => {
+export const formatCostType = (value: unknown, sourceType?: unknown): string => {
+  if (sourceType === 'rework_record' && value === 'rework') return '人工'
   if (value == null || value === '') return '—'
   return Object.prototype.hasOwnProperty.call(costTypeLabels, String(value))
     ? costTypeLabels[String(value)]
@@ -76,10 +87,11 @@ export const formatReportItem = (code: string, dimension: unknown, value: unknow
 }
 
 export const isBusinessReportColumnVisible = (code: string, field: string): boolean => {
+  if (field === 'work_hours' || field === 'workHours') return false
   if (field === 'report_name' || field === 'reportName') return false
   if (normalizeDisplayReportCode(code) === 'work_hours'
     && ['metric_name', 'metric_unit', 'metricName', 'metricUnit'].includes(field)) return false
-  const aggregate = ['cost_structure', 'warning_list', 'capacity_stats'].includes(normalizeDisplayReportCode(code))
+  const aggregate = ['cost_structure', 'warning_list'].includes(normalizeDisplayReportCode(code))
   return !aggregate || !['project_code', 'project_name', 'biz_date', 'projectCode', 'projectName', 'bizDate'].includes(field)
 }
 
@@ -91,7 +103,7 @@ export const getVisibleBusinessReportColumns = <T extends { fieldCode: string }>
 export const getBusinessReportColumnTitle = (code: string, field: string, fallback: string): string =>
   normalizeDisplayReportCode(code) === 'work_hours'
     && (field === 'metric_value' || field === 'metricValue')
-    ? '工时（小时）'
+    ? '本组已报量'
     : fallback
 
 const trimDecimalZeros = (value: unknown): unknown => {

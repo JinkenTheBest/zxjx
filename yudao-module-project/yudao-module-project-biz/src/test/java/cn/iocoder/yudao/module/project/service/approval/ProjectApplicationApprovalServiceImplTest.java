@@ -385,27 +385,19 @@ class ProjectApplicationApprovalServiceImplTest extends BaseMockitoUnitTest {
                 .processInstanceId(processInstanceId)
                 .approvalStatus(ProjectApprovalStatusEnum.PROCESSING.getStatus())
                 .build();
-        List<ProjectMaterialRequisitionItemDO> items = Collections.singletonList(
-                ProjectMaterialRequisitionItemDO.builder().id(40L).requisitionId(30L).build());
         when(projectMaterialRequisitionMapper.selectByProcessInstanceIdForUpdate(eq(processInstanceId)))
                 .thenReturn(requisition);
-        when(projectMaterialRequisitionItemMapper.selectListByRequisitionId(eq(30L))).thenReturn(items);
 
         projectApplicationApprovalService.approveMaterialRequisition(processInstanceId, 30L, "同意领料");
 
-        ArgumentCaptor<ProjectMaterialRequisitionDO> ledgerSourceCaptor =
-                ArgumentCaptor.forClass(ProjectMaterialRequisitionDO.class);
         ArgumentCaptor<ProjectOperationLogCreateReqDTO> logCaptor =
                 ArgumentCaptor.forClass(ProjectOperationLogCreateReqDTO.class);
-        InOrder order = inOrder(projectMaterialRequisitionService, projectMaterialRequisitionItemMapper,
-                projectCostLedgerService, projectStatsService, projectOperationLogService);
-        order.verify(projectMaterialRequisitionService).approveMaterialRequisition(eq(30L));
-        order.verify(projectMaterialRequisitionItemMapper).selectListByRequisitionId(eq(30L));
-        order.verify(projectCostLedgerService).createFromMaterialRequisition(ledgerSourceCaptor.capture(), eq(items));
-        order.verify(projectStatsService).recalculateAll(eq(20L));
+        InOrder order = inOrder(projectMaterialRequisitionService, projectOperationLogService);
+        order.verify(projectMaterialRequisitionService).approveMaterialRequisition(eq(30L), eq(30L));
+        verifyNoInteractions(projectMaterialRequisitionItemMapper, projectCostLedgerService, projectStatsService);
         order.verify(projectOperationLogService).createOperationLog(logCaptor.capture());
         verify(projectMaterialRequisitionMapper, never()).selectByProcessInstanceId(any());
-        assertEquals(ProjectApprovalStatusEnum.CONFIRMED.getStatus(), ledgerSourceCaptor.getValue().getApprovalStatus());
+        assertEquals(ProjectApprovalStatusEnum.CONFIRMED.getStatus(), requisition.getApprovalStatus());
         assertApprovalLog(logCaptor.getValue(), "project_material_requisition", "material_requisition_approve",
                 30L, 20L, 30L, "同意领料", null, "requisitionNo", "MR-001",
                 ProjectApprovalStatusEnum.PROCESSING.getStatus(),
@@ -421,20 +413,15 @@ class ProjectApplicationApprovalServiceImplTest extends BaseMockitoUnitTest {
                 .processInstanceId(processInstanceId)
                 .approvalStatus(ProjectApprovalStatusEnum.APPROVED.getStatus())
                 .build();
-        List<ProjectMaterialRequisitionItemDO> items = Collections.singletonList(
-                ProjectMaterialRequisitionItemDO.builder().id(40L).requisitionId(30L).build());
         when(projectMaterialRequisitionMapper.selectByProcessInstanceIdForUpdate(eq(processInstanceId)))
                 .thenReturn(requisition);
-        when(projectMaterialRequisitionItemMapper.selectListByRequisitionId(eq(30L))).thenReturn(items);
 
         projectApplicationApprovalService.approveMaterialRequisition(processInstanceId, 30L, null);
 
-        verify(projectMaterialRequisitionService).approveMaterialRequisition(eq(30L));
-        ArgumentCaptor<ProjectMaterialRequisitionDO> ledgerSourceCaptor =
-                ArgumentCaptor.forClass(ProjectMaterialRequisitionDO.class);
-        verify(projectCostLedgerService).createFromMaterialRequisition(ledgerSourceCaptor.capture(), eq(items));
-        assertEquals(ProjectApprovalStatusEnum.CONFIRMED.getStatus(), ledgerSourceCaptor.getValue().getApprovalStatus());
-        verify(projectStatsService).recalculateAll(eq(20L));
+        verify(projectMaterialRequisitionService).approveMaterialRequisition(eq(30L), eq(30L));
+        assertEquals(ProjectApprovalStatusEnum.CONFIRMED.getStatus(), requisition.getApprovalStatus());
+        verifyNoInteractions(projectMaterialRequisitionItemMapper, projectCostLedgerService, projectStatsService);
+        verify(projectOperationLogService).createOperationLog(any());
     }
 
     @Test
@@ -452,8 +439,8 @@ class ProjectApplicationApprovalServiceImplTest extends BaseMockitoUnitTest {
         projectApplicationApprovalService.approveMaterialRequisition(processInstanceId, 30L, null);
 
         verify(projectMaterialRequisitionMapper).selectByProcessInstanceIdForUpdate(eq(processInstanceId));
-        verifyNoInteractions(projectMaterialRequisitionItemMapper, projectMaterialRequisitionService,
-                projectCostLedgerService, projectStatsService, projectOperationLogService);
+        verify(projectMaterialRequisitionService).approveMaterialRequisition(eq(30L), eq(30L));
+        verifyNoInteractions(projectMaterialRequisitionItemMapper, projectCostLedgerService, projectStatsService, projectOperationLogService);
     }
 
     @Test
@@ -465,28 +452,26 @@ class ProjectApplicationApprovalServiceImplTest extends BaseMockitoUnitTest {
                         .approvalStatus(ProjectApprovalStatusEnum.REJECTED.getStatus())
                         .build());
 
-        assertServiceException(() -> projectApplicationApprovalService.approveMaterialRequisition(processInstanceId,
-                        30L, null),
-                MATERIAL_REQUISITION_STATUS_INVALID);
+        assertMaterialApprovalFailure(() -> projectApplicationApprovalService.approveMaterialRequisition(processInstanceId, 30L, null),
+                MATERIAL_REQUISITION_STATUS_INVALID.getCode());
         verify(projectMaterialRequisitionService, never()).approveMaterialRequisition(any());
-        verify(projectCostLedgerService, never()).createFromMaterialRequisition(any(), any());
+        verify(projectCostLedgerService, never()).createForNewlyApprovedMaterialRequisition(any(), any(), any(), any());
         verify(projectStatsService, never()).recalculateAll(any());
         verify(projectOperationLogService, never()).createOperationLog(any());
     }
 
     @Test
     void testApproveMaterialRequisition_notExists() {
-        assertServiceException(() -> projectApplicationApprovalService.approveMaterialRequisition("process-404",
-                        30L, null),
-                MATERIAL_REQUISITION_NOT_EXISTS);
+        assertMaterialApprovalFailure(() -> projectApplicationApprovalService.approveMaterialRequisition("process-404", 30L, null),
+                MATERIAL_REQUISITION_NOT_EXISTS.getCode());
     }
 
     @Test
     void testApproveMaterialRequisition_operatorMissingFailsBeforeLookupAndSideEffects() {
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        cn.iocoder.yudao.framework.common.exception.ServiceException exception = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> projectApplicationApprovalService.approveMaterialRequisition("process-2", null, null));
 
-        assertEquals("operatorUserId cannot be null", exception.getMessage());
+        assertEquals("领料审批失败：实际操作人缺失或无效", exception.getMessage());
         verifyNoInteractions(projectMaterialRequisitionMapper, projectMaterialRequisitionItemMapper,
                 projectMaterialRequisitionService, projectCostLedgerService, projectStatsService,
                 projectOperationLogService);
@@ -504,13 +489,14 @@ class ProjectApplicationApprovalServiceImplTest extends BaseMockitoUnitTest {
         RuntimeException failure = new RuntimeException("material approval failed");
         when(projectMaterialRequisitionMapper.selectByProcessInstanceIdForUpdate(eq(processInstanceId)))
                 .thenReturn(requisition);
-        doThrow(failure).when(projectMaterialRequisitionService).approveMaterialRequisition(eq(30L));
+        doThrow(failure).when(projectMaterialRequisitionService).approveMaterialRequisition(eq(30L), eq(30L));
 
         RuntimeException actual = assertThrows(RuntimeException.class,
                 () -> projectApplicationApprovalService.approveMaterialRequisition(processInstanceId, 30L,
                         "同意领料"));
 
-        assertSame(failure, actual);
+        org.junit.jupiter.api.Assertions.assertTrue(actual instanceof cn.iocoder.yudao.framework.common.exception.ServiceException);
+        assertEquals("领料审批失败：批准或审批日志处理未完成，已取消本次操作", actual.getMessage());
         verifyNoInteractions(projectMaterialRequisitionItemMapper, projectCostLedgerService,
                 projectStatsService, projectOperationLogService);
     }
@@ -550,7 +536,7 @@ class ProjectApplicationApprovalServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(businessReason, logCaptor.getValue().getBeforeSnapshot().get("reason"));
         assertEquals(businessReason, logCaptor.getValue().getAfterSnapshot().get("reason"));
         verify(projectMaterialRequisitionService, never()).approveMaterialRequisition(any());
-        verify(projectCostLedgerService, never()).createFromMaterialRequisition(any(), any());
+        verify(projectCostLedgerService, never()).createForNewlyApprovedMaterialRequisition(any(), any(), any(), any());
         verify(projectStatsService, never()).recalculateAll(any());
     }
 
@@ -630,6 +616,13 @@ class ProjectApplicationApprovalServiceImplTest extends BaseMockitoUnitTest {
         verifyNoInteractions(projectMaterialRequisitionMapper, projectMaterialRequisitionItemMapper,
                 projectMaterialRequisitionService, projectCostLedgerService, projectStatsService,
                 projectOperationLogService);
+    }
+
+    private void assertMaterialApprovalFailure(Runnable action, Integer code) {
+        cn.iocoder.yudao.framework.common.exception.ServiceException failure = assertThrows(
+                cn.iocoder.yudao.framework.common.exception.ServiceException.class, action::run);
+        assertEquals(code, failure.getCode());
+        assertEquals("领料审批失败：原单不存在、不可访问或状态不允许批准", failure.getMessage());
     }
 
     private void assertPersistenceFailure(Runnable action, String operation, int actualRows) {

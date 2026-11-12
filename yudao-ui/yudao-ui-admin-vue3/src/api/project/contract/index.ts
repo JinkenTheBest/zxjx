@@ -2,11 +2,13 @@ import request from '@/config/axios'
 
 export interface ProjectContractPageReqVO extends PageParam {
   contractNo?: string
+  customerId?: string
   status?: 'active' | 'voided'
 }
 
 export interface ProjectContractSaveReqVO {
   contractNo: string
+  customerId?: string | null
   attachmentUrls?: string[]
   remark?: string
   customData?: Record<string, unknown>
@@ -14,6 +16,7 @@ export interface ProjectContractSaveReqVO {
 
 export interface ProjectContractVO extends ProjectContractSaveReqVO {
   id: string
+  customerName?: string
   status: 'active' | 'voided'
   projectIds: string[]
   projectNames?: Record<string, string>

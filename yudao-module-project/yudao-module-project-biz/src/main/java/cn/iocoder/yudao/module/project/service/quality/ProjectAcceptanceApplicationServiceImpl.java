@@ -1,6 +1,14 @@
 package cn.iocoder.yudao.module.project.service.quality;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
+import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
+import cn.iocoder.yudao.module.project.enums.ProjectTypeEnum;
+import lombok.extern.slf4j.Slf4j;
+import java.util.Objects;
+import java.util.function.Supplier;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceApplicationCreateReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceApplicationPageReqVO;
@@ -38,8 +46,6 @@ import java.util.Set;
 import java.util.UUID;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
-import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
-import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.ACCEPTANCE_BATCH_QUANTITY_OVERFLOW;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.ACCEPTANCE_APPLICATION_NOT_ELIGIBLE;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.ACCEPTANCE_APPLICATION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.ACCEPTANCE_APPLICATION_QUANTITY_INVALID;
@@ -49,6 +55,7 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.ACCEPTANC
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.REWORK_RECORD_NOT_EXISTS;
 
 @Service
+@Slf4j
 @Validated
 public class ProjectAcceptanceApplicationServiceImpl implements ProjectAcceptanceApplicationService {
 
@@ -59,7 +66,13 @@ public class ProjectAcceptanceApplicationServiceImpl implements ProjectAcceptanc
     @Resource
     private ProjectAcceptanceService acceptanceService;
     @Resource
-    private ProjectAcceptanceCapacityQueryService acceptanceCapacityQueryService;
+    private ProjectAcceptanceApplicationCapacityService capacityService;
+    @Resource
+    private ProjectBaseMapper projectMapper;
+    @Resource
+    private ProjectProcessingInitialApplicationService processingInitialService;
+    @Resource
+    private ProjectRepairInitialSubmissionService repairInitialSubmissionService;
     @Resource
     private ProjectReworkService reworkService;
     @Resource
@@ -70,6 +83,22 @@ public class ProjectAcceptanceApplicationServiceImpl implements ProjectAcceptanc
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createApplication(Long applicantUserId, ProjectAcceptanceApplicationCreateReqVO reqVO) {
+        return atNode("验收申请创建", () -> doCreateApplication(applicantUserId, reqVO));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long createProcessingInitial(Long operatorUserId, Long processTaskId) {
+        return atNode("加工初验发起", () -> processingInitialService.create(operatorUserId, processTaskId));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long findProcessingInitial(Long operatorUserId, Long processTaskId) {
+        return atNode("加工初验定位", () -> processingInitialService.findExisting(operatorUserId, processTaskId));
+    }
+
+    private Long doCreateApplication(Long applicantUserId, ProjectAcceptanceApplicationCreateReqVO reqVO) {
         if (applicantUserId == null || reqVO == null || reqVO.getProjectId() == null
                 || reqVO.getBatchQty() == null || reqVO.getBatchQty().compareTo(BigDecimal.ZERO) <= 0
                 || !isQuantityRepresentable(reqVO.getBatchQty())) {
@@ -77,17 +106,23 @@ public class ProjectAcceptanceApplicationServiceImpl implements ProjectAcceptanc
         }
         validateCreateText(reqVO);
         String normalizedRequestId = StrUtil.trim(reqVO.getRequestId());
-        if (StrUtil.isNotBlank(normalizedRequestId)) {
-            ProjectAcceptanceApplicationDO existing = applicationMapper.selectByRequestId(applicantUserId,
-                    normalizedRequestId);
-            if (existing != null) {
-                return existing.getId();
-            }
-        }
+        if (StrUtil.isBlank(normalizedRequestId)) throw invalidParamException("验收申请创建失败：提交标识不能为空");
+        ProjectBaseDO project = lockProject(reqVO.getProjectId());
         boolean reinspection = reqVO.getSourceAcceptanceId() != null || reqVO.getReworkId() != null;
-        if (!reinspection) {
-            validateInitialApplicationCapacity(reqVO.getProjectId(), reqVO.getBatchQty());
+        if (reinspection && (reqVO.getSourceAcceptanceId() == null || reqVO.getReworkId() == null)) {
+            throw exception(ACCEPTANCE_APPLICATION_NOT_ELIGIBLE);
         }
+        if (!reinspection) requireRepairInitial(project);
+        ProjectAcceptanceApplicationDO existing = applicationMapper.selectByRequestIdForUpdate(applicantUserId, normalizedRequestId);
+        if (existing != null) {
+            if (!Objects.equals(existing.getProjectId(), reqVO.getProjectId())
+                    || existing.getBatchQty() == null || existing.getBatchQty().compareTo(reqVO.getBatchQty()) != 0
+                    || !Objects.equals(existing.getSourceAcceptanceId(), reqVO.getSourceAcceptanceId())) {
+                throw invalidParamException("验收申请创建失败：同一提交标识对应的项目、数量或复验来源不一致");
+            }
+            return existing.getId();
+        }
+        if (!reinspection) capacityService.validateAvailable(project, reqVO.getBatchQty());
         boolean eligible = reinspection
                 ? acceptanceService.isReinspectionEntryEligible(reqVO.getProjectId(), reqVO.getReworkId(),
                         reqVO.getSourceAcceptanceId())
@@ -130,6 +165,7 @@ public class ProjectAcceptanceApplicationServiceImpl implements ProjectAcceptanc
                 .customData(reqVO.getCustomData())
                 .remark(StrUtil.trim(reqVO.getRemark()))
                 .build();
+        if (!reinspection) repairInitialSubmissionService.beforeSubmit(project, applicantUserId);
         insertApplication(application);
         operationLogService.createOperationLog(ProjectOperationLogCreateReqDTO.builder()
                 .objectCode(OBJECT_CODE).bizId(application.getId()).projectId(application.getProjectId())
@@ -140,24 +176,13 @@ public class ProjectAcceptanceApplicationServiceImpl implements ProjectAcceptanc
         return application.getId();
     }
 
-    private void validateInitialApplicationCapacity(Long projectId, BigDecimal batchQty) {
-        BigDecimal remaining = acceptanceCapacityQueryService.getAcceptanceCapacity(projectId).getRemainingQty();
-        if (remaining == null) {
-            throw new IllegalStateException("Acceptance capacity query returned no remaining quantity");
-        }
-        if (batchQty == null || batchQty.signum() <= 0) {
-            throw exception(ACCEPTANCE_APPLICATION_QUANTITY_INVALID);
-        }
-        if (batchQty.compareTo(remaining) > 0) {
-            throw exception0(ACCEPTANCE_BATCH_QUANTITY_OVERFLOW.getCode(),
-                    "本次申请批次数量 {} 超过剩余可验收数量 {}，请调整后再提交。",
-                    batchQty.stripTrailingZeros().toPlainString(), remaining.stripTrailingZeros().toPlainString());
-        }
-    }
-
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void submitApplication(Long applicantUserId, Long id) {
+        atNode("验收申请提交", () -> { doSubmitApplication(applicantUserId, id); return null; });
+    }
+
+    private void doSubmitApplication(Long applicantUserId, Long id) {
         ProjectAcceptanceApplicationDO current = lockApplication(id);
         if (applicantUserId != null && applicantUserId.equals(current.getApplicantUserId())
                 && ProjectAcceptanceApplicationStatusEnum.SUBMITTED.getStatus().equals(current.getStatus())) {
@@ -168,10 +193,14 @@ public class ProjectAcceptanceApplicationServiceImpl implements ProjectAcceptanc
             throw exception(ACCEPTANCE_APPLICATION_STATUS_INVALID);
         }
         if (ProjectAcceptanceTypeEnum.INITIAL.getType().equals(current.getAcceptanceType())) {
-            validateInitialApplicationCapacity(current.getProjectId(), current.getBatchQty());
+            ProjectBaseDO project = lockProject(current.getProjectId());
+            requireRepairInitial(project);
+            capacityService.validateAvailable(project, current.getBatchQty());
+            repairInitialSubmissionService.beforeSubmit(project, applicantUserId);
         }
         ProjectAcceptanceApplicationDO update = ProjectAcceptanceApplicationDO.builder()
-                .id(id).status(ProjectAcceptanceApplicationStatusEnum.SUBMITTED.getStatus()).build();
+                .id(id).status(ProjectAcceptanceApplicationStatusEnum.SUBMITTED.getStatus())
+                .applyTime(LocalDateTime.now()).build();
         updateApplication(update);
         operationLogService.createOperationLog(ProjectOperationLogCreateReqDTO.builder()
                 .objectCode(OBJECT_CODE).bizId(id).projectId(current.getProjectId())
@@ -183,6 +212,10 @@ public class ProjectAcceptanceApplicationServiceImpl implements ProjectAcceptanc
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void processApplication(Long inspectorUserId, ProjectAcceptanceApplicationProcessReqVO reqVO) {
+        atNode("验收申请处理", () -> { doProcessApplication(inspectorUserId, reqVO); return null; });
+    }
+
+    private void doProcessApplication(Long inspectorUserId, ProjectAcceptanceApplicationProcessReqVO reqVO) {
         if (inspectorUserId == null || reqVO == null || reqVO.getId() == null) {
             throw exception(ACCEPTANCE_APPLICATION_STATUS_INVALID);
         }
@@ -275,11 +308,38 @@ public class ProjectAcceptanceApplicationServiceImpl implements ProjectAcceptanc
     }
 
     private ProjectAcceptanceApplicationDO lockApplication(Long id) {
-        ProjectAcceptanceApplicationDO application = id == null ? null : applicationMapper.selectByIdForUpdate(id);
-        if (application == null) {
+        ProjectAcceptanceApplicationDO snapshot = validateApplication(id);
+        lockProject(snapshot.getProjectId());
+        ProjectAcceptanceApplicationDO application = applicationMapper.selectByIdForUpdate(id);
+        if (application == null || !Objects.equals(snapshot.getProjectId(), application.getProjectId())) {
             throw exception(ACCEPTANCE_APPLICATION_NOT_EXISTS);
         }
         return application;
+    }
+
+    private ProjectBaseDO lockProject(Long projectId) {
+        ProjectBaseDO project = projectMapper.selectByIdForApplicationForUpdate(projectId);
+        if (project == null) throw invalidParamException("验收申请校验失败：项目不存在或无权访问");
+        return project;
+    }
+
+    private void requireRepairInitial(ProjectBaseDO project) {
+        if (!ProjectTypeEnum.REPAIR.getType().equals(project.getProjectType())) {
+            throw invalidParamException("验收申请提交失败：加工初验由末道完成自动发起，不支持手工分批申请");
+        }
+    }
+
+    private <T> T atNode(String node, Supplier<T> action) {
+        try { return action.get(); }
+        catch (ServiceException failure) {
+            log.warn("{}失败：{}", node, failure.getMessage());
+            String message = failure.getMessage();
+            throw new ServiceException(failure.getCode(), message != null && message.startsWith(node)
+                    ? message : node + "失败：" + message);
+        } catch (RuntimeException failure) {
+            log.error("{}失败：数据读取、保存或关联操作异常", node, failure);
+            throw invalidParamException(node + "失败：数据处理未完成，请稍后重试");
+        }
     }
 
     private void insertApplication(ProjectAcceptanceApplicationDO application) {
@@ -288,7 +348,7 @@ public class ProjectAcceptanceApplicationServiceImpl implements ProjectAcceptanc
                 throw new IllegalStateException("Failed to create acceptance application");
             }
         } catch (DuplicateKeyException ex) {
-            throw new IllegalStateException("Acceptance application request is already used", ex);
+            throw invalidParamException("验收申请创建失败：提交标识或单号已占用，请核对后重试");
         }
     }
 

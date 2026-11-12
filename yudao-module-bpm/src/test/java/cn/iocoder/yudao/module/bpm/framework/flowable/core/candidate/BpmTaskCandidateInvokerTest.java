@@ -69,6 +69,25 @@ public class BpmTaskCandidateInvokerTest extends BaseMockitoUnitTest {
         taskCandidateInvoker = new BpmTaskCandidateInvoker(strategyList, adminUserApi);
     }
 
+    @Test
+    public void previewWithoutDefinitionSkipsOnlyUnknownAdminFallback() {
+        BpmnModel model = new BpmnModel();
+        org.flowable.bpmn.model.Process process = new org.flowable.bpmn.model.Process();
+        process.setId("p"); model.addProcess(process);
+        UserTask task = new UserTask(); task.setId("task"); process.addFlowElement(task);
+        BpmnModelUtils.addCandidateElements(30, "1", task);
+        BpmnModelUtils.addExtensionElement(task, BpmnModelConstants.USER_TASK_ASSIGN_EMPTY_HANDLER_TYPE,
+                cn.iocoder.yudao.module.bpm.enums.definition.BpmUserTaskAssignEmptyHandlerTypeEnum.ASSIGN_ADMIN.getType().toString());
+        when(adminUserApi.getUserMap(any())).thenReturn(Collections.emptyMap());
+        assertEquals(Collections.emptySet(), taskCandidateInvoker.calculateUsersByActivity(model, "task", null,
+                null, Collections.emptyMap(), true));
+        verify(emptyStrategy, never()).calculateUsersByActivity(any(), any(), any(), any(), any(), any());
+        when(emptyStrategy.calculateUsersByActivity(eq(model), eq("task"), eq("1"), eq(9L), eq("definition"), any()))
+                .thenReturn(new HashSet<>(Collections.singleton(2L)));
+        assertEquals(Collections.singleton(2L), taskCandidateInvoker.calculateUsersByActivity(model, "task", 9L,
+                "definition", Collections.emptyMap()));
+    }
+
     /**
      * 场景：成功计算到候选人，但是移除了发起人的用户
      */

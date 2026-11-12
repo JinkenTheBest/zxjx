@@ -1,0 +1,45 @@
+.monthly-expense-page { min-width: 0; padding: 4px 4px 28px; color: var(--ui-text); background: var(--ui-canvas); }
+.monthly-expense-hero { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 16px; padding: 24px; border: 1px solid var(--ui-border); border-left: 4px solid var(--ui-navy-900); border-radius: var(--ui-radius-lg); background: var(--ui-surface); box-shadow: var(--ui-shadow-card); }
+.monthly-expense-eyebrow { margin: 0; color: var(--ui-gold-700); font-size: 11px; font-weight: 700; letter-spacing: .12em; }
+.monthly-expense-title { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+.monthly-expense-icon { display: inline-flex; width: 48px; height: 48px; flex: 0 0 48px; align-items: center; justify-content: center; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); color: var(--ui-gold-700); background: var(--ui-gold-050); }
+.monthly-expense-hero h1 { margin: 0; color: var(--ui-navy-950); font-size: 30px; line-height: 1.2; }
+.monthly-expense-hero p:not(.monthly-expense-eyebrow) { margin: 7px 0 0; color: var(--ui-text-secondary); font-size: 13px; }
+.monthly-expense-actions { display: flex; flex-shrink: 0; gap: 10px; }
+.monthly-expense-card { border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); box-shadow: var(--ui-shadow-card); overflow: hidden; }
+.monthly-expense-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 0; }
+.monthly-expense-section-heading h2, .monthly-expense-list-heading h2 { margin: 0; color: var(--ui-navy-900); font-size: 17px; }
+.monthly-expense-section-heading span, .monthly-expense-list-heading > span { color: var(--ui-text-secondary); font-size: 12px; }
+.monthly-expense-filter :deep(.el-form-item) { margin-right: 18px; margin-bottom: 15px; }
+.monthly-expense-list-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 22px; border-bottom: 1px solid var(--ui-border); }
+.monthly-expense-list-heading h2 { margin-top: 5px; }
+.monthly-expense-table :deep(th.el-table__cell) { height: 44px; color: var(--ui-navy-800); font-size: 12px; }
+.monthly-expense-table :deep(td.el-table__cell) { height: 48px; font-size: 13px; }
+.monthly-expense-table :deep(.cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.monthly-expense-pagination { display: flex; justify-content: flex-end; padding: 16px 20px; border-top: 1px solid var(--ui-border); }
+.monthly-expense-pagination :deep(.pagination-container) { margin: 0; }
+.monthly-expense-error { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; color: var(--ui-danger); }
+.monthly-expense-intro { padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid var(--ui-border); }
+.monthly-expense-intro h3 { margin: 6px 0; color: var(--ui-navy-900); font-size: 18px; }
+.monthly-expense-intro p, .monthly-expense-note { margin: 0; color: var(--ui-text-secondary); font-size: 12px; line-height: 1.7; }
+.monthly-expense-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 16px; }
+.monthly-expense-amount { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.monthly-expense-detail { min-height: 90px; }
+.monthly-expense-info-grid, .monthly-expense-allocation-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 20px; margin: 14px 0; }
+.monthly-expense-info-grid dt, .monthly-expense-allocation-summary dt { color: var(--ui-text-secondary); font-size: 12px; }
+.monthly-expense-info-grid dd, .monthly-expense-allocation-summary dd { margin: 6px 0 0; color: var(--ui-navy-950); font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.monthly-expense-detail-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 12px; }
+.monthly-expense-detail-tabs :deep(.el-button + .el-button) { margin-left: 0; }
+.monthly-expense-snapshot { padding: 4px 16px 16px; margin-top: 14px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); }
+.monthly-expense-snapshot-history { border-left: 3px solid var(--ui-gold-700); }
+.monthly-expense-snapshot h3 { margin: 0; color: var(--ui-navy-900); font-size: 16px; }
+.monthly-expense-snapshot .monthly-expense-note { margin: 12px 0; }
+.monthly-expense-destination, .monthly-expense-empty-result { padding: 14px; margin: 12px 0 0; color: var(--ui-text-secondary); font-size: 13px; background: var(--ui-canvas); border-radius: var(--ui-radius-md); }
+.monthly-expense-history-selection { color: var(--ui-navy-900); font-size: 13px; }
+@media (max-width: 768px) {
+  .monthly-expense-hero { flex-direction: column; align-items: flex-start; padding: 20px; }
+  .monthly-expense-hero h1 { font-size: 25px; }
+  .monthly-expense-form-grid { grid-template-columns: 1fr; }
+  .monthly-expense-info-grid, .monthly-expense-allocation-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .monthly-expense-pagination { overflow-x: auto; justify-content: flex-start; }
+}

@@ -1,6 +1,7 @@
 export type ReconciliationStatus = 'DRAFT' | 'CONFIRMED' | 'REVERSED' | string
 
 export interface ReconciliationQuantityInput {
+  virtualFlow?: boolean
   orderType: 'PROCESSING' | 'REPAIR'
   netIssuedQuantity: string
   netConsumedQuantity: string
@@ -133,6 +134,12 @@ export const validateReconciliationQuantity = (input: ReconciliationQuantityInpu
     return error instanceof Error ? error.message : '数量格式不正确'
   }
 
+  if (input.virtualFlow === true) {
+    if (netConsumedQuantity !== 0n || companyLossQuantity !== 0n || vendorLossQuantity !== 0n)
+      return '虚拟维修不登记耗用或损耗，请核对修好与未修好返回数量'
+    return netIssuedQuantity === netRepairedReturnQuantity + netUnusedReturnQuantity
+      ? undefined : '数量核对失败：发出数量应等于修好返回与未修好返回合计'
+  }
   const closedQuantity =
     input.orderType === 'PROCESSING'
       ? netConsumedQuantity + netUnusedReturnQuantity + companyLossQuantity + vendorLossQuantity

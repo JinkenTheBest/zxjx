@@ -27,7 +27,7 @@ public class ProjectProcessProgressService {
 
     @Transactional(rollbackFor = Exception.class)
     public void recalculateProjectProgress(Long projectId) {
-        List<ProjectProcessTaskDO> tasks = projectProcessTaskMapper.selectListByProjectIdForProgress(projectId);
+        List<ProjectProcessTaskDO> tasks = projectProcessTaskMapper.selectListByProjectIdForProgressCurrent(projectId);
         int updatedRows = projectBaseMapper.updateProgressForProcess(projectId, calculateProjectProgress(tasks));
         if (updatedRows != 1) {
             throw new IllegalStateException("Persistence write failed: operation=recalculate project progress"

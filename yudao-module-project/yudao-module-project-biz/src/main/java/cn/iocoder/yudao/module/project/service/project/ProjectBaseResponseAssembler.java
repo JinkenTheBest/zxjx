@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.service.project;
 
+import cn.iocoder.yudao.module.project.service.customer.ProjectCustomerAssociationService;
 import cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectBaseRespVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.contract.ProjectContractDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.report.ProjectWorkReportDO;
@@ -29,6 +30,10 @@ public class ProjectBaseResponseAssembler {
     @Resource
     private AdminUserApi adminUserApi;
     @Resource
+    private cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTaskMapper projectProcessTaskMapper;
+    @Resource
+    private ProjectCustomerAssociationService customerAssociationService;
+    @Resource
     private DeptApi deptApi;
     @Resource
     private ProjectContractMapper projectContractMapper;
@@ -41,10 +46,14 @@ public class ProjectBaseResponseAssembler {
         if (responses.isEmpty()) {
             return;
         }
+        customerAssociationService.fillNames(responses);
         List<Long> userIds = ids(responses, ProjectBaseRespVO::getOwnerUserId);
         List<Long> deptIds = ids(responses, ProjectBaseRespVO::getOwnerDeptId);
         List<Long> contractIds = ids(responses, ProjectBaseRespVO::getContractId);
         List<Long> projectIds = ids(responses, ProjectBaseRespVO::getId);
+        java.util.Set<Long> generatedProjectIds = projectProcessTaskMapper.selectGeneratedProjectIds(projectIds).stream()
+                .map(cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTaskDO::getProjectId)
+                .collect(Collectors.toSet());
         Map<Long, AdminUserRespDTO> users = userIds.isEmpty() ? Collections.emptyMap()
                 : adminUserApi.getUserMap(userIds);
         Map<Long, DeptRespDTO> depts = deptIds.isEmpty() ? Collections.emptyMap() : deptApi.getDeptMap(deptIds);
@@ -54,6 +63,7 @@ public class ProjectBaseResponseAssembler {
         Map<Long, BigDecimal> totalWorkHours = totalWorkHours(projectIds);
         Map<Long, BigDecimal> acceptedQualifiedQty = projectAcceptanceProgressQuery.qualifiedQuantities(projectIds);
         for (ProjectBaseRespVO response : responses) {
+            response.setProcessQuantityLocked(generatedProjectIds.contains(response.getId()));
             AdminUserRespDTO user = users.get(response.getOwnerUserId());
             if (user != null) {
                 response.setOwnerUserName(user.getNickname());

@@ -7,7 +7,7 @@ import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectProdu
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectProductInboundRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectProductInboundSaveReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectProductInboundDO;
-import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectProductInboundItemDO;
+import cn.iocoder.yudao.module.project.service.material.ProjectProductInboundDetailQueryService;
 import cn.iocoder.yudao.module.project.service.material.ProjectProductInboundService;
 import cn.iocoder.yudao.module.project.service.material.ProjectWarehouseResponseAssembler;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,7 +26,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import javax.annotation.Resource;
 import javax.validation.Valid;
-import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
@@ -42,6 +41,9 @@ public class ProjectProductInboundController {
 
     @Resource
     private ProjectProductInboundService projectProductInboundService;
+
+    @Resource
+    private ProjectProductInboundDetailQueryService detailQueryService;
 
     @PostMapping("/create")
     @Operation(summary = "Create product inbound draft")
@@ -81,19 +83,15 @@ public class ProjectProductInboundController {
     @PreAuthorize("@ss.hasPermission('project:product-inbound:update')")
     public CommonResult<Boolean> reverseProductInbound(@RequestParam("id") Long id,
             @RequestParam("reason") String reason) {
-        projectProductInboundService.reverseProductInbound(id, getLoginUserId(), reason);
-        return success(true);
+        throw new cn.iocoder.yudao.framework.common.exception.ServiceException(400,
+                "入库数量冲销失败：请通过入库数量冲销申请提交审批");
     }
 
     @GetMapping("/get")
     @Operation(summary = "Get product inbound detail")
     @Parameter(name = "id", description = "Product inbound ID", required = true, example = "1024")
     public CommonResult<ProjectProductInboundRespVO> getProductInbound(@RequestParam("id") Long id) {
-        ProjectProductInboundDO inbound = projectProductInboundService.validateProductInbound(id);
-        List<ProjectProductInboundItemDO> items = projectProductInboundService.getProductInboundItemList(id);
-        ProjectProductInboundRespVO respVO = BeanUtils.toBean(inbound, ProjectProductInboundRespVO.class);
-        respVO.setItems(BeanUtils.toBean(items, ProjectProductInboundRespVO.Item.class));
-        return success(warehouseResponseAssembler.fillInbound(respVO));
+        return success(detailQueryService.get(id));
     }
 
     @GetMapping("/page")

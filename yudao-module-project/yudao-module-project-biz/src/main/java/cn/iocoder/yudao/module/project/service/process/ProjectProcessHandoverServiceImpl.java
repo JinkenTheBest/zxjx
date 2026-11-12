@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROCESS_HANDOVER_DUPLICATE;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROCESS_HANDOVER_NEXT_OWNER_MISSING;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROCESS_HANDOVER_REJECT_REASON_REQUIRED;
@@ -197,7 +198,7 @@ public class ProjectProcessHandoverServiceImpl implements ProjectProcessHandover
                 .selectLatestByTaskPairForProcessFlow(previousTaskId, nextTaskId);
         if (review == null || ObjectUtil.notEqual(review.getStatus(),
                 ProjectProcessHandoverStatusEnum.APPROVED.getStatus())) {
-            throw exception(PROCESS_HANDOVER_STATUS_INVALID);
+            throw exception0(PROCESS_HANDOVER_STATUS_INVALID.getCode(), "上一工序未审核通过");
         }
     }
 

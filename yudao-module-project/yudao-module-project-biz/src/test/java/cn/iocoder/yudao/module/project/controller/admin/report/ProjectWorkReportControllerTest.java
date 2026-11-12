@@ -94,6 +94,19 @@ class ProjectWorkReportControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getWorkReportSerializesQuantityAsExactFourDecimalString() throws Exception {
+        when(projectWorkReportService.getWorkReport(100L)).thenReturn(ProjectWorkReportDO.builder()
+                .id(100L).completedQty(new BigDecimal("99999999999999.9999")).build());
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(projectWorkReportController).build();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/project/work-report/get")
+                        .param("id", "100"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.completedQty").isString())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.completedQty")
+                        .value("99999999999999.9999"));
+    }
+
+    @Test
     void testPageDateFiltersUseIsoDateBinding() throws NoSuchFieldException {
         assertEquals(DateTimeFormat.ISO.DATE,
                 ProjectWorkReportPageReqVO.class.getDeclaredField("reportDateBegin")
@@ -200,7 +213,7 @@ class ProjectWorkReportControllerTest extends BaseMockitoUnitTest {
         when(projectBaseMapper.selectNamesByAuthorizedIds(Collections.singletonList(10L)))
                 .thenReturn(Collections.singletonList(ProjectBaseDO.builder().id(10L)
                         .projectName("维修项目").projectCode("XM-001").build()));
-        when(processTaskMapper.selectBatchIds(Collections.singletonList(20L)))
+        when(processTaskMapper.selectFactsByAuthorizedReportTaskIds(Collections.singletonList(20L)))
                 .thenReturn(Collections.singletonList(ProjectProcessTaskDO.builder().id(20L)
                         .processName("设备维修").build()));
         AdminUserRespDTO user = new AdminUserRespDTO();
@@ -317,7 +330,7 @@ class ProjectWorkReportControllerRuntimeTest {
     private String validPayload(boolean update) {
         return (update ? "{\"id\":100," : "{")
                 + "\"processTaskId\":20,\"reportUserId\":999,\"reportDeptId\":888,"
-                + "\"reportDate\":\"2026-07-01\",\"workHours\":4.5,"
+                + "\"reportDate\":\"2026-07-01\",\"completedQty\":3,\"workHours\":4.5,"
                 + "\"progressPercent\":45,\"reportContent\":\"report\"}";
     }
 

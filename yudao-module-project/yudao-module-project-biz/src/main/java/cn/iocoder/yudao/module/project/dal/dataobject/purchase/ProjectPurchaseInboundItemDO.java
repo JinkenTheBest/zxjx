@@ -19,6 +19,12 @@ public class ProjectPurchaseInboundItemDO extends TenantBaseDO {
     private Long inboundId;
     private Long planItemId;
     private Long materialId;
+
+    private Long warehouseId;
+
+    private String warehouseCode;
+
+    private String warehouseName;
     private String materialName;
     private String unit;
     private BigDecimal qty;

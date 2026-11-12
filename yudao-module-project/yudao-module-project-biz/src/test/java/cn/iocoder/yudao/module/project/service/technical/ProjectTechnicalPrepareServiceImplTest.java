@@ -80,6 +80,20 @@ class ProjectTechnicalPrepareServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private ProjectOperationLogService projectOperationLogService;
 
+    @ParameterizedTest
+    @ValueSource(strings = {"opened", "technical_preparing", "producing", "pending_acceptance", "completed"})
+    void repairSaveNeverTransitionsProject(String status) {
+        when(projectBaseMapper.selectByIdForUpdate(10L)).thenReturn(ProjectBaseDO.builder()
+                .id(10L).projectType("REPAIR").status(status).build());
+        doAnswer(invocation -> {
+            ProjectTechnicalPrepareDO prepare = invocation.getArgument(0);
+            prepare.setId(100L);
+            return 1;
+        }).when(projectTechnicalPrepareMapper).insert(any(ProjectTechnicalPrepareDO.class));
+        assertEquals(100L, projectTechnicalPrepareService.createTechnicalPrepare(30L, saveReqVO()));
+        verifyNoInteractions(projectLifecycleService);
+        assertEquals("technical_prepare", captureOperationLog().getActionType());
+    }
     @Test
     void testCreateTechnicalPrepare_success() {
         ProjectTechnicalPrepareSaveReqVO createReqVO = saveReqVO();
@@ -494,6 +508,24 @@ class ProjectTechnicalPrepareServiceImplTest extends BaseMockitoUnitTest {
     private void mockProject(ProjectMainStatusEnum status) {
         when(projectBaseMapper.selectByIdForUpdate(10L))
                 .thenReturn(ProjectBaseDO.builder().id(10L).status(status.getStatus()).build());
+    }
+
+    @Test
+    void latestRequiresVisibleProjectBeforeReadingAttachments() {
+        assertServiceException(() -> projectTechnicalPrepareService.getLatestByProject(11L), PROJECT_NOT_EXISTS);
+        verifyNoInteractions(projectTechnicalPrepareMapper);
+    }
+
+    @Test
+    void latestReadsCurrentVersionAndAbsentPreparationIsNull() {
+        when(projectBaseMapper.selectById(10L)).thenReturn(ProjectBaseDO.builder().id(10L).build());
+        ProjectTechnicalPrepareDO first = ProjectTechnicalPrepareDO.builder().id(100L).projectId(10L).drawingUrl("V1").build();
+        ProjectTechnicalPrepareDO updated = ProjectTechnicalPrepareDO.builder().id(100L).projectId(10L).drawingUrl("V2").build();
+        when(projectTechnicalPrepareMapper.selectConfirmedByProjectId(10L)).thenReturn(first, updated, null);
+        assertEquals("V1", projectTechnicalPrepareService.getLatestByProject(10L).getDrawingUrl());
+        assertEquals("V2", projectTechnicalPrepareService.getLatestByProject(10L).getDrawingUrl());
+        assertNull(projectTechnicalPrepareService.getLatestByProject(10L));
+        verify(projectBaseMapper, times(3)).selectById(10L);
     }
 
     private void mockInsert() {

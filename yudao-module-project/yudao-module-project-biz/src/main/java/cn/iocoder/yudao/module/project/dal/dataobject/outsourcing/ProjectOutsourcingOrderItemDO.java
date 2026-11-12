@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.project.dal.dataobject.outsourcing;
 
 import cn.iocoder.yudao.framework.tenant.core.db.TenantBaseDO;
 import com.baomidou.mybatisplus.annotation.KeySequence;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.AllArgsConstructor;
@@ -43,6 +45,7 @@ public class ProjectOutsourcingOrderItemDO extends TenantBaseDO {
 
     private String specModelSnapshot;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String unitSnapshot;
 
     private BigDecimal plannedQuantity;

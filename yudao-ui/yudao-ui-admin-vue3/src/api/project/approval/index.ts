@@ -1,3 +1,6 @@
+import type { ProjectPlanPurchaseItem } from '@/api/project/planApproval'
+import type { InboundReversalDetail } from '@/api/project/material/inboundReversal'
+import type { StockCostAdjustmentDetail } from '@/api/project/stockCostAdjustment'
 import request from '@/config/axios'
 import { useEmitt } from '@/hooks/web/useEmitt'
 
@@ -8,6 +11,8 @@ export type ProjectApprovalApplicationType =
   | 'cost_apply'
   | 'material_requisition'
   | 'plan_approval'
+  | 'inbound_reversal'
+  | 'stock_cost_adjustment'
 
 export interface ProjectApprovalTaskPageReqVO extends PageParam {
   applicationType?: ProjectApprovalApplicationType
@@ -23,6 +28,7 @@ export interface ProjectApprovalTaskVO {
   createTime?: string
   endTime?: string
   applicationType: ProjectApprovalApplicationType
+  planType?: string
   applicationId: string
   applicationNo?: string
   projectId?: string
@@ -47,6 +53,10 @@ export interface ProjectApprovalBpmTaskVO {
 }
 
 export interface ProjectApprovalTaskDetailVO {
+  inboundReversal?: InboundReversalDetail
+  stockCostAdjustment?: StockCostAdjustmentDetail
+  canPricePurchase?: boolean
+  purchaseItems?: ProjectPlanPurchaseItem[]
   application?: ProjectApprovalTaskVO
   approvalDetail?: {
     status?: number
@@ -84,13 +94,13 @@ export const ProjectApprovalApi = {
     }),
 
   approveApprovalTask: async (data: ProjectApprovalActionReqVO) => {
-    const result = await request.put<boolean>({ url: '/project/approval/task/approve', data })
+    const result = await request.put<boolean>({ url: '/project/approval/task/approve', data, suppressBusinessError: true })
     if (result) emitter.emit(APPROVAL_TASK_CHANGED)
     return result
   },
 
   rejectApprovalTask: async (data: ProjectApprovalActionReqVO) => {
-    const result = await request.put<boolean>({ url: '/project/approval/task/reject', data })
+    const result = await request.put<boolean>({ url: '/project/approval/task/reject', data, suppressBusinessError: true })
     if (result) emitter.emit(APPROVAL_TASK_CHANGED)
     return result
   }

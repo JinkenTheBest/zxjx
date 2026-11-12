@@ -60,12 +60,15 @@ public class ProjectContractServiceImpl implements ProjectContractService {
     private ProjectOperationLogService projectOperationLogService;
     @Resource
     private ProjectContractFinancialFieldPolicy projectContractFinancialFieldPolicy;
+    @Resource
+    private ProjectContractCustomerService contractCustomerService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createContract(ProjectContractSaveReqVO createReqVO) {
         projectContractFinancialFieldPolicy.validateCustomData(ProjectBizTypeConstants.CONTRACT,
                 createReqVO.getCustomData());
+        if (createReqVO.getCustomerId() != null) contractCustomerService.validateCustomer(createReqVO.getCustomerId());
         String remark = normalizeRemark(createReqVO.getRemark());
         String contractNo = normalizeContractNo(createReqVO.getContractNo());
         validateContractNoUnique(null, contractNo);
@@ -86,6 +89,7 @@ public class ProjectContractServiceImpl implements ProjectContractService {
                 updateReqVO.getCustomData());
         String remark = normalizeRemark(updateReqVO.getRemark());
         ProjectContractDO existing = validateContractForUpdate(id);
+        if (updateReqVO.getCustomerId() != null) contractCustomerService.validateCustomer(updateReqVO.getCustomerId());
         String contractNo = normalizeContractNo(updateReqVO.getContractNo());
         validateContractNoUnique(id, contractNo);
         ProjectContractDO updateObj = BeanUtils.toBean(updateReqVO, ProjectContractDO.class);
@@ -94,6 +98,9 @@ public class ProjectContractServiceImpl implements ProjectContractService {
         updateObj.setRemark(remark);
         updateObj.setStatus(existing.getStatus());
         updateContract(updateObj);
+        if (existing.getCustomerId() != null && updateReqVO.getCustomerId() == null) {
+            requireSingleRowWrite("clearContractCustomer", projectContractMapper.clearCustomerId(id));
+        }
         projectCustomIndexService.refreshIndex(ProjectBizTypeConstants.CONTRACT, id, updateReqVO.getCustomData());
     }
 
@@ -233,6 +240,7 @@ public class ProjectContractServiceImpl implements ProjectContractService {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("id", contract.getId());
         snapshot.put("contractNo", contract.getContractNo());
+        snapshot.put("customerId", contract.getCustomerId());
         snapshot.put("attachmentUrls", copySnapshotValue(contract.getAttachmentUrls()));
         snapshot.put("status", status);
         snapshot.put("customData", copySnapshotValue(contract.getCustomData()));

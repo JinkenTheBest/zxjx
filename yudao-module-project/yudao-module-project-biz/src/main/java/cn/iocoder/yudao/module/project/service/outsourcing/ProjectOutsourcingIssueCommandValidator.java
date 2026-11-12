@@ -62,7 +62,7 @@ public class ProjectOutsourcingIssueCommandValidator {
             if (isInvalidQuantity(item.getQuantity())) {
                 throw exception(OUTSOURCING_QUANTITY_INVALID);
             }
-            item.setSourceWarehouseCode(normalizePhysicalWarehouse(item.getSourceWarehouseCode()));
+            item.setSourceWarehouseCode(null);
         }
     }
 
@@ -97,10 +97,6 @@ public class ProjectOutsourcingIssueCommandValidator {
             throw new IllegalArgumentException(field + " is too long");
         }
         return normalized;
-    }
-
-    private String normalizePhysicalWarehouse(String value) {
-        return "default";
     }
 
     private String trimUnicodeWhitespace(String value) {

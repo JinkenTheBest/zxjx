@@ -2,6 +2,7 @@ import type { App } from 'vue'
 import type { RouteRecordRaw } from 'vue-router'
 import { createRouter, createWebHistory } from 'vue-router'
 import remainingRouter from './modules/remaining'
+import { clearModuleLoadRetry, recoverModuleLoad } from '@/utils/moduleLoadRecovery'
 
 // 创建路由实例
 const router = createRouter({
@@ -25,8 +26,12 @@ router.onError((error, to) => {
     error.message.includes('Failed to fetch dynamically imported module') ||
     error.message.includes('Importing a module script failed')
   ) {
-    window.location.assign(to.fullPath)
+    recoverModuleLoad(error, to.fullPath)
   }
+})
+
+router.afterEach((_to, _from, failure) => {
+  if (!failure) clearModuleLoadRetry()
 })
 
 export const resetRouter = (): void => {

@@ -93,7 +93,7 @@
           <div class="material-form__section-heading">
             <div>
               <h3 id="material-stock-title">库存边界</h3>
-              <p>库存数量按数字填写，最多保留 4 位小数。</p>
+              <p>安全库存和最大库存可维护；当前、可用库存由库存业务计算。</p>
             </div>
             <span>最多 4 位小数</span>
           </div>
@@ -110,12 +110,12 @@
             </el-col>
             <el-col :xs="24" :sm="12">
               <el-form-item label="当前库存" prop="currentStock">
-                <el-input v-model="formData.currentStock" inputmode="decimal" placeholder="请输入当前库存" />
+                <el-input :model-value="formData.currentStock" readonly placeholder="暂无库存数据" />
               </el-form-item>
             </el-col>
             <el-col :xs="24" :sm="12">
               <el-form-item label="可用库存" prop="availableStock">
-                <el-input v-model="formData.availableStock" inputmode="decimal" placeholder="请输入可用库存" />
+                <el-input :model-value="formData.availableStock" readonly placeholder="暂无库存数据" />
               </el-form-item>
             </el-col>
           </el-row>
@@ -171,7 +171,7 @@
     </div>
     <template #footer>
       <div class="material-form__footer">
-        <span>保存前请核对库存数值与档案状态。</span>
+        <span>保存前请核对档案信息与状态。</span>
         <div>
           <el-button @click="requestClose">取消</el-button>
           <el-button
@@ -282,8 +282,6 @@ const formRules = reactive<FormRules>({
   unit: [{ required: true, message: '计量单位不能为空', trigger: 'blur' }],
   safeStock: [{ validator: createDecimalValidator(4, '安全库存'), trigger: 'blur' }],
   maxStock: [{ validator: createDecimalValidator(4, '最大库存'), trigger: 'blur' }],
-  currentStock: [{ validator: createDecimalValidator(4, '当前库存'), trigger: 'blur' }],
-  availableStock: [{ validator: createDecimalValidator(4, '可用库存'), trigger: 'blur' }],
   referencePrice: [{ validator: createDecimalValidator(2, '参考单价'), trigger: 'blur' }],
   status: [{ required: true, message: '状态不能为空', trigger: 'change' }]
 })

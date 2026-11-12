@@ -15,11 +15,15 @@ import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.service.project.ProjectResponseNameAssembler;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
 
 /** Purchase details share the owning plan transaction and row lock. */
 @Service
+@Slf4j
 public class ProjectPlanPurchaseItemService {
     @Resource
     private ProjectPlanPurchaseItemMapper itemMapper;
@@ -36,12 +40,21 @@ public class ProjectPlanPurchaseItemService {
     }
 
     public List<ProjectPlanPurchaseItemVO> getItems(Long planId) {
-        return projectNames.fill(BeanUtils.toBean(itemMapper.selectListByPlanApprovalId(planId), ProjectPlanPurchaseItemVO.class));
+        List<ProjectPlanPurchaseItemVO> items = projectNames.fill(BeanUtils.toBean(itemMapper.selectListByPlanApprovalId(planId), ProjectPlanPurchaseItemVO.class));
+        if (items.isEmpty()) return items;
+        Map<Long, ProjectMaterialDO> materials = materialMapper.selectBatchIds(items.stream()
+                .map(ProjectPlanPurchaseItemVO::getMaterialId).distinct().collect(Collectors.toList())).stream()
+                .collect(Collectors.toMap(ProjectMaterialDO::getId, material -> material));
+        for (ProjectPlanPurchaseItemVO item : items) {
+            ProjectMaterialDO material = materials.get(item.getMaterialId());
+            if (material != null) item.setSpecModel(material.getSpecModel());
+        }
+        return items;
     }
 
     public void replaceItems(Long planId, String planType, List<ProjectPlanPurchaseItemVO> items) {
         List<ProjectPlanPurchaseItemVO> accepted = isPurchase(planType) ? items : Collections.emptyList();
-        if (isPurchase(planType)) validateAndCalculate(accepted);
+        if (isPurchase(planType)) validateForApplication(accepted);
         int previousCount = itemMapper.selectListByPlanApprovalId(planId).size();
         if (itemMapper.deleteByPlanApprovalId(planId) != previousCount) {
             throw new IllegalStateException("采购明细替换失败，请刷新后重试");
@@ -55,44 +68,100 @@ public class ProjectPlanPurchaseItemService {
         }
     }
 
-    public BigDecimal validateForSubmit(Long planId, String planType) {
-        return isPurchase(planType) ? validateAndCalculate(getItems(planId)) : null;
+    public void validateForSubmit(Long planId, String planType) {
+        if (isPurchase(planType)) validateForApplication(getItems(planId));
+    }
+
+    public void validateLockedPricing(Long planId, BigDecimal amount) {
+        validatePricingComplete(BeanUtils.toBean(itemMapper.selectListByPlanApprovalIdForUpdate(planId),
+                ProjectPlanPurchaseItemVO.class), amount);
     }
 
     public static BigDecimal lineAmount(BigDecimal qty, BigDecimal unitPrice) {
-        return qty.multiply(unitPrice).setScale(2, RoundingMode.HALF_UP);
+        return qty.multiply(unitPrice);
     }
 
-    public BigDecimal validateAndCalculate(List<ProjectPlanPurchaseItemVO> items) {
+    public void validateForApplication(List<ProjectPlanPurchaseItemVO> items) {
         if (items == null || items.isEmpty()) throw exception0(BAD_REQUEST.getCode(), "采购计划至少填写一条物料明细");
         if (items.size() > 500) throw exception0(BAD_REQUEST.getCode(), "采购明细不能超过 500 条");
-        BigDecimal totalAmount = BigDecimal.ZERO;
+
         for (ProjectPlanPurchaseItemVO item : items) {
             if (item == null || item.getMaterialId() == null) throw exception0(BAD_REQUEST.getCode(), "请选择采购物料");
-            if (item.getProjectId() == null || projectMapper.selectByIdForApplication(item.getProjectId()) == null) {
-                throw exception0(BAD_REQUEST.getCode(), "采购物料必须关联有效项目；旧采购单缺少项目归属，请重新申请");
-            }
+            validateOwnership(item.getOwnerType(), item.getProjectId());
+            if ("PROJECT".equals(item.getOwnerType()) && projectMapper.selectByIdForApplication(item.getProjectId()) == null)
+                throw ownershipInvalid("项目采购必须关联有效项目");
             ProjectMaterialDO material = materialMapper.selectById(item.getMaterialId());
             if (material == null || !CommonStatusEnum.ENABLE.getStatus().equals(material.getStatus())) {
                 throw exception0(BAD_REQUEST.getCode(), "采购物料不存在或已停用，请选择已启用的物料档案");
             }
-            validateDecimal(item.getQty(), 4, true, "采购数量必须大于 0，最多 14 位整数和 4 位小数");
-            validateDecimal(item.getUnitPrice(), 2, false, "采购单价不能为空且不能小于 0，最多 16 位整数和 2 位小数");
-            totalAmount = totalAmount.add(lineAmount(item.getQty(), item.getUnitPrice()));
-            if (totalAmount.compareTo(new BigDecimal("10000000000000000")) >= 0) {
-                throw exception0(BAD_REQUEST.getCode(), "采购明细总金额超出可存储范围，请调整数量或单价");
-            }
+            validateQuantity(item.getQty(), "采购申请");
+            if (item.getUnitPrice() != null) throw applicationInvalid("申请阶段不能填写单价");
             item.setMaterialName(material.getMaterialName());
+            item.setSpecModel(material.getSpecModel());
             item.setUnit(material.getUnit());
         }
-        return totalAmount.setScale(2, RoundingMode.HALF_UP);
     }
 
-    private void validateDecimal(BigDecimal value, int scale, boolean positive, String message) {
-        if (value == null || value.signum() < 0 || (positive && value.signum() == 0)
-                || value.stripTrailingZeros().scale() > scale
-                || value.precision() - value.scale() > 18 - scale) {
-            throw exception0(BAD_REQUEST.getCode(), message);
+    public static void validatePricingComplete(List<ProjectPlanPurchaseItemVO> items, BigDecimal amount) {
+        if (items == null || items.isEmpty()) throw pricingInvalid("采购审批", "尚未完成采购定价，明细不能为空");
+        BigDecimal total = BigDecimal.ZERO;
+        for (int index = 0; index < items.size(); index++) {
+            ProjectPlanPurchaseItemVO item = items.get(index);
+            String node = "采购审批第" + (index + 1) + "行";
+            if (item == null) throw pricingInvalid(node, "采购明细不能为空");
+            validateQuantity(item.getQty(), node);
+            validatePrice(item.getUnitPrice(), node);
+            total = total.add(lineAmount(item.getQty(), item.getUnitPrice()));
+            validateMoney(total, node);
         }
+        if (amount == null || amount.compareTo(total.setScale(2, RoundingMode.HALF_UP)) != 0)
+            throw pricingInvalid("采购审批", "采购定价总额与明细计算结果不一致");
+        validateMoney(amount, "采购审批");
     }
+
+    public static void validateQuantity(BigDecimal value, String node) {
+        if (value == null || value.signum() <= 0 || value.stripTrailingZeros().scale() > 0
+                || value.compareTo(new BigDecimal("99999999999999")) > 0)
+            throw pricingInvalid(node, "采购数量必须为正整数，最多14位整数");
+    }
+
+    public static void validatePrice(BigDecimal value, String node) {
+        if (value == null || value.signum() <= 0 || value.scale() > 8)
+            throw pricingInvalid(node, "尚未完成采购定价，单价必须大于0且最多八位小数");
+        validateMoney(value, node);
+    }
+
+    public static void validateMoney(BigDecimal value, String node) {
+        if (value.compareTo(new BigDecimal("9999999999999999.99")) > 0)
+            throw pricingInvalid(node, "采购金额超过数据库允许的最大值9999999999999999.99");
+    }
+
+    private static RuntimeException pricingInvalid(String node, String reason) {
+        log.warn("{}失败：{}", node, reason);
+        return exception0(BAD_REQUEST.getCode(), node + "失败：" + reason);
+    }
+
+    public static void validateApplicationAmount(BigDecimal amount) {
+        if (amount != null) throw applicationInvalid("申请阶段不能填写采购总额");
+    }
+
+    private static RuntimeException applicationInvalid(String reason) {
+        log.warn("采购申请失败：{}", reason);
+        return exception0(BAD_REQUEST.getCode(), "采购申请失败：" + reason);
+    }
+
+    public static void validateOwnership(String ownerType, Long projectId) {
+        if (!"PROJECT".equals(ownerType) && !"COMPANY".equals(ownerType))
+            throw ownershipInvalid("请选择明确的采购归属类型：项目或公司");
+        if ("PROJECT".equals(ownerType) && projectId == null)
+            throw ownershipInvalid("项目采购必须关联有效项目");
+        if ("COMPANY".equals(ownerType) && projectId != null)
+            throw ownershipInvalid("公司采购不能关联项目");
+    }
+
+    private static RuntimeException ownershipInvalid(String reason) {
+        log.warn("采购明细归属校验失败：{}", reason);
+        return exception0(BAD_REQUEST.getCode(), "采购明细归属校验失败：" + reason);
+    }
+
 }

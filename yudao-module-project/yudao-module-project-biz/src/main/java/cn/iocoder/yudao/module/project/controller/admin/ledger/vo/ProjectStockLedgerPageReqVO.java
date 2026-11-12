@@ -7,12 +7,17 @@ import lombok.EqualsAndHashCode;
 import lombok.ToString;
 
 import java.time.LocalDateTime;
+import javax.validation.constraints.Positive;
 
 @Schema(description = "Admin - project stock ledger page Request VO")
 @Data
 @EqualsAndHashCode(callSuper = true)
 @ToString(callSuper = true)
 public class ProjectStockLedgerPageReqVO extends PageParam {
+
+    @Schema(description = "真实仓库编号；为空时保留原查询范围")
+    @Positive(message = "库存流水查询失败：仓库编号必须大于零")
+    private Long warehouseId;
 
     @Schema(description = "Ledger ID", example = "1001")
     private Long ledgerId;

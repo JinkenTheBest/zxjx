@@ -6,6 +6,8 @@ import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectProdu
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectAcceptanceRecordDO;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectProductOutboundItemMapper;
+import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectProductOutboundItemDO;
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectAcceptanceRecordMapper;
 import cn.iocoder.yudao.module.project.service.project.ProjectResponseNameAssembler;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
@@ -19,6 +21,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /** 仅为已授权的出入库响应批量补关联名称，保留原产品快照和确认事实。 */
 @Component
@@ -32,6 +36,8 @@ public class ProjectWarehouseResponseAssembler {
     private ProjectMaterialMapper materialMapper;
     @Resource
     private ProjectAcceptanceRecordMapper acceptanceRecordMapper;
+    @Resource
+    private ProjectProductOutboundItemMapper outboundItemMapper;
 
     public ProjectProductInboundRespVO fillInbound(ProjectProductInboundRespVO response) {
         if (response != null) fillInbound(Collections.singletonList(response));
@@ -81,7 +87,23 @@ public class ProjectWarehouseResponseAssembler {
     }
 
     public PageResult<ProjectProductOutboundRespVO> fillOutbound(PageResult<ProjectProductOutboundRespVO> page) {
-        if (page != null) fillOutbound(page.getList());
+        if (page != null) {
+            fillOutbound(page.getList());
+            List<Long> ids = page.getList().stream().filter(Objects::nonNull)
+                    .map(ProjectProductOutboundRespVO::getId).filter(Objects::nonNull).distinct().collect(Collectors.toList());
+            if (!ids.isEmpty()) {
+                Map<Long, List<ProjectProductOutboundItemDO>> items = outboundItemMapper.selectWarehouseSnapshotsByOutboundIds(ids)
+                        .stream().collect(Collectors.groupingBy(ProjectProductOutboundItemDO::getOutboundId));
+                for (ProjectProductOutboundRespVO response : page.getList()) {
+                    if (response == null || !items.containsKey(response.getId())) continue;
+                    List<ProjectProductOutboundItemDO> snapshots = items.get(response.getId());
+                    response.setWarehouseName(snapshots.stream().map(ProjectProductOutboundItemDO::getWarehouseName)
+                            .filter(name -> name != null && !name.trim().isEmpty()).distinct().collect(Collectors.joining("、")));
+                    response.setWarehouseCode(snapshots.stream().map(ProjectProductOutboundItemDO::getWarehouseCode)
+                            .filter(code -> code != null && !code.trim().isEmpty()).distinct().collect(Collectors.joining("、")));
+                }
+            }
+        }
         return page;
     }
 

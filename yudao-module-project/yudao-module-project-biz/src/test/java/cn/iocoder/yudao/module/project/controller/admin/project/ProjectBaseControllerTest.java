@@ -187,9 +187,10 @@ class ProjectBaseControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void testSaveReqVO_contractAmountMustBePositiveAndAtMostTwoDecimals() {
+    void testSaveReqVO_contractAmountCanBeOmittedOrNonNegativeWithAtMostTwoDecimals() {
         assertContractAmountViolation(null, false);
-        assertContractAmountViolation(BigDecimal.ZERO, true);
+        assertContractAmountViolation(BigDecimal.ZERO, false);
+        assertContractAmountViolation(new BigDecimal("0.00"), false);
         assertContractAmountViolation(new BigDecimal("-0.01"), true);
         assertContractAmountViolation(new BigDecimal("0.01"), false);
         assertContractAmountViolation(new BigDecimal("100.00"), false);
@@ -207,7 +208,7 @@ class ProjectBaseControllerTest extends BaseMockitoUnitTest {
         ProjectBaseSaveReqVO reqVO = new ProjectBaseSaveReqVO();
         reqVO.setProjectCode("PJ-001");
         reqVO.setProjectName("Pump Station Repair");
-        reqVO.setCustomerName("Mine Group");
+        reqVO.setCustomerId(600L);
         reqVO.setOwnerUserId(10L);
         reqVO.setOwnerDeptId(20L);
         reqVO.setStatus("draft");

@@ -19,6 +19,11 @@ import cn.iocoder.yudao.module.project.service.config.ProjectCustomIndexService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import cn.iocoder.yudao.module.project.service.warehouse.ProjectWarehouseService;
+import cn.iocoder.yudao.module.project.dal.dataobject.warehouse.ProjectWarehouseDO;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.ArgumentMatchers.anyString;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -83,6 +88,15 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private ProjectOperationLogService projectOperationLogService;
 
+    @Mock
+    private ProjectWarehouseService warehouseService;
+
+    @BeforeEach
+    void selectedWarehouseFixture() {
+        lenient().when(warehouseService.requireAvailable(eq(11L), anyString())).thenReturn(
+                ProjectWarehouseDO.builder().id(11L).code("A01").name("成品仓").status(0).build());
+    }
+
     @Test
     void testCreateProductInbound_successCreatesDraftAndCustomIndex() {
         ProjectProductInboundSaveReqVO createReqVO = saveReqVO("RK-001");
@@ -130,6 +144,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
     @ParameterizedTest
     @ValueSource(ints = {0, 2})
     void testCreateProductInbound_mainInsertNonSingleRowStopsBeforeItemsAndIndex(int actualRows) {
+        when(projectMaterialMapper.selectById(eq(10L))).thenReturn(material(10L, "10.0000"));
         ProjectProductInboundSaveReqVO createReqVO = saveReqVO("RK-INSERT-FAIL");
         when(projectProductInboundMapper.insert(any(ProjectProductInboundDO.class))).thenReturn(actualRows);
 
@@ -137,7 +152,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 "createProductInbound.insertInbound", actualRows, 1);
 
         verify(projectProductInboundItemMapper, never()).insert(any(ProjectProductInboundItemDO.class));
-        verifyNoInteractions(projectMaterialMapper, projectCustomIndexService);
+        verifyNoInteractions(projectCustomIndexService);
     }
 
     @ParameterizedTest
@@ -202,10 +217,10 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testCreateProductInbound_materialNotExists() {
         ProjectProductInboundSaveReqVO createReqVO = saveReqVO("RK-MATERIAL");
-        when(projectProductInboundMapper.insert(any(ProjectProductInboundDO.class))).thenReturn(1);
 
         assertServiceException(() -> projectProductInboundService.createProductInbound(createReqVO),
                 MATERIAL_NOT_EXISTS);
+        verify(projectProductInboundMapper, never()).insert(any(ProjectProductInboundDO.class));
     }
 
     @Test
@@ -218,9 +233,9 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 .build();
         ProjectProductInboundSaveReqVO updateReqVO = saveReqVO("RK-NEW");
         updateReqVO.setId(id);
-        ProjectProductInboundItemDO oldItem = ProjectProductInboundItemDO.builder().id(300L).inboundId(id).build();
+        ProjectProductInboundItemDO oldItem = ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓").id(300L).inboundId(id).build();
         when(projectProductInboundMapper.selectByIdForUpdate(eq(id))).thenReturn(dbInbound);
-        when(projectProductInboundMapper.updateById(any(ProjectProductInboundDO.class))).thenReturn(1);
+        when(projectProductInboundMapper.update(any(ProjectProductInboundDO.class), any())).thenReturn(1);
         when(projectProductInboundItemMapper.selectListByInboundId(eq(id)))
                 .thenReturn(Collections.singletonList(oldItem));
         when(projectProductInboundItemMapper.deleteByInboundId(eq(id))).thenReturn(1);
@@ -233,10 +248,10 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 projectMaterialMapper, projectCustomIndexService, projectFulfillmentProgressService);
         order.verify(projectProductInboundMapper).selectByIdForUpdate(eq(id));
         order.verify(projectFulfillmentProgressService).lockProjectForUpdate(eq(updateReqVO.getProjectId()));
-        order.verify(projectProductInboundMapper).updateById(any(ProjectProductInboundDO.class));
         order.verify(projectProductInboundItemMapper).selectListByInboundId(eq(id));
-        order.verify(projectProductInboundItemMapper).deleteByInboundId(eq(id));
         order.verify(projectMaterialMapper).selectById(eq(10L));
+        order.verify(projectProductInboundMapper).update(any(ProjectProductInboundDO.class), any());
+        order.verify(projectProductInboundItemMapper).deleteByInboundId(eq(id));
         order.verify(projectProductInboundItemMapper).insert(any(ProjectProductInboundItemDO.class));
         order.verify(projectCustomIndexService).refreshIndex(eq(ProjectBizTypeConstants.PRODUCT_INBOUND), eq(id),
                 eq(updateReqVO.getCustomData()));
@@ -255,7 +270,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
         assertServiceException(() -> projectProductInboundService.updateProductInbound(updateReqVO),
                 PROJECT_NOT_EXISTS);
 
-        verify(projectProductInboundMapper, never()).updateById(any(ProjectProductInboundDO.class));
+        verify(projectProductInboundMapper, never()).update(any(ProjectProductInboundDO.class), any());
         verify(projectProductInboundItemMapper, never()).deleteByInboundId(eq(id));
         verify(projectProductInboundItemMapper, never()).insert(any(ProjectProductInboundItemDO.class));
         verifyNoInteractions(projectCustomIndexService, projectOperationLogService);
@@ -264,37 +279,43 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
     @ParameterizedTest
     @ValueSource(ints = {0, 2})
     void testUpdateProductInbound_mainUpdateNonSingleRowStopsBeforeItemsAndIndex(int actualRows) {
+        when(projectMaterialMapper.selectById(eq(10L))).thenReturn(material(10L, "10.0000"));
         Long id = 100L;
         ProjectProductInboundSaveReqVO updateReqVO = saveReqVO("RK-UPDATE-FAIL");
         updateReqVO.setId(id);
         when(projectProductInboundMapper.selectByIdForUpdate(eq(id))).thenReturn(ProjectProductInboundDO.builder()
                 .id(id).status(ProjectInboundStatusEnum.DRAFT.getStatus()).build());
-        when(projectProductInboundMapper.updateById(any(ProjectProductInboundDO.class))).thenReturn(actualRows);
+        when(projectProductInboundMapper.update(any(ProjectProductInboundDO.class), any())).thenReturn(actualRows);
+        when(projectProductInboundItemMapper.selectListByInboundId(eq(id)))
+                .thenReturn(Collections.singletonList(ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓").id(300L).build()));
 
         assertPersistenceFailure(() -> projectProductInboundService.updateProductInbound(updateReqVO),
                 "updateProductInbound.updateInbound", actualRows, 1);
 
-        verifyNoInteractions(projectProductInboundItemMapper, projectMaterialMapper, projectCustomIndexService);
+        verify(projectProductInboundItemMapper, never()).deleteByInboundId(any());
+        verify(projectProductInboundItemMapper, never()).insert(any(ProjectProductInboundItemDO.class));
+        verifyNoInteractions(projectCustomIndexService);
     }
 
     @ParameterizedTest
     @ValueSource(ints = {0, 2})
     void testUpdateProductInbound_itemDeleteMismatchStopsBeforeInsertAndIndex(int actualRows) {
+        when(projectMaterialMapper.selectById(eq(10L))).thenReturn(material(10L, "10.0000"));
         Long id = 100L;
         ProjectProductInboundSaveReqVO updateReqVO = saveReqVO("RK-DELETE-ITEM-FAIL");
         updateReqVO.setId(id);
         when(projectProductInboundMapper.selectByIdForUpdate(eq(id))).thenReturn(ProjectProductInboundDO.builder()
                 .id(id).status(ProjectInboundStatusEnum.DRAFT.getStatus()).build());
-        when(projectProductInboundMapper.updateById(any(ProjectProductInboundDO.class))).thenReturn(1);
+        when(projectProductInboundMapper.update(any(ProjectProductInboundDO.class), any())).thenReturn(1);
         when(projectProductInboundItemMapper.selectListByInboundId(eq(id)))
-                .thenReturn(Collections.singletonList(ProjectProductInboundItemDO.builder().id(300L).build()));
+                .thenReturn(Collections.singletonList(ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓").id(300L).build()));
         when(projectProductInboundItemMapper.deleteByInboundId(eq(id))).thenReturn(actualRows);
 
         assertPersistenceFailure(() -> projectProductInboundService.updateProductInbound(updateReqVO),
                 "updateProductInbound.deleteItems", actualRows, 1);
 
         verify(projectProductInboundItemMapper, never()).insert(any(ProjectProductInboundItemDO.class));
-        verifyNoInteractions(projectMaterialMapper, projectCustomIndexService);
+        verifyNoInteractions(projectCustomIndexService);
     }
 
     @ParameterizedTest
@@ -305,9 +326,9 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
         updateReqVO.setId(id);
         when(projectProductInboundMapper.selectByIdForUpdate(eq(id))).thenReturn(ProjectProductInboundDO.builder()
                 .id(id).status(ProjectInboundStatusEnum.DRAFT.getStatus()).build());
-        when(projectProductInboundMapper.updateById(any(ProjectProductInboundDO.class))).thenReturn(1);
+        when(projectProductInboundMapper.update(any(ProjectProductInboundDO.class), any())).thenReturn(1);
         when(projectProductInboundItemMapper.selectListByInboundId(eq(id)))
-                .thenReturn(Collections.singletonList(ProjectProductInboundItemDO.builder().id(300L).build()));
+                .thenReturn(Collections.singletonList(ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓").id(300L).build()));
         when(projectProductInboundItemMapper.deleteByInboundId(eq(id))).thenReturn(1);
         when(projectMaterialMapper.selectById(eq(10L))).thenReturn(material(10L, "10.0000"));
         when(projectProductInboundItemMapper.insert(any(ProjectProductInboundItemDO.class))).thenReturn(actualRows);
@@ -335,7 +356,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 .customData(Collections.singletonMap("batch", "A"))
                 .remark("待删除草稿")
                 .build();
-        ProjectProductInboundItemDO dbItem = ProjectProductInboundItemDO.builder()
+        ProjectProductInboundItemDO dbItem = ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓")
                 .id(300L)
                 .inboundId(id)
                 .acceptanceRecordId(500L)
@@ -408,7 +429,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 .build();
         when(projectProductInboundMapper.selectByIdForUpdate(eq(id))).thenReturn(dbInbound);
         when(projectProductInboundItemMapper.selectListByInboundId(eq(id)))
-                .thenReturn(Collections.singletonList(ProjectProductInboundItemDO.builder().id(300L).build()));
+                .thenReturn(Collections.singletonList(ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓").id(300L).build()));
         when(projectProductInboundItemMapper.deleteByInboundId(eq(id))).thenReturn(actualRows);
 
         assertPersistenceFailure(() -> projectProductInboundService.deleteProductInbound(id, 30L),
@@ -430,7 +451,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 .build();
         when(projectProductInboundMapper.selectByIdForUpdate(eq(id))).thenReturn(dbInbound);
         when(projectProductInboundItemMapper.selectListByInboundId(eq(id)))
-                .thenReturn(Collections.singletonList(ProjectProductInboundItemDO.builder().id(300L).build()));
+                .thenReturn(Collections.singletonList(ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓").id(300L).build()));
         when(projectProductInboundItemMapper.deleteByInboundId(eq(id))).thenReturn(1);
         when(projectProductInboundMapper.deleteById(eq(id))).thenReturn(actualRows);
 
@@ -465,7 +486,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 .projectId(200L)
                 .status(ProjectApprovalStatusEnum.DRAFT.getStatus())
                 .build();
-        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder()
+        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓")
                 .id(300L)
                 .inboundId(id)
                 .acceptanceRecordId(500L)
@@ -529,7 +550,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 .projectId(200L)
                 .status(ProjectInboundStatusEnum.DRAFT.getStatus())
                 .build();
-        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder()
+        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓")
                 .id(300L)
                 .inboundId(id)
                 .acceptanceRecordId(500L)
@@ -561,7 +582,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 .projectId(200L)
                 .status(ProjectInboundStatusEnum.DRAFT.getStatus())
                 .build();
-        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder()
+        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓")
                 .id(300L)
                 .inboundId(id)
                 .acceptanceRecordId(500L)
@@ -593,7 +614,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 .projectId(200L)
                 .status(ProjectInboundStatusEnum.DRAFT.getStatus())
                 .build();
-        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder()
+        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓")
                 .id(300L)
                 .inboundId(id)
                 .acceptanceRecordId(500L)
@@ -628,7 +649,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 .projectId(200L)
                 .status(ProjectInboundStatusEnum.DRAFT.getStatus())
                 .build();
-        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder()
+        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓")
                 .id(300L)
                 .inboundId(id)
                 .acceptanceRecordId(500L)
@@ -712,7 +733,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 .warehouseName("成品仓")
                 .status(ProjectInboundStatusEnum.CONFIRMED.getStatus())
                 .build();
-        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder()
+        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓")
                 .id(300L)
                 .inboundId(id)
                 .acceptanceRecordId(500L)
@@ -778,7 +799,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 .projectId(200L)
                 .status(ProjectInboundStatusEnum.CONFIRMED.getStatus())
                 .build();
-        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder()
+        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓")
                 .id(300L)
                 .inboundId(id)
                 .acceptanceRecordId(500L)
@@ -810,7 +831,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 .projectId(200L)
                 .status(ProjectInboundStatusEnum.CONFIRMED.getStatus())
                 .build();
-        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder()
+        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓")
                 .id(300L)
                 .inboundId(id)
                 .acceptanceRecordId(500L)
@@ -842,7 +863,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 .projectId(200L)
                 .status(ProjectInboundStatusEnum.CONFIRMED.getStatus())
                 .build();
-        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder()
+        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓")
                 .id(300L)
                 .inboundId(id)
                 .acceptanceRecordId(500L)
@@ -878,7 +899,7 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
                 .projectId(200L)
                 .status(ProjectInboundStatusEnum.CONFIRMED.getStatus())
                 .build();
-        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder()
+        ProjectProductInboundItemDO item = ProjectProductInboundItemDO.builder().warehouseId(11L).warehouseCode("A01").warehouseName("成品仓")
                 .id(300L)
                 .inboundId(id)
                 .acceptanceRecordId(500L)
@@ -994,6 +1015,9 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
         snapshot.put("inboundId", item.getInboundId());
         snapshot.put("acceptanceRecordId", item.getAcceptanceRecordId());
         snapshot.put("materialId", item.getMaterialId());
+        snapshot.put("warehouseId", item.getWarehouseId());
+        snapshot.put("warehouseCode", item.getWarehouseCode());
+        snapshot.put("warehouseName", item.getWarehouseName());
         snapshot.put("productName", item.getProductName());
         snapshot.put("specModel", item.getSpecModel());
         snapshot.put("unit", item.getUnit());
@@ -1012,10 +1036,12 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
     private ProjectProductInboundSaveReqVO saveReqVO(String inboundNo) {
         ProjectProductInboundSaveReqVO reqVO = new ProjectProductInboundSaveReqVO();
         reqVO.setInboundNo(inboundNo);
+        reqVO.setWarehouseId("11");
         reqVO.setProjectId(200L);
         reqVO.setDeliveryUnit("Workshop");
         reqVO.setInboundDate(LocalDate.of(2026, 7, 7));
         ProjectProductInboundSaveReqVO.Item item = new ProjectProductInboundSaveReqVO.Item();
+        item.setWarehouseId(11L);
         item.setAcceptanceRecordId(500L);
         item.setMaterialId(10L);
         item.setProductName("Repair product");

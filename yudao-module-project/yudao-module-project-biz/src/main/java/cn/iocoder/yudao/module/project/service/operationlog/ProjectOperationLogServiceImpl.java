@@ -38,6 +38,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.CONTRACT_NOT_EXISTS;
+import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_REQUISITION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_NOT_EXISTS;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
@@ -104,6 +105,19 @@ public class ProjectOperationLogServiceImpl implements ProjectOperationLogServic
         String objectCode = StrUtil.trim(pageReqVO.getObjectCode());
         if (!READABLE_OBJECT_CODES.contains(objectCode)) {
             throw invalidParamException("不支持的操作日志对象: " + objectCode);
+        }
+        if (pageReqVO.getProjectId() == null && "project_material_requisition".equals(objectCode)) {
+            // 公司日志沿原领料单的租户、部门及本人范围授权，不能以日志操作人替代原单权限。
+            ProjectMaterialRequisitionDO requisition = projectMaterialRequisitionMapper.selectById(pageReqVO.getBizId());
+            if (requisition == null || Boolean.TRUE.equals(requisition.getDeleted())) {
+                throw exception(MATERIAL_REQUISITION_NOT_EXISTS);
+            }
+            if (requisition.getProjectId() != null) {
+                throw invalidParamException("项目不能为空");
+            }
+            // 原单授权后仅跳过日志的项目范围规则；保留租户和公司原单精确条件。
+            return DataPermissionUtils.executeIgnore(() -> projectOperationLogMapper.selectCompanyRequisitionPage(
+                    requisition.getId(), pageReqVO));
         }
         if (pageReqVO.getProjectId() == null && "project_plan_approval".equals(objectCode)) {
             // Use the same tenant and applicant data scope as the plan detail endpoint.

@@ -547,8 +547,28 @@ class ProjectProcessHandoverServiceImplTest extends BaseMockitoUnitTest {
         when(projectProcessHandoverReviewMapper.selectLatestByTaskPairForProcessFlow(eq(100L), eq(101L)))
                 .thenReturn(pendingReview());
 
-        assertServiceException(() -> projectProcessHandoverService.validatePreviousTaskApproved(100L, 101L),
-                PROCESS_HANDOVER_STATUS_INVALID);
+        assertPreviousTaskNotApproved();
+    }
+
+    @Test
+    void testValidatePreviousTaskApproved_rejectsMissingReview() {
+        assertPreviousTaskNotApproved();
+    }
+
+    @Test
+    void testValidatePreviousTaskApproved_rejectsRejectedReview() {
+        when(projectProcessHandoverReviewMapper.selectLatestByTaskPairForProcessFlow(eq(100L), eq(101L)))
+                .thenReturn(pendingReview().setStatus(ProjectProcessHandoverStatusEnum.REJECTED.getStatus()));
+        assertPreviousTaskNotApproved();
+    }
+
+    private void assertPreviousTaskNotApproved() {
+        cn.iocoder.yudao.framework.common.exception.ServiceException error = assertThrows(
+                cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> projectProcessHandoverService.validatePreviousTaskApproved(100L, 101L));
+        assertEquals(PROCESS_HANDOVER_STATUS_INVALID.getCode(), error.getCode());
+        assertEquals("上一工序未审核通过", error.getMessage());
+        verifyNoInteractions(projectProcessTaskMapper, projectOperationLogService);
     }
 
     @Test

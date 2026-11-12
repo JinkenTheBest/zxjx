@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.project.controller.admin.contract.vo.ProjectContr
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import org.springframework.stereotype.Component;
+import cn.iocoder.yudao.module.project.service.contract.ProjectContractCustomerService;
 
 import javax.annotation.Resource;
 import java.util.Collections;
@@ -21,6 +22,8 @@ public class ProjectResponseNameAssembler {
 
     @Resource
     private ProjectBaseMapper projectBaseMapper;
+    @Resource
+    private ProjectContractCustomerService contractCustomerService;
 
     public void fillContracts(List<ProjectContractRespVO> contracts) {
         if (contracts == null || contracts.isEmpty()) return;
@@ -39,6 +42,9 @@ public class ProjectResponseNameAssembler {
                 }
             }
             contract.setProjectNames(projectNames);
+        }
+        if (contracts.stream().filter(Objects::nonNull).anyMatch(contract -> contract.getCustomerId() != null)) {
+            contractCustomerService.fillNames(contracts);
         }
     }
 

@@ -522,3 +522,4 @@ test('project ledger compiles a visible table layout contract for populated resu
   const minHeight = tableRule.nodes.find((node) => node.type === 'decl' && node.prop === 'min-height')
   assert.equal(minHeight?.value, '180px')
 })
+

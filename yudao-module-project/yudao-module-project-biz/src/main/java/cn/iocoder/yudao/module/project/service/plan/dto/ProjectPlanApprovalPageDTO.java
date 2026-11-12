@@ -16,6 +16,10 @@ public class ProjectPlanApprovalPageDTO extends PageParam {
 
     private String planType;
 
+    private Boolean purchaseOnly;
+
+    private Boolean excludeFullyInbound;
+
     private String status;
 
     private Long applicantUserId;

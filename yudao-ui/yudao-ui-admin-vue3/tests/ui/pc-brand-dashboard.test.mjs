@@ -138,8 +138,8 @@ const mountRoleForm = () => {
 
 test('用户可见错误说明结果与下一步，不泄露技术表达', () => {
   const networkMessage = getBusinessErrorMessage(new Error('Network Error'), '保存')
-  assert.match(networkMessage, /保存未完成/)
-  assert.match(networkMessage, /数据没有变化/)
+  assert.match(networkMessage, /保存失败/)
+  assert.doesNotMatch(networkMessage, /数据没有变化/)
   assert.match(networkMessage, /检查网络连接后重试/)
   assert.doesNotMatch(networkMessage, /API|HTTP|状态码|Network Error/i)
 
@@ -156,7 +156,7 @@ test('Qwen凭据验证保留后端已脱敏的可操作原因', () => {
   )
   assert.equal(
     message,
-    'Qwen 对话服务验证失败：API Key 无效，或 API Host 与密钥所属工作空间不匹配'
+    '千问 对话服务验证失败：访问密钥 无效，或 服务地址 与密钥所属工作空间不匹配'
   )
   assert.doesNotMatch(message, /sk-[A-Za-z0-9_-]+/)
 })

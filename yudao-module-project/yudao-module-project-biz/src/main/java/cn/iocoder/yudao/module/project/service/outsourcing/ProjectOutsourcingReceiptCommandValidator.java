@@ -12,16 +12,13 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_ORDER_ITEM_INVALID;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_QUANTITY_INVALID;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_RECEIPT_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_RECEIPT_STATUS_INVALID;
-import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_WAREHOUSE_INVALID;
 
 @Component
 public class ProjectOutsourcingReceiptCommandValidator {
@@ -107,7 +104,7 @@ public class ProjectOutsourcingReceiptCommandValidator {
     }
 
     String normalizeTarget(String type, String warehouseCode) {
-        return "INPUT_CONSUMPTION".equals(type) ? null : requirePhysicalTarget(warehouseCode);
+        return null; // 新维修返回不选择或写入真实仓库。
     }
 
     BigDecimal normalizeQuantity(BigDecimal value) {
@@ -127,53 +124,19 @@ public class ProjectOutsourcingReceiptCommandValidator {
 
     private void validateDraftRequest(List<ProjectOutsourcingReceiptItemDTO> items, Long operatorUserId) {
         if (operatorUserId == null || items == null || items.isEmpty()) {
-            throw exception(OUTSOURCING_ORDER_ITEM_INVALID);
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("外协返回保存失败：操作人和返回明细不能为空");
         }
         for (ProjectOutsourcingReceiptItemDTO item : items) {
-            if (item == null || item.getOrderItemId() == null || item.getItemType() == null) {
-                throw exception(OUTSOURCING_ORDER_ITEM_INVALID);
+            if (item == null || item.getOrderItemId() == null
+                    || !("REPAIRED_RETURN".equals(item.getItemType()) || "UNUSED_INPUT_RETURN".equals(item.getItemType()))
+                    || item.getConsumptions() != null && !item.getConsumptions().isEmpty()) {
+                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("外协返回保存失败：仅登记修好、未修好返回，不支持加工产出或材料耗用");
             }
             normalizeQuantity(item.getQuantity());
-            String type = item.getItemType();
-            if ("INPUT_CONSUMPTION".equals(type)) {
-                if (item.getTargetWarehouseCode() != null || item.getConsumptions() != null) {
-                    throw exception(OUTSOURCING_WAREHOUSE_INVALID);
-                }
-            } else if ("PROCESSED_OUTPUT".equals(type)) {
-                requirePhysicalTarget(item.getTargetWarehouseCode());
-                if (item.getConsumptions() == null || item.getConsumptions().isEmpty()) {
-                    throw exception(OUTSOURCING_ORDER_ITEM_INVALID);
-                }
-                Set<String> sources = new HashSet<>();
-                for (ProjectOutsourcingConsumptionDTO consumption : item.getConsumptions()) {
-                    if (consumption == null
-                            || (consumption.getIssueItemId() == null) == (consumption.getOrderItemId() == null)
-                            || consumption.getIssueItemId() != null && consumption.getIssueItemId() <= 0
-                            || consumption.getOrderItemId() != null && consumption.getOrderItemId() <= 0) {
-                        throw exception(OUTSOURCING_ORDER_ITEM_INVALID);
-                    }
-                    String sourceKey = consumption.getOrderItemId() == null
-                            ? "ISSUE:" + consumption.getIssueItemId() : "ORDER:" + consumption.getOrderItemId();
-                    if (!sources.add(sourceKey)) {
-                        throw exception(OUTSOURCING_ORDER_ITEM_INVALID);
-                    }
-                    normalizeQuantity(consumption.getQuantity());
-                }
-            } else if ("UNUSED_INPUT_RETURN".equals(type) || "REPAIRED_RETURN".equals(type)) {
-                requirePhysicalTarget(item.getTargetWarehouseCode());
-                if (item.getConsumptions() != null) {
-                    throw exception(OUTSOURCING_ORDER_ITEM_INVALID);
-                }
-            } else {
-                throw exception(OUTSOURCING_ORDER_ITEM_INVALID);
-            }
+            item.setTargetWarehouseCode(null);
+            item.setConsumptions(null);
         }
     }
-
-    private String requirePhysicalTarget(String warehouseCode) {
-        return "default";
-    }
-
     private String requiredText(String value, int maxCodePoints, String field) {
         String normalized = optionalText(value, maxCodePoints, field);
         if (normalized == null) {

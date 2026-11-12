@@ -23,6 +23,26 @@ class ProjectLifecycleTransitionPolicyTest {
         assertAllowed(ProjectMainStatusEnum.DELIVERED, ProjectMainStatusEnum.PENDING_OUTBOUND);
     }
 
+    @Test
+    void repairCannotEnterTechnicalOrDispatchStages() {
+        ProjectBaseDO project = ProjectBaseDO.builder().projectType("REPAIR").status("opened").build();
+        org.junit.jupiter.api.Assertions.assertThrows(
+                cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> policy.validate(project, ProjectLifecycleTransitionReqDTO.builder()
+                        .targetStatus("technical_preparing").build()));
+    }
+
+    @Test
+    void repairKeepsAcceptanceReworkAndReinspectionEdges() {
+        String[] states = {"producing", "pending_acceptance", "reworking", "pending_acceptance"};
+        for (int i = 0; i < states.length - 1; i++) {
+            ProjectBaseDO project = ProjectBaseDO.builder().projectType("REPAIR").status(states[i]).build();
+            ProjectLifecycleTransitionReqDTO request = ProjectLifecycleTransitionReqDTO.builder()
+                    .targetStatus(states[i + 1]).build();
+            assertDoesNotThrow(() -> policy.validate(project, request));
+        }
+    }
+
     private void assertAllowed(ProjectMainStatusEnum current, ProjectMainStatusEnum target) {
         ProjectBaseDO project = ProjectBaseDO.builder().status(current.getStatus()).build();
         ProjectLifecycleTransitionReqDTO request = ProjectLifecycleTransitionReqDTO.builder()

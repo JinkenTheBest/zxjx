@@ -41,6 +41,8 @@ public class ProjectBaseDO extends TenantBaseDO {
 
     private String customerName;
 
+    private Long customerId;
+
     private String contactNo;
 
     private LocalDate orderDate;
@@ -80,6 +82,9 @@ public class ProjectBaseDO extends TenantBaseDO {
     private BigDecimal progressPercent;
 
     private LocalDate startDate;
+
+    /** 回厂日期（选填）。 */
+    private LocalDate returnToFactoryDate;
 
     private LocalDate planFinishDate;
 

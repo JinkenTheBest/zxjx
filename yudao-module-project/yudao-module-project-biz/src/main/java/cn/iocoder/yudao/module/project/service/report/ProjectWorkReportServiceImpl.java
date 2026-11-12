@@ -11,7 +11,8 @@ import cn.iocoder.yudao.module.project.dal.mysql.report.ProjectWorkReportMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectProcessStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectWorkReportStatusEnum;
 import cn.iocoder.yudao.module.project.service.process.ProjectProcessTaskService;
-import cn.iocoder.yudao.module.project.service.cost.ProjectCostLedgerPostingService;
+import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
+import lombok.extern.slf4j.Slf4j;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import org.apache.commons.lang3.StringUtils;
@@ -37,6 +38,7 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.WORK_REPO
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.WORK_REPORT_STATUS_INVALID;
 
 @Service
+@Slf4j
 @Validated
 public class ProjectWorkReportServiceImpl implements ProjectWorkReportService {
 
@@ -49,7 +51,9 @@ public class ProjectWorkReportServiceImpl implements ProjectWorkReportService {
     @Resource
     private ProjectOperationLogService projectOperationLogService;
     @Resource
-    private ProjectCostLedgerPostingService projectCostLedgerPostingService;
+    private ProjectBaseMapper projectBaseMapper;
+    @Resource
+    private ProjectWorkReportQuantityService quantityService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -85,8 +89,16 @@ public class ProjectWorkReportServiceImpl implements ProjectWorkReportService {
     public void updateMyWorkReport(Long loginUserId, Long loginDeptId,
                                    ProjectWorkReportSaveReqVO updateReqVO) {
         if (updateReqVO.getId() == null) {
-            throw new IllegalArgumentException("Work report id cannot be null");
+            throw exception(WORK_REPORT_NOT_EXISTS);
         }
+        ProjectWorkReportDO snapshot = projectWorkReportMapper.selectById(updateReqVO.getId());
+        if (snapshot == null || !Objects.equals(snapshot.getReportUserId(), loginUserId)) {
+            throw exception(WORK_REPORT_NOT_EXISTS);
+        }
+        if (!ProjectWorkReportStatusEnum.NORMAL.getStatus().equals(snapshot.getStatus())) {
+            throw exception(WORK_REPORT_STATUS_INVALID);
+        }
+        ProjectProcessTaskDO task = validateReportableProcessTask(snapshot.getProcessTaskId());
         ProjectWorkReportDO existing = projectWorkReportMapper.selectByIdForUpdate(updateReqVO.getId());
         if (existing == null || !Objects.equals(existing.getReportUserId(), loginUserId)) {
             throw exception(WORK_REPORT_NOT_EXISTS);
@@ -94,12 +106,14 @@ public class ProjectWorkReportServiceImpl implements ProjectWorkReportService {
         if (!ProjectWorkReportStatusEnum.NORMAL.getStatus().equals(existing.getStatus())) {
             throw exception(WORK_REPORT_STATUS_INVALID);
         }
-        ProjectProcessTaskDO task = validateReportableProcessTask(existing.getProcessTaskId());
         if (!Objects.equals(loginUserId, task.getOwnerUserId())) {
             throw exception(WORK_REPORT_PROCESS_NOT_ASSIGNED);
         }
 
+        BigDecimal progress = quantityService.calculateAfterWrite(task, existing.getId(), updateReqVO.getCompletedQty());
         ProjectWorkReportDO update = BeanUtils.toBean(updateReqVO, ProjectWorkReportDO.class);
+        update.setWorkHours(null); // 不接受客户端工时，也不覆盖历史工时。
+        update.setProgressPercent(progress);
         update.setId(existing.getId());
         update.setRequestId(existing.getRequestId());
         update.setProjectId(existing.getProjectId());
@@ -112,11 +126,9 @@ public class ProjectWorkReportServiceImpl implements ProjectWorkReportService {
             throw new IllegalStateException("Persistence write failed: operation=update work report"
                     + ", actualRows=" + updatedRows + ", expectedRows=1");
         }
-        projectCostLedgerPostingService.syncWorkReportLaborHours(update.getId(), update.getProjectId(),
-                update.getWorkHours(), update.getReportDate());
         updatedRows = projectProcessTaskMapper.updateById(ProjectProcessTaskDO.builder()
                 .id(task.getId())
-                .progressPercent(updateReqVO.getProgressPercent())
+                .progressPercent(progress)
                 .build());
         if (updatedRows != 1) {
             throw new IllegalStateException("Persistence write failed: operation=update work report process task"
@@ -129,15 +141,15 @@ public class ProjectWorkReportServiceImpl implements ProjectWorkReportService {
         beforeSnapshot.put("projectId", existing.getProjectId());
         beforeSnapshot.put("processTaskId", existing.getProcessTaskId());
         beforeSnapshot.put("reportDate", existing.getReportDate());
-        beforeSnapshot.put("workHours", existing.getWorkHours());
+        beforeSnapshot.put("completedQty", existing.getCompletedQty());
         beforeSnapshot.put("progressPercent", existing.getProgressPercent());
         Map<String, Object> afterSnapshot = new LinkedHashMap<>();
         afterSnapshot.put("reportId", existing.getId());
         afterSnapshot.put("projectId", existing.getProjectId());
         afterSnapshot.put("processTaskId", existing.getProcessTaskId());
         afterSnapshot.put("reportDate", updateReqVO.getReportDate());
-        afterSnapshot.put("workHours", updateReqVO.getWorkHours());
-        afterSnapshot.put("progressPercent", updateReqVO.getProgressPercent());
+        afterSnapshot.put("completedQty", update.getCompletedQty());
+        afterSnapshot.put("progressPercent", progress);
         projectOperationLogService.createOperationLog(ProjectOperationLogCreateReqDTO.builder()
                 .objectCode("project_work_report")
                 .bizId(existing.getId())
@@ -149,15 +161,27 @@ public class ProjectWorkReportServiceImpl implements ProjectWorkReportService {
                 .beforeSnapshot(beforeSnapshot)
                 .afterSnapshot(afterSnapshot)
                 .build());
+        log.info("数量报工更正成功：工序编号={}，报工编号={}，本次数量={}，工序进度={}",
+                task.getId(), existing.getId(), update.getCompletedQty(), progress);
     }
 
     private Long createWorkReport(ProjectWorkReportSaveReqVO createReqVO, ProjectProcessTaskDO task,
                                   Long operatorUserId, Long operatorDeptId) {
+        if (createReqVO.getRequestId() != null) {
+            ProjectWorkReportDO replay = executeIgnore(() -> projectWorkReportMapper
+                    .selectByRequestIdForUpdate(createReqVO.getRequestId()));
+            if (replay != null) return requireSameRequest(replay, createReqVO);
+        }
+        BigDecimal progress = quantityService.calculateAfterWrite(task, null, createReqVO.getCompletedQty());
         ProjectWorkReportDO workReport = BeanUtils.toBean(createReqVO, ProjectWorkReportDO.class);
+        workReport.setWorkHours(null);
+        workReport.setProgressPercent(progress);
         workReport.setProjectId(task.getProjectId());
         workReport.setStatus(ProjectWorkReportStatusEnum.NORMAL.getStatus());
         try {
-            projectWorkReportMapper.insert(workReport);
+            if (projectWorkReportMapper.insert(workReport) != 1) {
+                throw new IllegalStateException("数量报工保存失败：报工记录未写入");
+            }
         } catch (DuplicateKeyException ex) {
             if (createReqVO.getRequestId() == null || !isRequestIdDuplicate(ex)) {
                 throw ex;
@@ -170,12 +194,9 @@ public class ProjectWorkReportServiceImpl implements ProjectWorkReportService {
             return requireSameRequest(concurrent, createReqVO);
         }
 
-        projectCostLedgerPostingService.syncWorkReportLaborHours(workReport.getId(), workReport.getProjectId(),
-                workReport.getWorkHours(), workReport.getReportDate());
-
         int updatedRows = projectProcessTaskMapper.updateById(ProjectProcessTaskDO.builder()
                 .id(task.getId())
-                .progressPercent(createReqVO.getProgressPercent())
+                .progressPercent(progress)
                 .build());
         if (updatedRows != 1) {
             throw new IllegalStateException("Persistence write failed: operation=update work report process task"
@@ -188,7 +209,8 @@ public class ProjectWorkReportServiceImpl implements ProjectWorkReportService {
             afterSnapshot.put("projectId", task.getProjectId());
             afterSnapshot.put("processTaskId", task.getId());
             afterSnapshot.put("reportDate", createReqVO.getReportDate());
-            afterSnapshot.put("progressPercent", createReqVO.getProgressPercent());
+            afterSnapshot.put("completedQty", workReport.getCompletedQty());
+            afterSnapshot.put("progressPercent", progress);
             projectOperationLogService.createOperationLog(ProjectOperationLogCreateReqDTO.builder()
                     .objectCode("project_work_report")
                     .bizId(workReport.getId())
@@ -201,6 +223,8 @@ public class ProjectWorkReportServiceImpl implements ProjectWorkReportService {
                     .afterSnapshot(afterSnapshot)
                     .build());
         }
+        log.info("数量报工保存成功：工序编号={}，报工编号={}，本次数量={}，工序进度={}",
+                task.getId(), workReport.getId(), workReport.getCompletedQty(), progress);
         return workReport.getId();
     }
 
@@ -222,9 +246,7 @@ public class ProjectWorkReportServiceImpl implements ProjectWorkReportService {
                 || !Objects.equals(existing.getReportUserId(), request.getReportUserId())
                 || !Objects.equals(existing.getReportDeptId(), request.getReportDeptId())
                 || !Objects.equals(existing.getReportDate(), request.getReportDate())
-                || !sameNumber(existing.getWorkHours(), request.getWorkHours())
                 || !sameNumber(existing.getCompletedQty(), request.getCompletedQty())
-                || !sameNumber(existing.getProgressPercent(), request.getProgressPercent())
                 || !Objects.equals(existing.getReportContent(), request.getReportContent())
                 || !Objects.equals(existing.getProblemDesc(), request.getProblemDesc())
                 || !Objects.equals(existing.getNextPlan(), request.getNextPlan())
@@ -277,11 +299,17 @@ public class ProjectWorkReportServiceImpl implements ProjectWorkReportService {
     }
 
     private ProjectProcessTaskDO validateReportableProcessTask(Long processTaskId) {
+        ProjectProcessTaskDO snapshot = projectProcessTaskMapper.selectById(processTaskId);
+        if (snapshot == null) throw exception(PROCESS_TASK_NOT_EXISTS);
+        if (projectBaseMapper.selectByIdForProcessFlowForUpdate(snapshot.getProjectId()) == null) {
+            throw exception(cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_NOT_EXISTS);
+        }
         ProjectProcessTaskDO task = projectProcessTaskMapper.selectByIdForUpdate(processTaskId);
         if (task == null) {
             throw exception(PROCESS_TASK_NOT_EXISTS);
         }
         if (!ProjectProcessStatusEnum.IN_PROGRESS.getStatus().equals(task.getStatus())) {
+            log.warn("数量报工失败：工序不在进行中，工序编号={}，状态={}", processTaskId, task.getStatus());
             throw exception(WORK_REPORT_PROCESS_STATUS_INVALID);
         }
         return task;

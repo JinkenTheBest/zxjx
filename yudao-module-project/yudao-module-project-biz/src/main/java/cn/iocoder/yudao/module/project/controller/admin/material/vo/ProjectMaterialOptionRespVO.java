@@ -21,6 +21,12 @@ public class ProjectMaterialOptionRespVO {
     @Schema(description = "物料名称")
     private String materialName;
 
+    @Schema(description = "规格型号")
+    private String specModel;
+
+    @Schema(description = "单位")
+    private String unit;
+
     @Schema(description = "物料参考单价")
     @JsonSerialize(using = ToStringSerializer.class)
     private BigDecimal referencePrice;

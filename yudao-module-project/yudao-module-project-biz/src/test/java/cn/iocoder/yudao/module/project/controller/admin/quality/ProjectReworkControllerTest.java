@@ -27,7 +27,6 @@ import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.bind.annotation.PostMapping;
 
-import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Objects;
@@ -76,7 +75,7 @@ class ProjectReworkControllerTest extends BaseMockitoUnitTest {
     @Test
     void testFinishRework() {
         ProjectReworkFinishReqVO reqVO = new ProjectReworkFinishReqVO();
-        reqVO.setCostAmount(new BigDecimal("88.50"));
+        reqVO.setRemark("完成整改，工费已逐月上报");
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(30L);
@@ -97,7 +96,7 @@ class ProjectReworkControllerTest extends BaseMockitoUnitTest {
                 .flatMap(mapping -> Arrays.stream(mapping.value()))
                 .collect(Collectors.toSet());
 
-        assertEquals(Collections.singleton("/finish"), postPaths);
+        assertEquals(new java.util.HashSet<>(Arrays.asList("/finish", "/revise-cost", "/labor/create", "/labor/revise")), postPaths);
     }
 
     @Test

@@ -41,6 +41,8 @@ public class ProjectAcceptanceApplicationRespVO implements cn.iocoder.yudao.modu
     @Schema(description = "验收人名称")
     private String inspectorUserName;
     private LocalDateTime inspectTime;
+    @Schema(description = "本轮合格品入库及关联返工的当前进度")
+    private cn.iocoder.yudao.module.project.service.quality.dto.ProjectAcceptanceProgressDTO currentProgress;
     private String status;
     private String result;
     private BigDecimal batchQty;

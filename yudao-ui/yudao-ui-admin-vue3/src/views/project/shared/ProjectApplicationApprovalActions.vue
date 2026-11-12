@@ -1,6 +1,6 @@
 <template>
   <section
-    v-if="currentTask || loadError"
+    v-if="currentTask || loadError || actionError"
     class="project-application-approval-actions"
     aria-label="当前审批节点操作"
   >
@@ -18,7 +18,8 @@
       <el-button plain type="primary" @click="loadContext">重新加载</el-button>
     </div>
 
-    <template v-else-if="currentTask">
+    <el-alert v-if="actionError && !loadError" :title="actionError" :closable="false" show-icon type="error" />
+    <template v-if="currentTask">
       <el-input
         v-model="reason"
         :disabled="submitting"
@@ -28,6 +29,7 @@
         show-word-limit
         type="textarea"
       />
+      <p v-if="approveDisabled">采购定价：请先完整保存采购价格，再通过审批。</p>
       <div class="approval-action-buttons">
         <el-button
           v-hasPermi="['project:approval:update']"
@@ -38,7 +40,7 @@
         >驳回</el-button>
         <el-button
           v-hasPermi="['project:approval:update']"
-          :disabled="submitting"
+          :disabled="submitting || approveDisabled"
           :loading="submitting && activeAction === 'approve'"
           type="success"
           @click="handleApprove"
@@ -60,19 +62,26 @@ import { confirmProjectAction } from '@/views/project/shared/confirmProjectActio
 
 defineOptions({ name: 'ProjectApplicationApprovalActions' })
 
+const TASK_NOT_EXISTS = 1009005002
+const PROCESS_INSTANCE_NOT_EXISTS = 1009004000
+const APPROVAL_CONCURRENT_CONFLICT = 1050200009
+
 const props = defineProps<{
   processInstanceId?: string
   applicationNo?: string
+  approveDisabled?: boolean
 }>()
-const emit = defineEmits<{ completed: [] }>()
+const emit = defineEmits<{ completed: []; 'busy-change': [busy: boolean] }>()
 
 const message = useMessage()
 const approvalContext = ref<ProjectApprovalTaskDetailVO>()
 const loading = ref(false)
 const loadError = ref('')
+const actionError = ref('')
 const reason = ref('')
 const submitting = ref(false)
 const activeAction = ref<'approve' | 'reject'>()
+watch(submitting, busy => emit('busy-change', busy))
 let requestSequence = 0
 
 const currentTask = computed(() => approvalContext.value?.approvalDetail?.todoTask)
@@ -96,6 +105,10 @@ const loadContext = async () => {
 
 const runAction = async (action: 'approve' | 'reject') => {
   if (submitting.value) return
+  if (action === 'approve' && props.approveDisabled) {
+    message.warning('采购定价：请先完整保存采购价格，再通过审批')
+    return
+  }
   const task = currentTask.value
   if (!task?.id) return
   const approvalReason = reason.value.trim()
@@ -108,18 +121,41 @@ const runAction = async (action: 'approve' | 'reject') => {
     (content) => message.confirm(content),
     `确认${actionLabel}申请【${props.applicationNo || '当前申请'}】吗？`
   )
-  if (!confirmed) return
+  if (!confirmed || submitting.value || currentTask.value?.id !== task.id) return
+  if (action === 'approve' && props.approveDisabled) {
+    message.warning('采购定价：价格已变化，请先保存再通过审批')
+    return
+  }
 
   submitting.value = true
   activeAction.value = action
+  actionError.value = ''
+  const sequence = requestSequence
   try {
     const request = action === 'approve' ? approveApprovalTask : rejectApprovalTask
     const succeeded = await request({ id: task.id, reason: approvalReason || '同意' })
+    if (sequence !== requestSequence) return
     if (succeeded !== true) throw new Error(`申请${actionLabel}未成功`)
     message.success(`申请已${actionLabel}`)
     reason.value = ''
     await loadContext()
-    emit('completed')
+    if (sequence + 1 === requestSequence) emit('completed')
+  } catch (error) {
+    if (sequence !== requestSequence) return
+    if (error instanceof Error && 'code' in error
+      && (error.code === TASK_NOT_EXISTS || error.code === PROCESS_INSTANCE_NOT_EXISTS
+        || error.code === APPROVAL_CONCURRENT_CONFLICT)) {
+      await loadContext()
+      if (sequence + 1 !== requestSequence || !approvalContext.value) return
+      if (approvalContext.value.approvalDetail && currentTask.value?.id !== task.id) {
+        reason.value = ''
+        message.info('审批任务状态已更新，请查看最新进度。')
+        emit('completed')
+        return
+      }
+    }
+    const failure = error instanceof Error ? error.message : '操作失败，请重试'
+    actionError.value = `审批${actionLabel}：${failure}`
   } finally {
     submitting.value = false
     activeAction.value = undefined
@@ -133,6 +169,7 @@ watch(
   () => props.processInstanceId,
   () => {
     reason.value = ''
+    actionError.value = ''
     void loadContext()
   },
   { immediate: true }

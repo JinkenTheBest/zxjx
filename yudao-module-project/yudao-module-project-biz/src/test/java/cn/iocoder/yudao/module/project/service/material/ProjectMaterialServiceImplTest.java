@@ -58,6 +58,8 @@ class ProjectMaterialServiceImplTest extends BaseMockitoUnitTest {
         ProjectMaterialSaveReqVO createReqVO = randomPojo(ProjectMaterialSaveReqVO.class, o -> {
             o.setId(null);
             o.setMaterialCode("MAT-001");
+            o.setCurrentStock(null);
+            o.setAvailableStock(null);
         });
         doAnswer(invocation -> {
             ProjectMaterialDO material = invocation.getArgument(0);
@@ -78,6 +80,8 @@ class ProjectMaterialServiceImplTest extends BaseMockitoUnitTest {
         ProjectMaterialSaveReqVO createReqVO = randomPojo(ProjectMaterialSaveReqVO.class, o -> {
             o.setId(null);
             o.setMaterialCode("MAT-DUP");
+            o.setCurrentStock(null);
+            o.setAvailableStock(null);
         });
         when(projectMaterialMapper.selectByMaterialCode(eq("MAT-DUP"))).thenReturn(new ProjectMaterialDO());
 
@@ -93,8 +97,11 @@ class ProjectMaterialServiceImplTest extends BaseMockitoUnitTest {
         ProjectMaterialSaveReqVO updateReqVO = randomPojo(ProjectMaterialSaveReqVO.class, o -> {
             o.setId(dbMaterial.getId());
             o.setMaterialCode("MAT-NEW");
+            o.setCurrentStock(null);
+            o.setAvailableStock(null);
         });
-        when(projectMaterialMapper.selectById(eq(dbMaterial.getId()))).thenReturn(dbMaterial);
+        when(projectMaterialMapper.selectByIdForUpdate(eq(dbMaterial.getId()))).thenReturn(dbMaterial);
+        when(projectMaterialMapper.updateById(any(ProjectMaterialDO.class))).thenReturn(1);
 
         projectMaterialService.updateMaterial(updateReqVO);
 
@@ -123,8 +130,10 @@ class ProjectMaterialServiceImplTest extends BaseMockitoUnitTest {
         ProjectMaterialSaveReqVO updateReqVO = randomPojo(ProjectMaterialSaveReqVO.class, o -> {
             o.setId(dbMaterial.getId());
             o.setMaterialCode("MAT-DUP");
+            o.setCurrentStock(null);
+            o.setAvailableStock(null);
         });
-        when(projectMaterialMapper.selectById(eq(dbMaterial.getId()))).thenReturn(dbMaterial);
+        when(projectMaterialMapper.selectByIdForUpdate(eq(dbMaterial.getId()))).thenReturn(dbMaterial);
         when(projectMaterialMapper.selectByMaterialCode(eq("MAT-DUP"))).thenReturn(duplicateMaterial);
 
         assertServiceException(() -> projectMaterialService.updateMaterial(updateReqVO), MATERIAL_CODE_DUPLICATE);

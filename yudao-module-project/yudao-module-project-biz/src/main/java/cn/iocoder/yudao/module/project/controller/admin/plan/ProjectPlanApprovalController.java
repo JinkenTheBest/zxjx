@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.project.controller.admin.plan;
 
 import cn.iocoder.yudao.module.project.service.plan.ProjectPlanPurchaseItemService;
+import cn.iocoder.yudao.module.project.service.purchase.ProjectPurchasePricingService;
+import cn.iocoder.yudao.module.project.controller.admin.plan.vo.ProjectPurchasePricingReqVO;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
@@ -50,6 +52,25 @@ public class ProjectPlanApprovalController {
     private ProjectPlanApprovalService projectPlanApprovalService;
     @Resource
     private ProjectPlanPurchaseItemService purchaseItemService;
+    @Resource
+    private ProjectPurchasePricingService purchasePricingService;
+
+    @Resource
+    private cn.iocoder.yudao.module.project.service.approval.ProjectApplicationProcessConfigService processConfigService;
+
+    @GetMapping("/general-process-configured")
+    @Operation(summary = "查询普通计划审批流程是否已配置")
+    @PreAuthorize("@ss.hasAnyPermissions('project:plan-approval:query', 'project:plan-approval:create', 'project:plan-approval:update')")
+    public CommonResult<Boolean> isGeneralProcessConfigured() {
+        return success(processConfigService.isGeneralPlanConfigured());
+    }
+
+    @PutMapping("/purchase-pricing")
+    @Operation(summary = "保存当前采购节点单价")
+    public CommonResult<Boolean> savePurchasePricing(@Valid @RequestBody ProjectPurchasePricingReqVO request) {
+        purchasePricingService.savePricing(getLoginUserId(), getLoginUserDeptId(), request);
+        return success(true);
+    }
 
     @PostMapping("/create")
     @Operation(summary = "创建计划审批草稿")

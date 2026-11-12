@@ -19,6 +19,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ProjectOutsourcingQuantityPolicyTest {
 
+    @Test
+    void issueLimitExplainsItemAndInputAndRemaining() {
+        cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingOrderItemDO item =
+                cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingOrderItemDO.builder()
+                        .id(101L).itemRole("INPUT").materialNameSnapshot("电机")
+                        .plannedQuantity(new BigDecimal("2")).build();
+        cn.iocoder.yudao.framework.common.exception.ServiceException error =
+                org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                        () -> policy.validateIssueCandidate(item, BigDecimal.ZERO, new BigDecimal("3"),
+                                "发出明细第 1 行（电机）"));
+        assertEquals(OUTSOURCING_QUANTITY_EXCEEDED.getCode(), error.getCode());
+        assertEquals("外协发出确认失败：发出明细第 1 行（电机），填写 3，剩余可发 2", error.getMessage());
+    }
+
     private static final BigDecimal MAX_QUANTITY = new BigDecimal("99999999999999.9999");
 
     private final ProjectOutsourcingQuantityPolicy policy = new ProjectOutsourcingQuantityPolicy();

@@ -17,8 +17,11 @@ import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceResultEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceTypeEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
+import cn.iocoder.yudao.module.project.enums.ProjectTypeEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectProcessStatusEnum;
 import cn.iocoder.yudao.module.project.service.config.ProjectCustomIndexService;
+import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleService;
+import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleTransitionReqDTO;
 import cn.iocoder.yudao.module.project.service.material.ProjectFulfillmentProgressService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
@@ -84,6 +87,8 @@ public class ProjectAcceptanceServiceImpl implements ProjectAcceptanceService {
     private ProjectFulfillmentProgressService projectFulfillmentProgressService;
     @Resource
     private ProjectOperationLogService projectOperationLogService;
+    @Resource
+    private ProjectLifecycleService projectLifecycleService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -94,7 +99,7 @@ public class ProjectAcceptanceServiceImpl implements ProjectAcceptanceService {
         clearStaleInitialReworkFields(createReqVO);
         ProjectBaseDO project = validateProjectExistsForUpdate(createReqVO.getProjectId());
         validateProjectCanAccept(project);
-        ProjectProcessTaskDO finalTask = validateFinalProcessReady(project.getId());
+        ProjectProcessTaskDO finalTask = isRepair(project) ? null : validateFinalProcessReady(project.getId());
         validateAcceptanceNoUnique(createReqVO.getAcceptanceNo());
         ProjectReworkRecordDO rework = null;
         BigDecimal reinspectionOutstanding = null;
@@ -114,7 +119,7 @@ public class ProjectAcceptanceServiceImpl implements ProjectAcceptanceService {
 
         String result = resolveResult(createReqVO.getQualifiedQty(), createReqVO.getUnqualifiedQty());
         ProjectAcceptanceRecordDO record = BeanUtils.toBean(createReqVO, ProjectAcceptanceRecordDO.class);
-        record.setProcessTaskId(finalTask.getId());
+        record.setProcessTaskId(finalTask == null ? null : finalTask.getId());
         record.setInspectorUserId(inspectorUserId);
         record.setResult(result);
         record.setStatus(resolveStatus(result));
@@ -123,6 +128,12 @@ public class ProjectAcceptanceServiceImpl implements ProjectAcceptanceService {
         Object snapshotCustomData = deepCopySnapshotValue(record.getCustomData(), new IdentityHashMap<>());
         insertAcceptanceRecord(record);
         projectCustomIndexService.refreshIndex(OBJECT_CODE, record.getId(), createReqVO.getCustomData());
+        if (isRepair(project) && ProjectMainStatusEnum.PRODUCING.getStatus().equals(project.getStatus())) {
+            projectLifecycleService.transition(ProjectLifecycleTransitionReqDTO.builder()
+                    .projectId(project.getId()).targetStatus(ProjectMainStatusEnum.PENDING_ACCEPTANCE.getStatus())
+                    .actionType("repair_acceptance_process").actionName("维修项目验收处理")
+                    .operatorUserId(inspectorUserId).build());
+        }
         if (reinspection) {
             BigDecimal remainingOutstanding = reinspectionOutstanding.subtract(createReqVO.getQualifiedQty());
             projectReworkService.completeReinspection(rework, record, remainingOutstanding, createReqVO);
@@ -156,10 +167,12 @@ public class ProjectAcceptanceServiceImpl implements ProjectAcceptanceService {
         if (project == null || !isAcceptanceEntryProjectState(project)) {
             return false;
         }
-        ProjectProcessTaskDO finalTask = projectProcessTaskMapper
-                .selectFinalTaskByProjectIdForShareNowait(projectId);
-        if (finalTask == null || !ProjectProcessStatusEnum.FINISHED.getStatus().equals(finalTask.getStatus())) {
-            return false;
+        if (!isRepair(project)) {
+            ProjectProcessTaskDO finalTask = projectProcessTaskMapper
+                    .selectFinalTaskByProjectIdForShareNowait(projectId);
+            if (finalTask == null || !ProjectProcessStatusEnum.FINISHED.getStatus().equals(finalTask.getStatus())) {
+                return false;
+            }
         }
         ProjectAcceptanceCapacityDTO capacity = projectAcceptanceCapacityQueryService
                 .getAcceptanceCapacity(project.getId());
@@ -179,10 +192,12 @@ public class ProjectAcceptanceServiceImpl implements ProjectAcceptanceService {
         if (project == null || !isAcceptanceEntryProjectState(project)) {
             return false;
         }
-        ProjectProcessTaskDO finalTask = projectProcessTaskMapper
-                .selectFinalTaskByProjectIdForShareNowait(projectId);
-        if (finalTask == null || !ProjectProcessStatusEnum.FINISHED.getStatus().equals(finalTask.getStatus())) {
-            return false;
+        if (!isRepair(project)) {
+            ProjectProcessTaskDO finalTask = projectProcessTaskMapper
+                    .selectFinalTaskByProjectIdForShareNowait(projectId);
+            if (finalTask == null || !ProjectProcessStatusEnum.FINISHED.getStatus().equals(finalTask.getStatus())) {
+                return false;
+            }
         }
         projectReworkService.validateReinspectionSource(reworkId, project.getId(), sourceAcceptanceId);
         BigDecimal outstanding = resolveReinspectionOutstanding(project.getId(), sourceAcceptanceId);
@@ -223,10 +238,15 @@ public class ProjectAcceptanceServiceImpl implements ProjectAcceptanceService {
     }
 
     private boolean isAcceptanceEntryProjectState(ProjectBaseDO project) {
-        boolean mainStatusReady = ProjectMainStatusEnum.PENDING_ACCEPTANCE.getStatus().equals(project.getStatus());
+        boolean mainStatusReady = ProjectMainStatusEnum.PENDING_ACCEPTANCE.getStatus().equals(project.getStatus())
+                || (isRepair(project) && ProjectMainStatusEnum.PRODUCING.getStatus().equals(project.getStatus()));
         boolean progressOpen = ProjectAcceptanceProgressEnum.PENDING.getProgress().equals(project.getAcceptanceStatus())
                 || ProjectAcceptanceProgressEnum.PARTIAL.getProgress().equals(project.getAcceptanceStatus());
         return mainStatusReady && progressOpen;
+    }
+
+    private boolean isRepair(ProjectBaseDO project) {
+        return ProjectTypeEnum.REPAIR.getType().equals(project.getProjectType());
     }
 
     private ProjectProcessTaskDO validateFinalProcessReady(Long projectId) {

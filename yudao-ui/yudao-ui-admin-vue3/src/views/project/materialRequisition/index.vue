@@ -60,7 +60,7 @@
 
     <ContentWrap class="data-card" :body-style="{ padding: '0' }">
       <div class="data-card__header">
-        <div><span>REQUISITION REGISTER</span><h2>领料申请列表</h2><p>草稿可编辑、提交或删除；审批中最新版本可发起变更。</p></div>
+        <div><span>REQUISITION REGISTER</span><h2>领料申请列表</h2><p>草稿可编辑、提交或删除；已出库原单只读，追加领料另建申请。</p></div>
         <div class="result-count" aria-live="polite"><span>筛选结果</span><strong>{{ total }}</strong><small>条</small></div>
       </div>
 
@@ -78,10 +78,8 @@
       <div v-if="!errorMessage || list.length" class="table-shell">
         <el-table v-loading="loading" class="requisition-table" :data="list">
           <el-table-column label="申请单号" min-width="170" prop="requisitionNo" show-overflow-tooltip />
-          <el-table-column align="center" label="项目名称" min-width="155" prop="projectName"><template #default="{ row }">{{ formatBusinessName(row.projectName, row.projectId) }}</template></el-table-column>
-          <el-table-column align="center" label="计划审批单号" min-width="170" show-overflow-tooltip>
-            <template #default="{ row }">{{ formatBusinessName(row.planApprovalNo, row.planApprovalId) }}</template>
-          </el-table-column>
+          <el-table-column label="成本归属" min-width="155" show-overflow-tooltip><template #default="{ row }">{{ row.ownerType === 'COMPANY' ? '公司' : formatBusinessName(row.projectName, row.projectId) }}</template></el-table-column>
+          <el-table-column label="领料有效金额" min-width="145" align="right"><template #default="{ row }">{{ getEffectiveAmount(row) }}</template></el-table-column>
           <el-table-column align="center" label="申请人" min-width="145" prop="applicantUserName"><template #default="{ row }">{{ formatBusinessName(row.applicantUserName, row.applicantUserId) }}</template></el-table-column>
           <el-table-column align="center" label="申请部门" min-width="145" prop="applicantDeptName"><template #default="{ row }">{{ formatBusinessName(row.applicantDeptName, row.applicantDeptId) }}</template></el-table-column>
           <el-table-column align="center" label="版本" width="98">
@@ -98,7 +96,6 @@
                 <el-button v-if="actionsFor(row).edit" v-hasPermi="['project:material-requisition:update']" :disabled="actionLoadingId !== undefined" link type="primary" @click="openForm('update', asLongString(row.id))">编辑</el-button>
                 <el-button v-if="actionsFor(row).submit" v-hasPermi="['project:material-requisition:update']" :disabled="actionLoadingId !== undefined" :loading="actionLoadingId === asLongString(row.id)" link type="success" @click="executeAction(row, 'submit')">提交</el-button>
                 <el-button v-if="actionsFor(row).withdraw" v-hasPermi="['project:material-requisition:update']" :disabled="actionLoadingId !== undefined" :loading="actionLoadingId === asLongString(row.id)" link type="warning" @click="executeWithdraw(row)">撤回</el-button>
-                <el-button v-if="actionsFor(row).change" v-hasPermi="['project:material-requisition:update']" :disabled="actionLoadingId !== undefined" link type="warning" @click="openForm('change', asLongString(row.id))">变更</el-button>
                 <el-button v-if="actionsFor(row).delete" v-hasPermi="['project:material-requisition:delete']" :disabled="actionLoadingId !== undefined" :loading="actionLoadingId === asLongString(row.id)" link type="danger" @click="executeAction(row, 'delete')">删除</el-button>
               </div>
             </template>
@@ -129,7 +126,7 @@
             <article><span>当前版本</span><strong>V{{ detail.versionNo ?? 1 }}</strong><small>{{ detail.latestFlag !== false ? '最新版本' : '历史版本' }}</small></article>
             <article><span>领料明细</span><strong>{{ detail.items?.length ?? 0 }}</strong><small>条物料记录</small></article>
           </div>
-          <section class="detail-section"><header><Icon icon="ep:document" /><h3>申请信息</h3></header><dl class="detail-grid"><div><dt>申请单号</dt><dd>{{ detail.requisitionNo }}</dd></div><div><dt>项目名称</dt><dd>{{ formatBusinessName(detail.projectName, detail.projectId) }}</dd></div><div><dt>计划审批单号</dt><dd>{{ formatBusinessName(detail.planApprovalNo, detail.planApprovalId) }}</dd></div><div><dt>申请人</dt><dd>{{ formatBusinessName(detail.applicantUserName, detail.applicantUserId) }}</dd></div><div><dt>申请部门</dt><dd>{{ formatBusinessName(detail.applicantDeptName, detail.applicantDeptId) }}</dd></div><div><dt>创建时间</dt><dd>{{ formatDisplayDateTime(detail.createTime, detail.createTime ? '时间异常' : '—') }}</dd></div><div><dt>AI 风险</dt><dd>{{ getRiskLabel(detail.aiRiskLevel) }}</dd></div></dl></section>
+          <section class="detail-section"><header><Icon icon="ep:document" /><h3>申请信息</h3></header><dl class="detail-grid"><div><dt>申请单号</dt><dd>{{ detail.requisitionNo }}</dd></div><div><dt>成本归属</dt><dd>{{ detail.ownerType === 'COMPANY' ? '公司' : formatBusinessName(detail.projectName, detail.projectId) }}</dd></div><div v-if="detail.planApprovalId"><dt>历史关联计划</dt><dd>{{ formatBusinessName(detail.planApprovalNo, detail.planApprovalId) }}</dd></div><div><dt>申请人</dt><dd>{{ formatBusinessName(detail.applicantUserName, detail.applicantUserId) }}</dd></div><div><dt>申请部门</dt><dd>{{ formatBusinessName(detail.applicantDeptName, detail.applicantDeptId) }}</dd></div><div><dt>创建时间</dt><dd>{{ formatDisplayDateTime(detail.createTime, detail.createTime ? '时间异常' : '—') }}</dd></div><div><dt>AI 风险</dt><dd>{{ getRiskLabel(detail.aiRiskLevel) }}</dd></div></dl></section>
           <section class="detail-section"><ProjectApprovalTracePanel business-type="material-requisition" :business-id="detail.id" /></section>
           <ProjectApplicationApprovalActions
             v-if="detail.processInstanceId"
@@ -138,10 +135,11 @@
             @completed="handleDetailApprovalCompleted"
           />
           <section class="detail-section"><header><Icon icon="ep:chat-line-square" /><h3>领料原因</h3></header><p class="detail-copy">{{ detail.reason || '暂无领料原因' }}</p></section>
-          <section class="detail-section"><header><Icon icon="ep:list" /><h3>领料明细</h3></header><el-table :data="detail.items ?? []" border empty-text="暂无领料明细" size="small"><el-table-column align="center" label="序号" type="index" width="65" /><el-table-column align="center" label="物料名称" min-width="150" prop="materialName"><template #default="{ row }">{{ formatBusinessName(row.materialName, row.materialId) }}</template></el-table-column><el-table-column align="right" label="数量" prop="qty" width="130" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" /><el-table-column align="right" label="单价" width="130"><template #default="{ row }">{{ formatDecimalDisplay(row.unitPrice, '-') }}</template></el-table-column><el-table-column align="right" label="金额" width="130"><template #default="{ row }">{{ formatDecimalDisplay(row.amount, '-') }}</template></el-table-column><el-table-column label="备注" min-width="190" prop="remark" show-overflow-tooltip /></el-table></section>
+          <section class="detail-section"><header><Icon icon="ep:list" /><h3>领料明细</h3></header><el-table :data="detail.items ?? []" border empty-text="暂无领料明细" size="small"><el-table-column align="center" label="序号" type="index" width="65" /><el-table-column align="center" label="物料名称" min-width="150" prop="materialName"><template #default="{ row }">{{ formatBusinessName(row.materialName, row.materialId) }}</template></el-table-column><el-table-column label="仓库" min-width="140"><template #default="{ row }">{{ row.warehouseName || '仓库名称未提供' }}</template></el-table-column><el-table-column align="right" label="数量" prop="qty" width="130" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" /><el-table-column label="备注" min-width="190" prop="remark" show-overflow-tooltip /></el-table></section>
+          <MaterialRequisitionOutboundResult :key="detail.id" class="detail-section" :requisition-id="detail.id" :active="detailDrawerVisible" />
           <section class="detail-section"><header><Icon icon="ep:collection-tag" /><h3>自定义字段</h3></header><dl v-if="getCustomFieldEntries(detail.customData).length" class="custom-grid"><div v-for="([name, value], index) in getCustomFieldEntries(detail.customData)" :key="`${name}-${index}`"><dt>{{ name }}</dt><dd>{{ formatCustomFieldValue(value) }}</dd></div></dl><el-empty v-else :image-size="54" description="暂无自定义字段" /></section>
           <section class="detail-section"><ProjectAttachmentPanel object-code="project_material_requisition" :biz-id="asLongString(detail.id)" /></section>
-          <ProjectOperationLogPanel :scope="{ type: 'object', projectId: asLongString(detail.projectId), objectCode: 'project_material_requisition', bizId: asLongString(detail.id) }" />
+          <ProjectOperationLogPanel :scope="{ type: 'object', projectId: detail.projectId == null ? undefined : asLongString(detail.projectId), objectCode: 'project_material_requisition', bizId: asLongString(detail.id) }" />
         </template>
 
         <section class="detail-section version-section"><header><Icon icon="ep:share" /><h3>版本链</h3></header><section v-if="versionErrorMessage" class="page-state page-state--error" role="alert"><span aria-hidden="true"><Icon icon="ep:warning" :size="22" /></span><div><strong>版本链暂时无法加载</strong><p>{{ versionErrorMessage }}</p></div><el-button plain size="small" type="primary" @click="retryVersion">重试</el-button></section><el-table v-else :data="versionChain" empty-text="暂无版本记录" size="small"><el-table-column label="申请单号" min-width="170" prop="requisitionNo" show-overflow-tooltip /><el-table-column align="center" label="版本" prop="versionNo" width="80" /><el-table-column align="center" label="最新" width="75"><template #default="{ row }">{{ row.latestFlag === false ? '否' : '是' }}</template></el-table-column><el-table-column align="center" label="审批状态" width="110"><template #default="{ row }">{{ getStatusMeta(row.approvalStatus).label }}</template></el-table-column><el-table-column align="center" label="创建时间" prop="createTime" width="180" :formatter="(row) => formatDisplayDateTime(row.createTime, row.createTime ? '时间异常' : '—')" /></el-table></section>
@@ -172,6 +170,8 @@ import ProjectOperationLogPanel from '@/views/project/shared/ProjectOperationLog
 import ProjectApprovalTracePanel from '@/views/project/shared/ProjectApprovalTracePanel.vue'
 import { formatBusinessName } from '@/views/project/shared/businessDisplay'
 import MaterialRequisitionForm from './MaterialRequisitionForm.vue'
+import MaterialRequisitionOutboundResult from './MaterialRequisitionOutboundResult.vue'
+import { formatBatchAmount } from '../warehouse/warehouseBatchDisplay'
 import FilterUserSelect from '@/views/project/shared/FilterUserSelect.vue'
 import FilterDeptSelect from '@/views/project/shared/FilterDeptSelect.vue'
 import ApprovalProcessSettings from '@/views/project/shared/ApprovalProcessSettings.vue'
@@ -180,7 +180,7 @@ import { createAtomicActionLock, getRequisitionActions } from './materialRequisi
 defineOptions({ name: 'ProjectMaterialRequisition' })
 
 type StatusTagType = 'success' | 'warning' | 'danger' | 'info'
-type FormMode = 'create' | 'update' | 'change'
+type FormMode = 'create' | 'update'
 type RowActionKind = 'submit' | 'delete'
 interface MaterialRequisitionFormExpose { open: (mode: FormMode, id?: string) => Promise<void> }
 type QueryParams = Omit<ProjectMaterialRequisitionPageReqVO, 'projectId' | 'applicantUserId' | 'applicantDeptId'> & { projectId?: string; applicantUserId?: string; applicantDeptId?: string }
@@ -211,6 +211,11 @@ const getStatusMeta = (status: string) => approvalStatusOptions.find((item) => i
 const riskLabels: Record<string, string> = { low: '低', medium: '中', high: '高' }
 const getRiskLabel = (risk?: string) => riskLabels[risk || ''] || (risk ? '未知风险' : '未评估')
 const actionsFor = (row: ProjectMaterialRequisitionVO) => getRequisitionActions(row)
+const getEffectiveAmount = (row: ProjectMaterialRequisitionVO) => {
+  const summary = row.outboundSummary
+  if (summary?.resultStatus === 'POSTED' && summary.effectiveAmount != null) return formatBatchAmount(summary.effectiveAmount)
+  return summary?.resultStatus === 'NOT_POSTED' ? '尚未出库' : summary?.resultStatus === 'LEGACY_NO_FIFO' ? '历史记录无批次' : '出库结果未提供'
+}
 const getCustomFieldEntries = (value?: Record<string, unknown>) => Object.entries(value || {})
 const formatCustomFieldValue = (value: unknown): string => {
   if (value == null || value === '') return '-'
@@ -241,12 +246,13 @@ const normalizeQueryLong = (field: 'projectId' | 'applicantUserId' | 'applicantD
   return !!normalized
 }
 const getList = async () => {
+  if (!checkPermi(['project:material-requisition:query'])) { list.value = []; total.value = 0; errorMessage.value = '领料列表查询失败：没有查看权限'; return }
   if (!normalizeQueryLong('projectId') || !normalizeQueryLong('applicantUserId') || !normalizeQueryLong('applicantDeptId')) return
   await runLatestListRequest({
     request: ProjectMaterialRequisitionApi.getRequisitionPage,
     args: [{ ...queryParams }],
     onStart: () => { loading.value = true; errorMessage.value = '' },
-    onSuccess: (data: PageResult<ProjectMaterialRequisitionVO[]>) => { list.value = data.list; total.value = data.total },
+    onSuccess: (data: PageResult<ProjectMaterialRequisitionVO[]>) => { if (!checkPermi(['project:material-requisition:query'])) { list.value = []; total.value = 0; errorMessage.value = '领料列表查询失败：没有查看权限'; return }; list.value = data.list; total.value = data.total },
     onError: () => { errorMessage.value = '领料申请列表未更新，已保留当前页面数据。请重新加载。' },
     onFinish: () => { loading.value = false }
   })
@@ -275,8 +281,14 @@ const versionErrorMessage = ref('')
 const versionChain = ref<ProjectMaterialRequisitionVO[]>([])
 const runLatestDetailRequest = createLatestRequest()
 const runLatestVersionRequest = createLatestRequest()
-const loadDetail = async (id: string) => runLatestDetailRequest({ request: ProjectMaterialRequisitionApi.getRequisition, args: [id], onStart: () => { detailLoading.value = true; detailErrorMessage.value = ''; detail.value = undefined }, onSuccess: (data: ProjectMaterialRequisitionVO) => { if (detailDrawerVisible.value && detailId.value === id) detail.value = data }, onError: () => { if (detailDrawerVisible.value && detailId.value === id) detailErrorMessage.value = '领料详情加载失败，请重试详情。' }, onFinish: () => { if (detailId.value === id) detailLoading.value = false } })
-const loadVersionChain = async (id: string) => runLatestVersionRequest({ request: ProjectMaterialRequisitionApi.getVersionChain, args: [id], onStart: () => { versionLoading.value = true; versionErrorMessage.value = '' }, onSuccess: (data: ProjectMaterialRequisitionVO[]) => { versionChain.value = data }, onError: () => { versionErrorMessage.value = '版本链未加载，现有版本记录已保留。请重试。' }, onFinish: () => { versionLoading.value = false } })
+const loadDetail = async (id: string) => {
+  if (!checkPermi(['project:material-requisition:query'])) { detail.value = undefined; detailErrorMessage.value = '领料详情查询失败：没有查看权限'; return }
+  return runLatestDetailRequest({ request: ProjectMaterialRequisitionApi.getRequisition, args: [id], onStart: () => { detailLoading.value = true; detailErrorMessage.value = ''; detail.value = undefined }, onSuccess: (data: ProjectMaterialRequisitionVO) => { if (detailDrawerVisible.value && detailId.value === id) { if (!checkPermi(['project:material-requisition:query'])) { detailErrorMessage.value = '领料详情查询失败：没有查看权限'; return }; detail.value = data } }, onError: () => { if (detailDrawerVisible.value && detailId.value === id) detailErrorMessage.value = '领料详情加载失败，请重试详情。' }, onFinish: () => { if (detailId.value === id) detailLoading.value = false } })
+}
+const loadVersionChain = async (id: string) => {
+  if (!checkPermi(['project:material-requisition:query'])) { versionChain.value = []; versionErrorMessage.value = '领料版本查询失败：没有查看权限'; return }
+  return runLatestVersionRequest({ request: ProjectMaterialRequisitionApi.getVersionChain, args: [id], onStart: () => { versionLoading.value = true; versionErrorMessage.value = '' }, onSuccess: (data: ProjectMaterialRequisitionVO[]) => { if (!detailDrawerVisible.value || detailId.value !== id) return; if (!checkPermi(['project:material-requisition:query'])) { versionChain.value = []; versionErrorMessage.value = '领料版本查询失败：没有查看权限'; return }; versionChain.value = data }, onError: () => { if (detailDrawerVisible.value && detailId.value === id) versionErrorMessage.value = '版本链未加载，现有版本记录已保留。请重试。' }, onFinish: () => { if (detailId.value === id) versionLoading.value = false } })
+}
 const openDetail = async (id: string | number) => { detailId.value = asLongString(id); detail.value = undefined; versionChain.value = []; detailErrorMessage.value = ''; versionErrorMessage.value = ''; detailDrawerVisible.value = true; await Promise.all([loadDetail(detailId.value), loadVersionChain(detailId.value)]) }
 const retryDetail = () => { if (detailId.value) void loadDetail(detailId.value) }
 const retryVersion = () => { if (detailId.value) void loadVersionChain(detailId.value) }
@@ -357,7 +369,33 @@ const executeWithdraw = async (row: ProjectMaterialRequisitionVO) => {
   })
 }
 
-onMounted(getList)
+onMounted(() => {
+  const route = useRoute()
+  // AppView 按 fullPath 缓存：同名不同来源属于不同实例。
+  const sourceFullPath = route.fullPath
+  let stopSourceWatch: (() => void) | undefined
+  const activateSource = () => {
+    if (stopSourceWatch || route.fullPath !== sourceFullPath) return
+    stopSourceWatch = watch(() => route.query.id, async value => {
+      if (route.fullPath !== sourceFullPath || value == null) return
+      clearDetail(); detailDrawerVisible.value = true
+      if (!checkPermi(['project:material-requisition:query'])) { detailErrorMessage.value = '领料来源查询失败：没有查看权限'; return }
+      if (typeof value !== 'string' || !normalizePositiveLong(value)) { detailErrorMessage.value = '领料来源查询失败：来源标识无效'; return }
+      await openDetail(value)
+    }, { immediate: true })
+  }
+  const deactivateSource = () => {
+    stopSourceWatch?.(); stopSourceWatch = undefined
+    // 关闭并清空原 id，使离开后的详情/版本响应失效；返回时重新查询。
+    detailDrawerVisible.value = false
+    clearDetail()
+  }
+  onActivated(activateSource)
+  onDeactivated(deactivateSource)
+  onBeforeUnmount(deactivateSource)
+  activateSource()
+  void getList()
+})
 </script>
 
 <style lang="scss" scoped>

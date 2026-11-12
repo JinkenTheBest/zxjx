@@ -19,6 +19,7 @@ import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleService
 import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleTransitionPolicy;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogServiceImpl;
 import cn.iocoder.yudao.module.project.service.technical.ProjectTechnicalPrepareService;
+import cn.iocoder.yudao.module.project.service.quality.ProjectAcceptanceApplicationService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -65,9 +66,15 @@ class ProjectProcessTopologyMySqlIT extends BaseDbUnitTest {
     private PlatformTransactionManager transactionManager;
 
     @MockBean
+    private cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseLockService monthlyExpenseLockService;
+    @MockBean
+    private cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseAllocationService monthlyExpenseAllocationService;
+    @MockBean
     private ProjectTechnicalPrepareService projectTechnicalPrepareService;
     @MockBean
     private ProjectDispatchHistoryService projectDispatchHistoryService;
+    @MockBean
+    private ProjectAcceptanceApplicationService projectAcceptanceApplicationService;
 
     @BeforeEach
     void setUpTenantContext() {

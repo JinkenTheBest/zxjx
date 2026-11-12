@@ -1,7 +1,13 @@
 import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
 import { useI18n } from './useI18n'
+import { getBusinessErrorMessage } from '@/config/axios/businessError.mjs'
 export const useMessage = () => {
   const { t } = useI18n()
+  const errorContent = (content: string) => {
+    const message = getBusinessErrorMessage(content)
+    if (message !== content) console.error('错误提示原始原因：', content)
+    return message
+  }
   return {
     // 消息提示
     info(content: string) {
@@ -9,7 +15,7 @@ export const useMessage = () => {
     },
     // 错误消息
     error(content: string) {
-      ElMessage.error(content)
+      ElMessage.error(errorContent(content))
     },
     // 成功消息
     success(content: string) {
@@ -25,7 +31,7 @@ export const useMessage = () => {
     },
     // 错误提示
     alertError(content: string) {
-      ElMessageBox.alert(content, t('common.confirmTitle'), { type: 'error' })
+      ElMessageBox.alert(errorContent(content), t('common.confirmTitle'), { type: 'error' })
     },
     // 成功提示
     alertSuccess(content: string) {
@@ -41,7 +47,7 @@ export const useMessage = () => {
     },
     // 错误通知
     notifyError(content: string) {
-      ElNotification.error(content)
+      ElNotification.error(errorContent(content))
     },
     // 成功通知
     notifySuccess(content: string) {

@@ -104,6 +104,83 @@ class ProjectAcceptanceServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private ProjectOperationLogService projectOperationLogService;
 
+    @ParameterizedTest
+    @ValueSource(strings = {"producing", "pending_acceptance"})
+    void repairInitialEligibilityDoesNotRequireProcess(String status) {
+        ProjectBaseDO project = acceptableProject();
+        project.setProjectType("REPAIR");
+        project.setStatus(status);
+        when(projectBaseMapper.selectByIdForApplication(10L)).thenReturn(project);
+        when(projectAcceptanceCapacityQueryService.getAcceptanceCapacity(10L))
+                .thenReturn(capacity(10L, "pending", "100"));
+        assertTrue(projectAcceptanceService.isAcceptanceEntryEligible(10L));
+        verifyNoInteractions(projectProcessTaskMapper);
+    }
+
+    @Test
+    void repairAcceptanceCreatesUnlinkedRecordAndReworkWithoutProcess() {
+        ProjectBaseDO project = stubAcceptableProject();
+        project.setProjectType("REPAIR");
+        project.setStatus(ProjectMainStatusEnum.PRODUCING.getStatus());
+        ProjectAcceptanceSaveReqVO req = batchReq("10", "7", "3");
+        when(projectAcceptanceRecordMapper.insert(any(ProjectAcceptanceRecordDO.class))).thenReturn(1);
+        projectAcceptanceService.createAcceptance(30L, req);
+        ArgumentCaptor<ProjectAcceptanceRecordDO> record = ArgumentCaptor.forClass(ProjectAcceptanceRecordDO.class);
+        verify(projectAcceptanceRecordMapper).insert(record.capture());
+        assertNull(record.getValue().getProcessTaskId());
+        assertEquals(ProjectAcceptanceResultEnum.MIXED.getResult(), record.getValue().getResult());
+        verify(projectReworkService).createFromAcceptance(record.getValue(), req);
+        ArgumentCaptor<ProjectLifecycleTransitionReqDTO> transition =
+                ArgumentCaptor.forClass(ProjectLifecycleTransitionReqDTO.class);
+        InOrder lifecycleOrder = inOrder(projectLifecycleService, projectFulfillmentProgressService);
+        lifecycleOrder.verify(projectLifecycleService).transition(transition.capture());
+        assertEquals(10L, transition.getValue().getProjectId());
+        assertEquals(ProjectMainStatusEnum.PENDING_ACCEPTANCE.getStatus(), transition.getValue().getTargetStatus());
+        assertEquals(30L, transition.getValue().getOperatorUserId());
+        lifecycleOrder.verify(projectFulfillmentProgressService).reconcileAfterAcceptance(10L, 30L);
+        verifyNoInteractions(projectProcessTaskMapper);
+    }
+
+    @Test
+    void repairReinspectionEligibilityStillChecksSourceWithoutProcess() {
+        ProjectBaseDO project = acceptableProject();
+        project.setProjectType("REPAIR");
+        when(projectBaseMapper.selectByIdForApplication(10L)).thenReturn(project);
+        when(projectAcceptanceRecordMapper.selectById(100L)).thenReturn(initialUnqualified(100L, "10"));
+        assertTrue(projectAcceptanceService.isReinspectionEntryEligible(10L, 200L, 100L));
+        verify(projectReworkService).validateReinspectionSource(200L, 10L, 100L);
+        verifyNoInteractions(projectProcessTaskMapper);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"opened", "reworking", "completed", "cancelled", "voided"})
+    void repairIneligibleStatusesDoNotBypassLifecycle(String status) {
+        ProjectBaseDO project = acceptableProject();
+        project.setProjectType("REPAIR"); project.setStatus(status);
+        when(projectBaseMapper.selectByIdForApplication(10L)).thenReturn(project);
+        assertFalse(projectAcceptanceService.isAcceptanceEntryEligible(10L));
+        verifyNoInteractions(projectProcessTaskMapper, projectAcceptanceCapacityQueryService);
+    }
+
+    @Test
+    void repairReinspectionCreatesRecordWithSourceAndNoProcess() {
+        ProjectBaseDO project = stubAcceptableProject();
+        project.setProjectType("REPAIR");
+        ProjectAcceptanceSaveReqVO req = reinspectionReq("10", "10", "0", 100L, 200L);
+        ProjectReworkRecordDO rework = pendingRecheck(200L, 100L, 1);
+        when(projectReworkService.validateReinspectionSource(200L, 10L, 100L)).thenReturn(rework);
+        when(projectAcceptanceRecordMapper.selectById(100L)).thenReturn(initialUnqualified(100L, "10"));
+        when(projectAcceptanceRecordMapper.insert(any(ProjectAcceptanceRecordDO.class))).thenReturn(1);
+        projectAcceptanceService.createAcceptance(30L, req);
+        ArgumentCaptor<ProjectAcceptanceRecordDO> record = ArgumentCaptor.forClass(ProjectAcceptanceRecordDO.class);
+        verify(projectAcceptanceRecordMapper).insert(record.capture());
+        assertNull(record.getValue().getProcessTaskId());
+        assertEquals(100L, record.getValue().getSourceAcceptanceId());
+        assertEquals(200L, record.getValue().getReworkId());
+        verify(projectReworkService).completeReinspection(rework, record.getValue(), BigDecimal.ZERO, req);
+        verifyNoInteractions(projectProcessTaskMapper);
+    }
+
     @Test
     void testIsAcceptanceEntryEligible_finalFinishedTaskWithCapacityReturnsTrueWithoutWrites() {
         ProjectProcessTaskDO finalTask = finishedTask(30L, 10L);

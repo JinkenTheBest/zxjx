@@ -65,6 +65,19 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private ProjectCostLedgerPostingService projectCostLedgerPostingService;
 
+    @Mock private cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper projectBaseMapper;
+    @Mock private ProjectWorkReportQuantityService quantityService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void quantityFixtures() {
+        org.mockito.Mockito.lenient().when(projectProcessTaskMapper.selectById(org.mockito.ArgumentMatchers.anyLong()))
+                .thenAnswer(call -> projectProcessTaskMapper.selectByIdForUpdate(call.getArgument(0)));
+        org.mockito.Mockito.lenient().when(projectBaseMapper.selectByIdForProcessFlowForUpdate(org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO.builder().id(10L).build());
+        org.mockito.Mockito.lenient().when(quantityService.calculateAfterWrite(any(), org.mockito.ArgumentMatchers.nullable(Long.class), any()))
+                .thenReturn(new BigDecimal("22.5000"));
+    }
+
     @Test
     void testCreateWorkReport_successUpdatesProcessAndProjectProgress() {
         Long projectId = 10L;
@@ -90,9 +103,9 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(projectId, reportCaptor.getValue().getProjectId());
         assertEquals(processTaskId, reportCaptor.getValue().getProcessTaskId());
         assertEquals(ProjectWorkReportStatusEnum.NORMAL.getStatus(), reportCaptor.getValue().getStatus());
-        assertBigDecimal("4.5000", reportCaptor.getValue().getWorkHours());
+        assertNull(reportCaptor.getValue().getWorkHours());
         assertBigDecimal("2.2500", reportCaptor.getValue().getCompletedQty());
-        assertBigDecimal("45.5000", reportCaptor.getValue().getProgressPercent());
+        assertBigDecimal("22.5000", reportCaptor.getValue().getProgressPercent());
         assertEquals(Collections.singletonList("现场照片-1.jpg"), reportCaptor.getValue().getAttachmentUrls());
         verifyNoInteractions(projectOperationLogService);
 
@@ -100,12 +113,12 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
         verify(projectProcessTaskMapper).updateById(taskCaptor.capture());
         assertEquals(processTaskId, taskCaptor.getValue().getId());
         assertNull(taskCaptor.getValue().getStatus());
-        assertBigDecimal("45.5000", taskCaptor.getValue().getProgressPercent());
+        assertBigDecimal("22.5000", taskCaptor.getValue().getProgressPercent());
         verify(projectProcessTaskService).recalculateProjectProgress(eq(projectId));
     }
 
     @Test
-    void testCreateWorkReport_delegatesLaborHoursToBoundedCostService() {
+    void testCreateWorkReport_doesNotPostLaborHours() {
         Long projectId = 10L;
         Long processTaskId = 20L;
         ProjectWorkReportSaveReqVO createReqVO = createReqVO(processTaskId);
@@ -120,29 +133,7 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
 
         projectWorkReportService.createWorkReport(createReqVO);
 
-        verify(projectCostLedgerPostingService).syncWorkReportLaborHours(
-                eq(100L), eq(projectId), eq(createReqVO.getWorkHours()), eq(createReqVO.getReportDate()));
-    }
-
-    @Test
-    void testCreateWorkReport_laborHoursFailureStopsProgressAndLogWrites() {
-        ProjectWorkReportSaveReqVO createReqVO = createReqVO(20L);
-        when(projectProcessTaskMapper.selectByIdForUpdate(eq(20L))).thenReturn(ProjectProcessTaskDO.builder()
-                .id(20L).projectId(10L).status(ProjectProcessStatusEnum.IN_PROGRESS.getStatus()).build());
-        doAnswer(invocation -> {
-            invocation.getArgument(0, ProjectWorkReportDO.class).setId(101L);
-            return 1;
-        }).when(projectWorkReportMapper).insert(any(ProjectWorkReportDO.class));
-        IllegalStateException expected = new IllegalStateException("labor ledger failure");
-        org.mockito.Mockito.doThrow(expected).when(projectCostLedgerPostingService)
-                .syncWorkReportLaborHours(eq(101L), eq(10L), any(BigDecimal.class), any(LocalDate.class));
-
-        IllegalStateException actual = assertThrows(IllegalStateException.class,
-                () -> projectWorkReportService.createWorkReport(createReqVO));
-
-        assertSame(expected, actual);
-        verify(projectProcessTaskMapper, never()).updateById(any(ProjectProcessTaskDO.class));
-        verifyNoInteractions(projectProcessTaskService, projectOperationLogService);
+        verifyNoInteractions(projectCostLedgerPostingService);
     }
 
     @Test
@@ -156,7 +147,8 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
         existing.setRequestId("original-request-id");
         existing.setReportDeptId(41L);
         existing.setStatus(ProjectWorkReportStatusEnum.NORMAL.getStatus());
-        when(projectWorkReportMapper.selectByIdForUpdate(eq(100L))).thenReturn(existing);
+        when(projectWorkReportMapper.selectById(eq(100L))).thenReturn(existing);
+        org.mockito.Mockito.lenient().when(projectWorkReportMapper.selectByIdForUpdate(eq(100L))).thenReturn(existing);
         when(projectProcessTaskMapper.selectByIdForUpdate(eq(20L))).thenReturn(ProjectProcessTaskDO.builder()
                 .id(20L).projectId(10L).ownerUserId(30L)
                 .status(ProjectProcessStatusEnum.IN_PROGRESS.getStatus()).build());
@@ -180,10 +172,9 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(updateReqVO.getNextPlan(), saved.getNextPlan());
         assertEquals(updateReqVO.getAttachmentUrls(), saved.getAttachmentUrls());
         assertEquals(updateReqVO.getCompletedQty(), saved.getCompletedQty());
-        verify(projectCostLedgerPostingService).syncWorkReportLaborHours(
-                eq(100L), eq(10L), eq(updateReqVO.getWorkHours()), eq(updateReqVO.getReportDate()));
+        verifyNoInteractions(projectCostLedgerPostingService);
         verify(projectProcessTaskMapper).updateById(argThat((ProjectProcessTaskDO task) ->
-                task.getId().equals(20L) && task.getProgressPercent().compareTo(updateReqVO.getProgressPercent()) == 0));
+                task.getId().equals(20L) && task.getProgressPercent().compareTo(new BigDecimal("22.5000")) == 0));
         verify(projectProcessTaskService).recalculateProjectProgress(eq(10L));
 
         ArgumentCaptor<ProjectOperationLogCreateReqDTO> logCaptor =
@@ -198,7 +189,7 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(30L, log.getOperatorUserId());
         assertEquals(40L, log.getOperatorDeptId());
         LinkedHashSet<String> snapshotKeys = new LinkedHashSet<>(java.util.Arrays.asList(
-                "reportId", "projectId", "processTaskId", "reportDate", "workHours", "progressPercent"));
+                "reportId", "projectId", "processTaskId", "reportDate", "completedQty", "progressPercent"));
         assertEquals(snapshotKeys, log.getBeforeSnapshot().keySet());
         assertEquals(snapshotKeys, log.getAfterSnapshot().keySet());
         assertEquals(existing.getId(), log.getBeforeSnapshot().get("reportId"));
@@ -209,10 +200,10 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(existing.getProcessTaskId(), log.getAfterSnapshot().get("processTaskId"));
         assertEquals(existing.getReportDate(), log.getBeforeSnapshot().get("reportDate"));
         assertEquals(updateReqVO.getReportDate(), log.getAfterSnapshot().get("reportDate"));
-        assertEquals(existing.getWorkHours(), log.getBeforeSnapshot().get("workHours"));
-        assertEquals(updateReqVO.getWorkHours(), log.getAfterSnapshot().get("workHours"));
+        assertEquals(existing.getCompletedQty(), log.getBeforeSnapshot().get("completedQty"));
+        assertEquals(updateReqVO.getCompletedQty(), log.getAfterSnapshot().get("completedQty"));
         assertEquals(existing.getProgressPercent(), log.getBeforeSnapshot().get("progressPercent"));
-        assertEquals(updateReqVO.getProgressPercent(), log.getAfterSnapshot().get("progressPercent"));
+        assertEquals(new BigDecimal("22.5000"), log.getAfterSnapshot().get("progressPercent"));
         assertFalse(log.getBeforeSnapshot().containsKey("reportContent"));
         assertFalse(log.getBeforeSnapshot().containsKey("problemDesc"));
         assertFalse(log.getBeforeSnapshot().containsKey("nextPlan"));
@@ -231,7 +222,8 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
         updateReqVO.setId(100L);
         ProjectWorkReportDO existing = existingWorkReport(100L, createReqVO(20L));
         existing.setReportDeptId(41L);
-        when(projectWorkReportMapper.selectByIdForUpdate(eq(100L))).thenReturn(existing);
+        when(projectWorkReportMapper.selectById(eq(100L))).thenReturn(existing);
+        org.mockito.Mockito.lenient().when(projectWorkReportMapper.selectByIdForUpdate(eq(100L))).thenReturn(existing);
         when(projectProcessTaskMapper.selectByIdForUpdate(eq(20L))).thenReturn(ProjectProcessTaskDO.builder()
                 .id(20L).projectId(10L).ownerUserId(30L)
                 .status(ProjectProcessStatusEnum.IN_PROGRESS.getStatus()).build());
@@ -256,7 +248,8 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
         updateReqVO.setId(100L);
         ProjectWorkReportDO existing = existingWorkReport(100L, createReqVO(20L));
         existing.setReportUserId(31L);
-        when(projectWorkReportMapper.selectByIdForUpdate(eq(100L))).thenReturn(existing);
+        when(projectWorkReportMapper.selectById(eq(100L))).thenReturn(existing);
+        org.mockito.Mockito.lenient().when(projectWorkReportMapper.selectByIdForUpdate(eq(100L))).thenReturn(existing);
 
         assertServiceException(() -> projectWorkReportService.updateMyWorkReport(30L, 40L, updateReqVO),
                 WORK_REPORT_NOT_EXISTS);
@@ -271,7 +264,8 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
         updateReqVO.setId(100L);
         ProjectWorkReportDO existing = existingWorkReport(100L, createReqVO(20L));
         existing.setStatus(ProjectWorkReportStatusEnum.REVOKED.getStatus());
-        when(projectWorkReportMapper.selectByIdForUpdate(eq(100L))).thenReturn(existing);
+        when(projectWorkReportMapper.selectById(eq(100L))).thenReturn(existing);
+        org.mockito.Mockito.lenient().when(projectWorkReportMapper.selectByIdForUpdate(eq(100L))).thenReturn(existing);
 
         assertServiceException(() -> projectWorkReportService.updateMyWorkReport(30L, 40L, updateReqVO),
                 WORK_REPORT_STATUS_INVALID);
@@ -401,12 +395,12 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(loginDeptId, log.getOperatorDeptId());
         assertEquals(Collections.emptyMap(), log.getBeforeSnapshot());
         assertEquals(new LinkedHashSet<>(java.util.Arrays.asList("reportId", "projectId", "processTaskId",
-                "reportDate", "progressPercent")), log.getAfterSnapshot().keySet());
+                "reportDate", "completedQty", "progressPercent")), log.getAfterSnapshot().keySet());
         assertEquals(101L, log.getAfterSnapshot().get("reportId"));
         assertEquals(projectId, log.getAfterSnapshot().get("projectId"));
         assertEquals(processTaskId, log.getAfterSnapshot().get("processTaskId"));
         assertEquals(createReqVO.getReportDate(), log.getAfterSnapshot().get("reportDate"));
-        assertEquals(createReqVO.getProgressPercent(), log.getAfterSnapshot().get("progressPercent"));
+        assertEquals(new BigDecimal("22.5000"), log.getAfterSnapshot().get("progressPercent"));
         assertFalse(log.getAfterSnapshot().containsKey("reportContent"));
         assertFalse(log.getAfterSnapshot().containsKey("problemDesc"));
         assertFalse(log.getAfterSnapshot().containsKey("nextPlan"));
@@ -549,9 +543,6 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
         when(projectProcessTaskMapper.selectByIdForUpdate(eq(20L))).thenReturn(ProjectProcessTaskDO.builder()
                 .id(20L).projectId(10L).ownerUserId(30L)
                 .status(ProjectProcessStatusEnum.IN_PROGRESS.getStatus()).build());
-        doAnswer(invocation -> {
-            throw new DuplicateKeyException("uk_work_report_request_id");
-        }).when(projectWorkReportMapper).insert(any(ProjectWorkReportDO.class));
 
         Long reportId = projectWorkReportService.createMyWorkReport(30L, 40L, createReqVO);
 
@@ -566,15 +557,12 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
         ProjectWorkReportSaveReqVO createReqVO = createReqVO(20L);
         createReqVO.setRequestId("report-request-1");
         ProjectWorkReportDO existing = existingWorkReport(100L, createReqVO);
-        existing.setProgressPercent(new BigDecimal("50.0000"));
+        existing.setCompletedQty(new BigDecimal("50.0000"));
         when(projectWorkReportMapper.selectByRequestId(eq("report-request-1"))).thenReturn(null);
         when(projectWorkReportMapper.selectByRequestIdForUpdate(eq("report-request-1"))).thenReturn(existing);
         when(projectProcessTaskMapper.selectByIdForUpdate(eq(20L))).thenReturn(ProjectProcessTaskDO.builder()
                 .id(20L).projectId(10L).ownerUserId(30L)
                 .status(ProjectProcessStatusEnum.IN_PROGRESS.getStatus()).build());
-        doAnswer(invocation -> {
-            throw new DuplicateKeyException("uk_work_report_request_id");
-        }).when(projectWorkReportMapper).insert(any(ProjectWorkReportDO.class));
 
         assertServiceException(() -> projectWorkReportService.createMyWorkReport(30L, 40L, createReqVO),
                 WORK_REPORT_IDEMPOTENCY_CONFLICT);
@@ -600,7 +588,7 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
                 () -> projectWorkReportService.createMyWorkReport(30L, 40L, createReqVO));
 
         assertSame(duplicate, actual);
-        verify(projectWorkReportMapper, never()).selectByRequestIdForUpdate(any());
+        verify(projectWorkReportMapper).selectByRequestIdForUpdate(any());
         verify(projectProcessTaskMapper, never()).updateById(any(ProjectProcessTaskDO.class));
         verifyNoInteractions(projectProcessTaskService);
     }
@@ -622,7 +610,7 @@ class ProjectWorkReportServiceImplTest extends BaseMockitoUnitTest {
                 () -> projectWorkReportService.createMyWorkReport(30L, 40L, createReqVO));
 
         assertSame(duplicate, actual);
-        verify(projectWorkReportMapper).selectByRequestIdForUpdate(eq("report-request-1"));
+        verify(projectWorkReportMapper, org.mockito.Mockito.times(2)).selectByRequestIdForUpdate(eq("report-request-1"));
         verify(projectProcessTaskMapper, never()).updateById(any(ProjectProcessTaskDO.class));
         verifyNoInteractions(projectProcessTaskService);
     }

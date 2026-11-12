@@ -33,6 +33,12 @@ public class ProjectMaterialRequisitionItemDO extends ProjectTenantDO {
 
     private Long materialId;
 
+    private Long warehouseId;
+
+    private String warehouseCode;
+
+    private String warehouseName;
+
     private BigDecimal qty;
 
     private BigDecimal unitPrice;

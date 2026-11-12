@@ -53,7 +53,7 @@
               <button class="technical-record-link" type="button" :data-test="`technical-detail-${row.id}`" @click="openDetail(row.id)">{{ row.prepareNo }}</button>
             </template>
           </el-table-column>
-          <el-table-column label="项目名称" min-width="180" prop="projectName">
+          <el-table-column label="项目名称" min-width="180" prop="projectName" show-overflow-tooltip>
             <template #default="{ row }">{{ row.projectName?.trim() || (row.projectId ? '名称不可用' : '—') }}</template>
           </el-table-column>
           <el-table-column label="图纸" width="116">
@@ -85,20 +85,21 @@
         <header class="detail-summary">
           <div><span>技术准备单</span><strong>{{ detail.prepareNo }}</strong><small>项目名称 · {{ detail.projectName?.trim() || (detail.projectId ? '名称不可用' : '—') }}</small></div>
         </header>
+        <TechnicalProjectInfo :project-id="detail.projectId" />
         <section class="detail-section">
-          <div class="app-filter-heading"><div><span>技术责任</span><small>技术负责人信息</small></div></div>
+          <div class="section-heading section-heading--compact"><div><span>技术责任</span><small>技术负责人信息</small></div></div>
           <dl class="detail-grid">
             <div><dt>技术负责人</dt><dd>{{ detail.technicalOwnerUserName?.trim() || (detail.technicalOwnerUserId ? '名称不可用' : '未分配') }}</dd></div>
           </dl>
         </section>
         <section class="detail-section detail-section--drawing">
-          <div class="app-filter-heading"><div><span>技术图纸</span><small>正式上传文件</small></div></div>
+          <div class="section-heading section-heading--compact"><div><span>技术图纸</span><small>正式上传文件</small></div></div>
           <a v-for="file in getTechnicalDrawings(detail)" :key="file.url" class="drawing-file" :href="file.url" rel="noopener noreferrer" target="_blank"><Icon icon="ep:document" /><span><strong>{{ file.name }}</strong><small>查看 / 下载</small></span><Icon icon="ep:top-right" /></a>
           <div v-if="!getTechnicalDrawings(detail).length" class="detail-empty">暂未上传技术图纸</div>
           <p v-if="detail.drawingDescription" class="drawing-description"><span>兼容说明</span>{{ detail.drawingDescription }}</p>
         </section>
         <section class="detail-section">
-          <div class="app-filter-heading"><div><span>生产要求</span><small>工艺、技术与安全要求</small></div></div>
+          <div class="section-heading section-heading--compact"><div><span>生产要求</span><small>工艺、技术与安全要求</small></div></div>
           <dl class="requirement-grid">
             <div><dt>工艺要求</dt><dd>{{ detail.processRequirement || '-' }}</dd></div>
             <div><dt>技术要求</dt><dd>{{ detail.technicalRequirement || '-' }}</dd></div>
@@ -106,13 +107,13 @@
           </dl>
         </section>
         <section class="detail-section">
-          <div class="app-filter-heading"><div><span>扩展信息</span><small>结构化业务字段</small></div></div>
+          <div class="section-heading section-heading--compact"><div><span>扩展信息</span><small>结构化业务字段</small></div></div>
           <div class="readonly-custom-fields" inert>
             <CustomFieldsEditor :model-value="detail.customData || {}" readonly />
           </div>
           <div v-if="!Object.keys(detail.customData || {}).length" class="detail-empty">暂无自定义字段</div>
         </section>
-        <section class="detail-section"><div class="app-filter-heading"><div><span>备注</span></div></div><p class="detail-note">{{ detail.remark || '暂无备注' }}</p></section>
+        <section class="detail-section"><div class="section-heading section-heading--compact"><div><span>备注</span></div></div><p class="detail-note">{{ detail.remark || '暂无备注' }}</p></section>
       </template>
     </div>
   </Dialog>
@@ -141,6 +142,7 @@
         </div>
       </section>
 
+      <TechnicalProjectInfo :project-id="formDialogVisible ? formData.projectId : undefined" />
       <section class="form-section form-section--drawing">
         <div class="form-section__heading"><span>02</span><div><strong>技术图纸</strong><small>上传正式图纸文件，不以文本说明代替</small></div></div>
         <el-form-item class="drawing-upload-field" label="图纸文件">
@@ -200,6 +202,7 @@
 
 <script lang="ts" setup>
 import type { FormInstance } from 'element-plus'
+import TechnicalProjectInfo from './TechnicalProjectInfo.vue'
 import {
   ProjectTechnicalPrepareApi,
   getTechnicalDrawings,
@@ -462,7 +465,7 @@ onMounted(() => { void loadUsers(); void getList() })
 .technical-filter__actions { min-width: 180px; }
 .technical-error-state { display: flex; align-items: center; gap: 12px; padding: 16px 0; }
 .technical-error-state :deep(.el-alert) { flex: 1; }
-.technical-record-link { display: block; padding: 0; border: 0; background: transparent; color: #174f78; cursor: pointer; font: inherit; font-weight: 650; text-align: left; }
+.technical-record-link { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; display: block; padding: 0; border: 0; background: transparent; color: #174f78; cursor: pointer; font: inherit; font-weight: 650; text-align: left; }
 .technical-record-link:hover { color: #b17e27; text-decoration: underline; text-underline-offset: 3px; }
 .technical-record-id, .muted-text { display: block; margin-top: 4px; color: #8492a3; font-size: 12px; }
 .technical-data-card :deep(.el-table) { --el-table-header-bg-color: #f4f7fa; --el-table-row-hover-bg-color: #f8fbfd; margin-top: 16px; }
@@ -474,9 +477,11 @@ onMounted(() => { void loadUsers(); void getList() })
 .detail-summary strong { color: #102f49; font-family: Georgia, 'Noto Serif SC', serif; font-size: 24px; }
 .detail-section, .form-section { margin-top: 18px; padding: 20px 22px; border: 1px solid #e1e9f0; border-radius: 14px; background: #fff; }
 .detail-section--drawing, .form-section--drawing { background: #fbfaf7; }
-.detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; margin: 0; border: 1px solid #e4eaf0; border-radius: 10px; background: #e4eaf0; }
-.detail-grid > div { padding: 14px 16px; background: #fff; }
+.detail-grid { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; }
+.detail-grid > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 24px; padding: 14px 16px; border-radius: 8px; background: #f3f8f6; }
 .detail-grid dt, .requirement-grid dt { margin-bottom: 6px; color: #718096; font-size: 12px; }
+.detail-grid dt { margin-bottom: 0; }
+.detail-grid dd { font-weight: 600; }
 .detail-grid dd, .requirement-grid dd { margin: 0; color: #203a53; line-height: 1.65; overflow-wrap: anywhere; }
 .drawing-file { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border: 1px solid #dfc693; border-radius: 12px; background: #fff; color: #6f4d14; text-decoration: none; }
 .drawing-file + .drawing-file { margin-top: 8px; }

@@ -1,0 +1,38 @@
+// 延续项目、合同页面的主题、标题尺度、卡片和紧凑表格。
+.freight-page { min-width: 0; padding: 4px 4px 28px; color: var(--ui-text); background: var(--ui-canvas); }
+.freight-hero { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 16px; padding: 24px; border: 1px solid var(--ui-border); border-left: 4px solid var(--ui-navy-900); border-radius: var(--ui-radius-lg); background: var(--ui-surface); box-shadow: var(--ui-shadow-card); }
+.freight-eyebrow { margin: 0; color: var(--ui-gold-700); font-size: 11px; font-weight: 700; letter-spacing: .12em; }
+.freight-title { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+.freight-icon { display: inline-flex; width: 48px; height: 48px; flex: 0 0 48px; align-items: center; justify-content: center; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); color: var(--ui-gold-700); background: var(--ui-gold-050); }
+.freight-hero h1 { margin: 0; color: var(--ui-navy-950); font-size: 30px; line-height: 1.2; }
+.freight-hero p:not(.freight-eyebrow) { margin: 7px 0 0; color: var(--ui-text-secondary); font-size: 13px; }
+.freight-actions { display: flex; flex-shrink: 0; gap: 10px; }
+.freight-card { border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); box-shadow: var(--ui-shadow-card); overflow: hidden; }
+.freight-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 0; }
+.freight-section-heading h2, .freight-section-heading h3, .freight-list-heading h2 { margin: 0; color: var(--ui-navy-900); font-size: 17px; }
+.freight-section-heading span, .freight-note { color: var(--ui-text-secondary); font-size: 12px; }
+.freight-filter :deep(.el-form-item) { margin-right: 18px; margin-bottom: 15px; }
+.freight-list-heading { display: flex; align-items: center; justify-content: space-between; padding: 20px 22px; border-bottom: 1px solid var(--ui-border); }
+.freight-list-heading h2 { margin-top: 5px; }
+.freight-list-heading > span { color: var(--ui-text-secondary); font-size: 12px; }
+.freight-list-heading strong { color: var(--ui-navy-950); font-size: 24px; }
+.freight-table :deep(th.el-table__cell) { height: 44px; color: var(--ui-navy-800); font-size: 12px; }
+.freight-table :deep(td.el-table__cell) { height: 48px; font-size: 13px; }
+.freight-table :deep(.cell) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.freight-pagination { display: flex; justify-content: flex-end; padding: 16px 20px; border-top: 1px solid var(--ui-border); }
+.freight-pagination :deep(.pagination-container) { margin: 0; }
+.freight-error { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; color: var(--ui-danger); }
+.freight-intro { padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid var(--ui-border); }
+.freight-intro h3 { margin: 6px 0; color: var(--ui-navy-900); font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.freight-intro p { margin: 0; color: var(--ui-text-secondary); font-size: 12px; line-height: 1.7; }
+.freight-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 16px; }
+.freight-allocation-total { display: flex; justify-content: flex-end; gap: 28px; margin-top: 16px; padding: 14px 16px; border-radius: var(--ui-radius-md); color: var(--ui-navy-900); background: var(--ui-gold-050); font-variant-numeric: tabular-nums; }
+.freight-difference { color: var(--ui-danger); }
+.freight-detail { min-height: 80px; }
+@media (max-width: 768px) {
+  .freight-hero { flex-direction: column; align-items: flex-start; padding: 20px; }
+  .freight-hero h1 { font-size: 25px; }
+  .freight-form-grid { grid-template-columns: 1fr; }
+  .freight-allocation-total { flex-wrap: wrap; gap: 10px; }
+  .freight-pagination { overflow-x: auto; justify-content: flex-start; }
+}

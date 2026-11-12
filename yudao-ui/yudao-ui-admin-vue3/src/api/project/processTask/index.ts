@@ -8,6 +8,14 @@ export interface ProjectProcessTaskPageReqVO extends PageParam {
 }
 
 export interface ProjectProcessTaskVO {
+  additionalLaborAmount?: string
+  totalLaborAmount?: string
+  initialLaborAmount?: string
+  targetQty?: string
+  reportedQty?: string
+  remainingQty?: string
+  quantitySummaryError?: string
+  projectType?: 'REPAIR' | 'PROCESS'
   projectName?: string
   id: string
   projectId: string
@@ -28,11 +36,16 @@ export interface ProjectProcessTaskVO {
   finishTime?: string
   planStartDate?: string | null
   planFinishDate?: string | null
+  overdue?: boolean | null
+  overdueDays?: number | null
   customData?: Record<string, unknown>
   remark?: string
 }
 
 export interface ProjectProcessTaskAssignmentReqVO {
+  additionalLaborAmount?: string
+  feeDate?: string
+  requestId?: string
   id: string
   ownerDeptId: string
   ownerUserId: string
