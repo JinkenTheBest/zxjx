@@ -1,6 +1,6 @@
 <template>
   <el-badge
-    v-if="failed || (count !== undefined && count > 0)"
+    v-if="authorized && (failed || (count !== undefined && count > 0))"
     class="acceptance-pending-badge"
     :value="failed ? '?' : count"
     :max="99"
@@ -19,7 +19,11 @@ import { useEmitt } from '@/hooks/web/useEmitt'
 
 const userStore = useUserStore()
 const route = useRoute()
-const authorized = computed(() => userStore.getPermissions.has('*:*:*') || userStore.getPermissions.has('project:acceptance-application:query'))
+const authorized = computed(() => {
+  const permissions = userStore.getPermissions
+  return permissions.has('*:*:*') || (permissions.has('project:acceptance-application:query')
+    && permissions.has('project:acceptance-application:process'))
+})
 const { emitter } = useEmitt()
 const count = ref<number>()
 const failed = ref(false)

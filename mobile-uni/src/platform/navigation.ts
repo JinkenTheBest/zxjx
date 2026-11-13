@@ -1,5 +1,19 @@
 export const AUTH_ENTRY_PATH = '/pages/login/index?expired=1'
 
+export const customNavigationPadding = (spacingRpx: number): { paddingTop: string } | undefined => {
+  // #ifdef MP-WEIXIN
+  const statusBarHeight = uni.getWindowInfo().statusBarHeight || 0
+  const capsule = uni.getMenuButtonBoundingClientRect()
+  const navigationBottom = capsule && capsule.top >= statusBarHeight && capsule.bottom > capsule.top
+    ? capsule.bottom
+    : statusBarHeight + 44
+  return { paddingTop: `calc(${navigationBottom}px + ${spacingRpx}rpx)` }
+  // #endif
+  // #ifndef MP-WEIXIN
+  return undefined
+  // #endif
+}
+
 export const navigateTo = (url: string): Promise<void> => new Promise((resolve, reject) => {
   uni.navigateTo({
     url,

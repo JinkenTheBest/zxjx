@@ -155,7 +155,7 @@ const runAction = async (action: 'approve' | 'reject') => {
       }
     }
     const failure = error instanceof Error ? error.message : '操作失败，请重试'
-    actionError.value = `审批${actionLabel}：${failure}`
+    actionError.value = `${action === 'approve' ? '提交审批' : '审批驳回'}：${failure}`
   } finally {
     submitting.value = false
     activeAction.value = undefined

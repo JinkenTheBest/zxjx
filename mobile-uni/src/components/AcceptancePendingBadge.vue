@@ -6,8 +6,12 @@ import { authState } from '@/stores/auth'
 
 const total = ref<number>()
 const failed = ref(false)
-const authorized = computed(() => !!authState.token && authState.ready
-  && (authState.permissions.includes('*:*:*') || authState.permissions.includes('project:acceptance-application:query')))
+const authorized = computed(() => {
+  if (!authState.token || !authState.ready) return false
+  const permissions = authState.permissions
+  return permissions.includes('*:*:*') || (permissions.includes('project:acceptance-application:query')
+    && permissions.includes('project:acceptance-application:process'))
+})
 const label = computed(() => failed.value ? '待检验数量暂不可用' : `待检验 ${total.value} 项`)
 let active = true
 let disposed = false
@@ -64,7 +68,7 @@ onBeforeUnmount(() => { disposed = true; pause() })
 </script>
 
 <template>
-  <text v-if="failed || (total !== undefined && total > 0)" class="acceptance-badge" :class="{ 'acceptance-badge--failed': failed }" :aria-label="label">{{ failed ? '?' : (total ?? 0) > 99 ? '99+' : total }}</text>
+  <text v-if="authorized && (failed || (total !== undefined && total > 0))" class="acceptance-badge" :class="{ 'acceptance-badge--failed': failed }" :aria-label="label">{{ failed ? '?' : (total ?? 0) > 99 ? '99+' : total }}</text>
 </template>
 
 <style scoped>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
+defineOptions({ options: { virtualHost: true } })
+
 const props = defineProps<{ name: string }>()
 const source = computed(() => `/static/icons/${props.name}.png`)
 </script>

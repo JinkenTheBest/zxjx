@@ -324,6 +324,10 @@ onUnload(() => { disposed = true; generation++; ready.value = false; materialWar
 </template>
 
 <style scoped>
+.section-head > .mini-button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .warehouse-notice,.warehouse-stock{display:flex;align-items:flex-start;flex-direction:column;gap:14rpx}.warehouse-notice{margin-top:18rpx}.warehouse-stock{color:var(--zx-color-muted);font-size:23rpx;line-height:1.6}.warehouse-stock .mini-button,.warehouse-notice .mini-button{height:54rpx;line-height:52rpx}
 .application-form{padding-bottom:calc(42rpx + env(safe-area-inset-bottom))}.section-head,.line-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18rpx}.section-head>view{display:flex;min-width:0;flex-direction:column;gap:5rpx}.section-note{color:var(--zx-color-muted);font-size:19rpx;font-weight:500;line-height:1.45}.mini-button,.line-head button{height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid var(--zx-color-border);border-radius:13rpx;background:#fff;color:var(--zx-color-primary-dark);font-size:20rpx;line-height:56rpx}.line-card{display:flex;flex-direction:column;gap:18rpx;margin-top:18rpx;padding:22rpx;border:1rpx solid var(--zx-color-border);border-radius:20rpx;background:#f9fbfc}.line-head{align-items:center}.line-head>text{color:var(--zx-color-title);font-size:23rpx;font-weight:800}.line-head button{border:0;background:var(--zx-color-danger-soft);color:var(--zx-color-danger)}.line-head button[disabled]{opacity:.38}.pricing-note{display:flex;flex-direction:column;gap:5rpx;padding:20rpx;border-radius:16rpx;background:#fff6df}.pricing-note text:first-child{color:#9a5a00;font-size:24rpx;font-weight:850}.pricing-note text:last-child{color:#8c6b35;font-size:20rpx;line-height:1.5}
 </style>

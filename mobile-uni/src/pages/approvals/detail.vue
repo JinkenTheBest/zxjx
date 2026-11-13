@@ -31,6 +31,7 @@ const error = ref('')
 const readonly = ref(false)
 const handled = ref(false)
 const pricingBusy = ref(false)
+const pricingError = ref('')
 let loadSequence = 0
 const application = computed(() => detail.value?.application)
 const stockCost = computed(() => detail.value?.stockCostAdjustment)
@@ -64,6 +65,7 @@ const load = async (readLatestTask = false) => {
   const sequence = ++loadSequence
   loading.value = true
   error.value = ''
+  pricingError.value = ''
   detail.value = undefined
   try {
     if (!await requireSession() || !processInstanceId.value) return false
@@ -92,17 +94,23 @@ const invalidate = () => { loadSequence += 1; loading.value = true }
 onHide(invalidate)
 onUnload(invalidate)
 
-const savePricing = async (showSuccess = true): Promise<boolean> => {
+const savePricing = async (standalone = true): Promise<boolean> => {
   if (!canPrice.value || pricingBusy.value) return false
+  error.value = ''
+  pricingError.value = ''
+  const feedback = standalone ? pricingError : error
   const validation = purchasePricingError(purchaseItems.value)
-  if (validation) { error.value = validation; return false }
+  if (validation) { feedback.value = validation; return false }
   pricingBusy.value = true
   try {
     await savePurchasePricing({ taskId: taskId.value, items: purchaseItems.value.map((item) => ({ id: item.id || '', unitPrice: String(item.unitPrice || '') })) })
     if (!await load()) return false
-    if (showSuccess) uni.showToast({ title: '采购价格已保存', icon: 'success' })
+    if (standalone) uni.showToast({ title: '采购价格已保存', icon: 'success' })
     return true
-  } catch (reasonValue) { error.value = reasonValue instanceof Error ? reasonValue.message : '采购节点定价：保存失败，请重试'; return false }
+  } catch (reasonValue) {
+    feedback.value = reasonValue instanceof Error ? reasonValue.message : '采购节点定价：保存失败，请重试'
+    return false
+  }
   finally { pricingBusy.value = false }
 }
 
@@ -117,7 +125,7 @@ const finish = async (message: string) => {
   await load(true)
 }
 
-const handleActionFailure = async (cause: unknown, action: string, sequence: number) => {
+const handleActionFailure = async (cause: unknown, fallback: string, sequence: number) => {
   if (sequence !== loadSequence) return
   if (cause instanceof BusinessRequestError
     && (cause.code === TASK_NOT_EXISTS || cause.code === PROCESS_INSTANCE_NOT_EXISTS
@@ -129,7 +137,7 @@ const handleActionFailure = async (cause: unknown, action: string, sequence: num
       return
     }
   }
-  error.value = cause instanceof Error ? cause.message : `审批${action}：操作失败，请重试`
+  error.value = cause instanceof Error ? cause.message : fallback
 }
 
 const approve = async () => {
@@ -139,12 +147,12 @@ const approve = async () => {
   let sequence = loadSequence
   try {
     if (detail.value?.canPricePurchase && !await savePricing(false)) return
-    if (!isTodo.value) { error.value = '审批通过：当前任务已变化，请返回列表查看最新待办'; return }
+    if (!isTodo.value) { error.value = '提交审批：当前任务已变化，请返回列表查看最新待办'; return }
     sequence = loadSequence
     const approved = await approveApprovalTask({ id: taskId.value, reason: reason.value.trim() })
-    if (approved !== true) throw new Error('审批通过：未确认办理结果，请重新读取详情')
+    if (approved !== true) throw new Error('提交审批：未确认办理结果，请重新读取详情')
     if (sequence === loadSequence) await finish('审批已通过')
-  } catch (cause) { await handleActionFailure(cause, '通过', sequence) }
+  } catch (cause) { await handleActionFailure(cause, '提交审批失败，请重试', sequence) }
   finally { busy.value = false }
 }
 
@@ -158,7 +166,7 @@ const reject = async () => {
     const rejected = await rejectApprovalTask({ id: taskId.value, reason: reason.value.trim() })
     if (rejected !== true) throw new Error('审批拒绝：未确认办理结果，请重新读取详情')
     if (sequence === loadSequence) await finish('审批已拒绝')
-  } catch (cause) { await handleActionFailure(cause, '拒绝', sequence) }
+  } catch (cause) { await handleActionFailure(cause, '提交驳回失败，请重试', sequence) }
   finally { busy.value = false }
 }
 </script>
@@ -199,6 +207,7 @@ const reject = async () => {
           <view class="pricing-row__amount"><text>总额</text><text>{{ purchaseLineAmount(item) }} 元</text></view>
         </view>
         <view class="pricing-row__amount"><text>采购总金额（汇总后四舍五入）</text><text>{{ purchaseTotalAmount(purchaseItems) }} 元</text></view>
+        <text v-if="pricingError" class="form-error" role="alert">{{ pricingError }}</text>
         <button v-if="canPrice" class="secondary-submit" :disabled="busy || pricingBusy" @click="savePricing()">保存采购价格</button>
       </view>
       <view v-if="stockCost" class="form-card zx-card cost-flow">
@@ -207,17 +216,22 @@ const reject = async () => {
       </view>
       <ApprovalTimeline v-else :nodes="detail.approvalDetail?.activityNodes" :status="detail.approvalDetail?.status" />
       <view v-if="!isTodo" class="approval-readonly">{{ readonly || handled ? '该任务已办理，当前为只读详情。' : '当前没有可办理的任务，请查看审批流程中的最新进度。' }}</view>
-      <view :class="stockCost && isTodo ? 'form-card zx-card cost-action-card' : ''">
-      <text v-if="stockCost && isTodo" class="form-card__title">审批操作 · {{ stockCost.status === 'warehouse_pending' ? '仓库核对' : '财务审核入账' }}</text>
-      <text v-if="error" class="form-error">{{ error }}</text>
-      <label v-if="isTodo" class="form-field"><text>审批意见{{ detail.canPricePurchase ? '（价格保存后通过）' : '' }}</text><textarea v-model="reason" placeholder="拒绝时必须填写原因" /></label>
-      </view>
+      <text v-if="error && !isTodo" class="form-error" role="alert">{{ error }}</text>
       <template v-if="isTodo">
-        <view class="approval-action-space" />
-        <view class="approval-action-bar"><view class="approval-action-bar__inner">
-          <button v-if="canReject" class="approval-action approval-action--reject" :disabled="busy || pricingBusy" @click="reject">驳回</button>
-          <button v-if="canApprove" class="approval-action approval-action--approve" :disabled="busy || pricingBusy" @click="approve">{{ busy ? '正在提交…' : pricingBusy ? '正在保存价格…' : stockCost?.status === 'warehouse_pending' ? '核对通过' : stockCost?.status === 'finance_pending' ? '审核入账' : '同意审批' }}</button>
-        </view></view>
+        <view :class="stockCost ? 'form-card zx-card cost-action-card' : ''">
+          <text v-if="stockCost" class="form-card__title">审批操作 · {{ stockCost.status === 'warehouse_pending' ? '仓库核对' : '财务审核入账' }}</text>
+          <label class="form-field"><text>审批意见{{ detail.canPricePurchase ? '（价格保存后通过）' : '' }}</text><textarea v-model="reason" placeholder="拒绝时必须填写原因" /></label>
+        </view>
+        <view class="approval-action-space" :class="{ 'approval-action-space--error': error }" />
+        <view class="approval-action-bar">
+          <view class="approval-action-bar__inner">
+            <view v-if="error" class="form-error approval-action-error" role="alert">{{ error }}</view>
+            <view class="approval-action-buttons">
+              <button v-if="canReject" class="approval-action approval-action--reject" :disabled="busy || pricingBusy" @click="reject">驳回</button>
+              <button v-if="canApprove" class="approval-action approval-action--approve" :disabled="busy || pricingBusy" @click="approve">{{ busy ? '正在提交…' : pricingBusy ? '正在保存价格…' : stockCost?.status === 'warehouse_pending' ? '核对通过' : stockCost?.status === 'finance_pending' ? '审核入账' : '同意审批' }}</button>
+            </view>
+          </view>
+        </view>
       </template>
     </template>
   </view>
@@ -227,8 +241,11 @@ const reject = async () => {
 .cost-flow__toggle{display:flex;justify-content:space-between;align-items:center;gap:16rpx;min-height:88rpx;margin:0;padding:8rpx 0;background:transparent;border-radius:0;color:var(--zx-color-title);text-align:left;font-size:26rpx;font-weight:600;line-height:1.5}.cost-flow__toggle::after{border:0}.cost-flow__toggle>text:last-child{flex-shrink:0;font-size:23rpx;color:var(--zx-color-primary-dark)}.secondary-page.secondary-page .cost-action-card{border-top:6rpx solid var(--zx-color-primary);margin-top:30rpx}.cost-action-card .form-field{margin-bottom:0}
 .business-card__title.cost-approval-title{white-space:normal;overflow-wrap:anywhere;line-height:1.5}
 .approval-action-space{height:calc(130rpx + env(safe-area-inset-bottom))}
+.approval-action-space--error{height:calc(310rpx + env(safe-area-inset-bottom))}
 .approval-action-bar{position:fixed;z-index:80;right:0;bottom:0;left:0;pointer-events:none}
-.approval-action-bar__inner{display:flex;gap:20rpx;width:100%;max-width:520px;box-sizing:border-box;margin:0 auto;padding:22rpx 28rpx calc(22rpx + env(safe-area-inset-bottom));border-top:1rpx solid var(--zx-color-border);background:var(--zx-color-canvas)}
+.approval-action-bar__inner{width:100%;max-width:520px;box-sizing:border-box;margin:0 auto;padding:22rpx 28rpx calc(22rpx + env(safe-area-inset-bottom));border-top:1rpx solid var(--zx-color-border);background:var(--zx-color-canvas)}
+.approval-action-error{box-sizing:border-box;max-height:166rpx;margin:0 0 14rpx;padding:14rpx 18rpx;overflow-y:auto;overflow-wrap:anywhere;pointer-events:auto}
+.approval-action-buttons{display:flex;gap:20rpx}
 .approval-action{display:flex;flex:1;align-items:center;justify-content:center;min-width:0;height:96rpx;margin:0;padding:0 20rpx;border-radius:18rpx;font-size:29rpx;font-weight:600;line-height:1.4;pointer-events:auto}
 .approval-action::after{border:0}
 .approval-action--reject{border:2rpx solid var(--zx-color-danger);background:var(--zx-color-danger-soft);color:var(--zx-color-danger)}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { navigateBack } from '@/platform/navigation'
+import { customNavigationPadding, navigateBack } from '@/platform/navigation'
 
 const props = withDefaults(defineProps<{
   title: string
@@ -15,6 +15,7 @@ const eyebrowNames: Record<string,string> = {
   'CONTRACTS':'合同档案','CONTRACT DETAIL':'合同档案','CUSTOMERS':'客户档案','CUSTOMER PROFILE':'客户档案','CUSTOMER FORM':'客户档案','COST DETAIL':'公司财务','MANUAL COST':'公司财务','COMPANY COST':'公司财务','FREIGHT':'运费管理','FREIGHT DETAIL':'运费管理','FREIGHT FORM':'运费管理','PROCESS':'生产执行','MY PROCESS':'生产执行','PROCESS TASK':'生产执行','PROCESS TEMPLATE':'生产准备','DISPATCH HISTORY':'生产调度','PROJECTS':'项目管理','TECHNICAL':'生产准备','REPAIR LABOR':'维修工费','REPAIR LABOR DETAIL':'维修工费','REPAIR LABOR FORM':'维修工费','WORK REPORT':'现场报工','WORK REPORTS':'现场报工','ACCOUNT PROFILE':'个人中心'
 }
 const eyebrowLabel = computed(() => eyebrowNames[props.eyebrow] || props.eyebrow)
+const navigationPadding = customNavigationPadding(12)
 
 const goBack = async () => {
   if (props.backAction) { props.backAction(); return }
@@ -27,7 +28,7 @@ const goBack = async () => {
 </script>
 
 <template>
-  <view class="page-header">
+  <view class="page-header" :style="navigationPadding">
     <button v-if="back" class="page-header__back zx-pressable" aria-label="返回" @click="goBack">‹</button>
     <view class="page-header__copy">
       <text v-if="eyebrowLabel" class="page-header__eyebrow">{{ eyebrowLabel }}</text>

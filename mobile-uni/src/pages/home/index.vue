@@ -12,7 +12,7 @@ import { getApprovalTodoTotal, getMyProcessTotal, getMyWorkReportTotal, getPendi
 import { availableRoutedBusinessEntries, type RoutedBusinessEntry } from '@/domain/businessMenuCatalog'
 import { decidePermission } from '@/platform/permissions'
 import { requireSession } from '@/platform/pageAccess'
-import { navigateTo, resetTo } from '@/platform/navigation'
+import { customNavigationPadding, navigateTo, resetTo } from '@/platform/navigation'
 import { authState, refreshAuth } from '@/stores/auth'
 
 type MetricState = { status: 'loading' | 'ready' | 'error'; total?: number; error?: string }
@@ -22,6 +22,7 @@ const metrics = reactive<Record<'process' | 'report' | 'approval' | 'handover', 
 })
 const dashboardState = reactive<DashboardState>({ status: 'idle' })
 const pageError = ref('')
+const navigationPadding = customNavigationPadding(28)
 const now = new Date()
 const greeting = now.getHours() < 12 ? '早上好' : now.getHours() < 18 ? '下午好' : '晚上好'
 const today = `${now.getMonth() + 1}月${now.getDate()}日 星期${'日一二三四五六'[now.getDay()]}`
@@ -84,7 +85,7 @@ onShow(load)
 </script>
 
 <template>
-  <view class="app-page home-page">
+  <view class="app-page home-page" :style="navigationPadding">
     <view class="zx-page-shell">
       <view class="home-hero zx-motion">
         <view class="home-hero__content"><text class="home-hero__date">{{ today }}</text><text class="home-hero__title">{{ greeting }}，现场工作台</text><text class="home-hero__desc">聚焦今天的工序推进、业务申请与待办审批。</text></view>

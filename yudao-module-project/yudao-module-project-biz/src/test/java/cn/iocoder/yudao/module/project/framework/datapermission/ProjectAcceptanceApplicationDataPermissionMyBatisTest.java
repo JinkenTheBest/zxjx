@@ -32,7 +32,10 @@ import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.jdbc.SqlMergeMode;
 
 import javax.annotation.Resource;
+import java.sql.Timestamp;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -132,6 +135,50 @@ class ProjectAcceptanceApplicationDataPermissionMyBatisTest extends BaseDbUnitTe
             assertNull(applicationMapper.selectById(HIDDEN_APPLICATION_ID));
             assertNull(applicationMapper.selectByIdForUpdate(HIDDEN_APPLICATION_ID));
         }
+    }
+
+    @Test
+    void sharedPagePutsProcessableApplicationsFirstBeforePagination() {
+        updateApplication(VISIBLE_APPLICATION_ID, "completed", "2026-11-12 12:00:00");
+        updateApplication(HIDDEN_APPLICATION_ID, "submitted", "2026-11-13 12:00:00");
+        insertApplication(103L, VISIBLE_PROJECT_ID);
+        updateApplication(103L, "submitted", "2026-11-10 12:00:00");
+        insertApplication(104L, VISIBLE_PROJECT_ID);
+        updateApplication(104L, "processing", "2026-11-11 12:00:00");
+        insertApplication(105L, VISIBLE_PROJECT_ID);
+        updateApplication(105L, "submitted", "2026-11-11 12:00:00");
+        insertApplication(106L, VISIBLE_PROJECT_ID);
+        updateApplication(106L, "draft", "2026-11-09 12:00:00");
+        when(permissionApi.getDeptDataPermission(eq(USER_ID)))
+                .thenReturn(new DeptDataPermissionRespDTO().setAll(false)
+                        .setDeptIds(Collections.singleton(10L)).setSelf(false));
+        LoginUser loginUser = new LoginUser().setId(USER_ID).setUserType(UserTypeEnum.ADMIN.getValue());
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(loginUser);
+            security.when(SecurityFrameworkUtils::skipPermissionCheck).thenReturn(false);
+
+            ProjectAcceptanceApplicationPageReqVO pageReqVO = new ProjectAcceptanceApplicationPageReqVO();
+            pageReqVO.setPageSize(3);
+            assertEquals(Arrays.asList(105L, 104L, 103L), applicationMapper.selectPage(pageReqVO).getList()
+                    .stream().map(ProjectAcceptanceApplicationDO::getId).collect(Collectors.toList()));
+            assertEquals(5L, applicationMapper.selectPage(pageReqVO).getTotal());
+            assertEquals(VISIBLE_APPLICATION_ID, applicationMapper.selectPage(pageReqVO, 30L).getList().get(0).getId());
+
+            pageReqVO.setPageNo(2);
+            assertEquals(Arrays.asList(VISIBLE_APPLICATION_ID, 106L), applicationMapper.selectPage(pageReqVO).getList()
+                    .stream().map(ProjectAcceptanceApplicationDO::getId).collect(Collectors.toList()));
+
+            pageReqVO.setPageNo(1);
+            pageReqVO.setStatus("submitted");
+            assertEquals(Arrays.asList(105L, 103L), applicationMapper.selectPage(pageReqVO).getList()
+                    .stream().map(ProjectAcceptanceApplicationDO::getId).collect(Collectors.toList()));
+        }
+    }
+
+    private void updateApplication(long id, String status, String applyTime) {
+        jdbcTemplate.update("UPDATE project_acceptance_application SET status = ?, apply_time = ? WHERE id = ?",
+                status, Timestamp.valueOf(applyTime), id);
     }
 
     private void insertApplication(long id, long projectId) {

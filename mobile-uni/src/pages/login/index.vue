@@ -4,12 +4,13 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 
 import { clearAuthState, loginAccount } from '@/stores/auth'
 import { hasSession } from '@/platform/session'
-import { resetTo } from '@/platform/navigation'
+import { customNavigationPadding, resetTo } from '@/platform/navigation'
 
 const form = reactive({ username: '', password: '' })
 const loading = ref(false)
 const error = ref('')
 const expired = ref(false)
+const navigationPadding = customNavigationPadding(48)
 const canSubmit = computed(() => Boolean(form.username.trim() && form.password && !loading.value))
 
 onLoad((query) => {
@@ -41,7 +42,7 @@ const submit = async () => {
 </script>
 
 <template>
-  <view class="login-page">
+  <view class="login-page" :style="navigationPadding">
     <view class="login-brand zx-motion">
       <view class="login-brand__mark">ZX</view>
       <view><text class="login-brand__name">智造项目审批平台</text><text class="login-brand__sub">移动现场协同</text></view>

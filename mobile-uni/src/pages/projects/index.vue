@@ -2,7 +2,7 @@
 import BusinessDatePicker from '@/components/BusinessDatePicker.vue'
 import FloatingAction from '@/components/FloatingAction.vue'
 import ProcessProgress from '@/components/ProcessProgress.vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { onBackPress, onLoad } from '@dcloudio/uni-app'
 
 import {
@@ -22,9 +22,11 @@ import { useProjectLeaveGuard } from '@/platform/useProjectLeaveGuard'
 
 type Mode = 'list' | 'form'
 type ProjectForm = ProjectSave & { customEntries: CustomFieldEntry[] }
+type RequiredField = 'projectName' | 'customerId' | 'productQty'
 const PAGE_SIZE = 10
 const mode = ref<Mode>('list'), rows = ref<Project[]>([]), total = ref(0), pageNo = ref(1), keyword = ref('')
 const loading = ref(false), saving = ref(false), error = ref(''), formError = ref('')
+const fieldError = ref<{ field: RequiredField; message: string }>()
 const customers = ref<SimpleOption[]>([]), quantityLocked = ref(false)
 const blank = (): ProjectForm => ({ projectName: '', projectType: 'REPAIR', customerId: '', productQty: '1', productUnit: '台', status: 'opened', returnToFactoryDate: null, customEntries: [] })
 const form = ref<ProjectForm>(blank())
@@ -43,10 +45,19 @@ const load = async () => {
   catch (reason) { error.value = reason instanceof Error ? reason.message : '项目列表读取：加载失败' }
   finally { loading.value = false }
 }
-const openCreate = async () => { formError.value = ''; form.value = blank(); quantityLocked.value = false; await loadCustomers(); formBaseline.value = JSON.stringify(form.value); mode.value = 'form' }
+const openCreate = async () => {
+  formError.value = ''
+  fieldError.value = undefined
+  form.value = blank()
+  quantityLocked.value = false
+  await loadCustomers()
+  formBaseline.value = JSON.stringify(form.value)
+  mode.value = 'form'
+}
 const loadCustomers = async () => { if (!customers.value.length) customers.value = await getCustomers() }
 const openEdit = async (id: string) => {
   formError.value = ''
+  fieldError.value = undefined
   try {
     const item = await getProject(id); await loadCustomers(); quantityLocked.value = item.processQuantityLocked === true
     const contractAmount = String(item.contractAmount ?? '').trim()
@@ -56,11 +67,32 @@ const openEdit = async (id: string) => {
   } catch (reason) { error.value = reason instanceof Error ? reason.message : '项目读取：加载失败' }
 }
 const openDetail = async (id: string) => { try { await navigateTo(`/pages/projects/detail?id=${encodeURIComponent(id)}`) } catch { error.value = '项目详情页面打开失败，请重试' } }
+
+const clearFieldError = (field: RequiredField) => {
+  if (fieldError.value?.field === field) fieldError.value = undefined
+}
+
+const showFieldError = async (field: RequiredField, message: string) => {
+  fieldError.value = { field, message }
+  await nextTick()
+  if (mode.value !== 'form' || fieldError.value?.field !== field) return
+  uni.pageScrollTo({
+    selector: `#project-field-${field}`,
+    duration: 200,
+    fail: () => uni.showToast({ title: message, icon: 'none' })
+  })
+}
+
 const save = async () => {
   if (saving.value) return
-  if (!form.value.projectName.trim() || !form.value.customerId || Number(form.value.productQty) <= 0) { formError.value = '项目保存：请填写项目名称、客户和大于0的产品数量'; return }
+  formError.value = ''
+  if (!form.value.projectName.trim()) return showFieldError('projectName', '请输入项目名称')
+  if (!form.value.customerId) return showFieldError('customerId', '请选择客户')
+  const quantity = Number(form.value.productQty)
+  if (!Number.isFinite(quantity) || quantity <= 0) return showFieldError('productQty', '产品数量必须大于 0')
+  fieldError.value = undefined
   const contractAmount = String(form.value.contractAmount ?? '').trim()
-  saving.value = true; formError.value = ''
+  saving.value = true
   const { customEntries, ...values } = form.value
   const data: ProjectSave = { ...values, contractAmount: contractAmount || undefined, returnToFactoryDate: values.returnToFactoryDate || null, projectName: form.value.projectName.trim(), customData: fromCustomEntries(customEntries) }
   try { if (data.id) await updateProject(data as ProjectSave & { id: string }); else await createProject(data); uni.showToast({ title: '项目已保存', icon: 'success' }); mode.value = 'list'; await load() }
@@ -74,11 +106,16 @@ const backToList = async () => {
     try {
       const discard = await new Promise<boolean>((resolve, reject) => uni.showModal({
         title: '项目尚未保存', content: '离开后本次填写的内容将丢弃，是否继续？',
-        confirmText: '放弃并离开', cancelText: '继续填写',
-        success: result => resolve(result.confirm), fail: () => reject(new Error('项目返回：未能打开离开确认，请重试'))
+        confirmText: '放弃离开', cancelText: '继续填写',
+        success: result => resolve(result.confirm), fail: reject
       }))
       if (!discard || saving.value) return
-    } catch (reason) { formError.value = reason instanceof Error ? reason.message : '项目返回：确认失败'; return }
+    } catch (reason) {
+      const message = '项目返回：未能打开离开确认，请重试'
+      console.error(message, reason)
+      uni.showToast({ title: message, icon: 'none' })
+      return
+    }
     finally { leavePromptOpen.value = false }
   }
   mode.value = 'list'; formError.value = ''
@@ -123,12 +160,24 @@ onMounted(() => { if (allowed.value === 'allowed') void load() })
     <template v-else-if="mode === 'form'">
       
       <view class="form-card zx-card"><text class="form-card__title">项目与产品</text>
-        <label class="form-field"><text>项目名称 *</text><input v-model="form.projectName" maxlength="100" placeholder="请输入项目名称" /></label>
+        <label id="project-field-projectName" class="form-field">
+          <text>项目名称 *</text>
+          <input v-model="form.projectName" maxlength="100" placeholder="请输入项目名称" @input="clearFieldError('projectName')" />
+          <view v-if="fieldError?.field === 'projectName'" class="project-field-error">{{ fieldError.message }}</view>
+        </label>
         <label class="form-field"><text>项目类型 *</text><BusinessPicker v-model="form.projectType" :options="projectTypes" /></label>
-        <label class="form-field"><text>客户 *</text><BusinessPicker v-model="form.customerId" :options="customerOptions" placeholder="请选择客户" /></label>
+        <label id="project-field-customerId" class="form-field">
+          <text>客户 *</text>
+          <BusinessPicker v-model="form.customerId" :options="customerOptions" placeholder="请选择客户" @update:model-value="clearFieldError('customerId')" />
+          <view v-if="fieldError?.field === 'customerId'" class="project-field-error">{{ fieldError.message }}</view>
+        </label>
         <label class="form-field"><text>产品名称</text><input v-model="form.productName" placeholder="可不填写名称" /></label>
         <label class="form-field"><text>规格型号</text><input v-model="form.specModel" /></label>
-        <label class="form-field"><text>产品数量 *</text><input v-model="form.productQty" type="number" :disabled="quantityLocked" :placeholder="quantityLocked ? '已生成工序，数量已锁定' : '请输入数量'" /></label>
+        <label id="project-field-productQty" class="form-field">
+          <text>产品数量 *</text>
+          <input v-model="form.productQty" type="number" :disabled="quantityLocked" :placeholder="quantityLocked ? '已生成工序，数量已锁定' : '请输入数量'" @input="clearFieldError('productQty')" />
+          <view v-if="fieldError?.field === 'productQty'" class="project-field-error">{{ fieldError.message }}</view>
+        </label>
         <label class="form-field"><text>产品单位</text><input v-model="form.productUnit" /></label>
       </view>
       <view class="form-card zx-card"><text class="form-card__title">计划与合同</text>
@@ -149,4 +198,9 @@ onMounted(() => { if (allowed.value === 'allowed') void load() })
 
 <style scoped lang="scss">
 .picker-like{display:flex;height:82rpx;align-items:center;padding:0 22rpx;border:1rpx solid var(--zx-color-border);border-radius:16rpx;background:#fff;color:var(--zx-color-title);font-size:25rpx}.custom-title{margin-top:26rpx}.repair-form{margin-top:20rpx;padding-top:4rpx;border-top:1rpx solid var(--zx-color-border)}
+.project-field-error {
+  color: var(--zx-color-danger);
+  font-size: 24rpx;
+  line-height: 1.5;
+}
 </style>

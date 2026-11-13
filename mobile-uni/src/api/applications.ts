@@ -351,7 +351,7 @@ export const getApprovalTaskDetail = async (processInstanceId: string, taskId?: 
 }
 
 export const approveApprovalTask = (data: { id: string; reason: string }) => request<boolean>({
-  url: '/project/approval/task/approve', method: 'PUT', data, businessNode: '审批通过', preventDuplicate: true
+  url: '/project/approval/task/approve', method: 'PUT', data, businessNode: '提交审批', preventDuplicate: true
 })
 
 export const rejectApprovalTask = (data: { id: string; reason: string }) => request<boolean>({

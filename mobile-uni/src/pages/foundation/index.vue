@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import BusinessState from '@/components/BusinessState.vue'
+import { customNavigationPadding } from '@/platform/navigation'
 
 type DemoState = 'normal' | 'loading' | 'empty' | 'error' | 'denied' | 'submitting'
 type DemoSection = 'workbench' | 'process' | 'report' | 'approval'
@@ -9,6 +10,7 @@ const activeSection = ref<DemoSection>('workbench')
 const activeState = ref<DemoState>('normal')
 const reportQuantity = ref('12')
 const supplementalExpanded = ref(false)
+const navigationPadding = customNavigationPadding(28)
 
 const sections: Array<{ key: DemoSection; label: string; index: string }> = [
   { key: 'workbench', label: '工作台', index: '01' },
@@ -45,7 +47,7 @@ const submitPreview = () => {
 </script>
 
 <template>
-  <view class="foundation-page">
+  <view class="foundation-page" :style="navigationPadding">
     <view class="hero zx-motion">
       <view class="hero__topline">
         <view class="brand-mark" aria-hidden="true">

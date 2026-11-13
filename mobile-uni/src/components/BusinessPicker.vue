@@ -32,7 +32,7 @@ watch(() => props.disabled, value => { if (value) close() })
 
 <template>
   <view class="picker-shell" @click.stop>
-    <view class="picker-field" :class="{ 'picker-field--placeholder': modelValue === '', 'picker-field--disabled': disabled }" role="button" @click.stop="show"><text>{{ selectedLabel }}</text><uni-icons v-if="!disabled" class="picker-field__arrow" :type="open ? 'top' : 'bottom'" :size="18" color="#727f80" /></view>
+    <view class="picker-field" :class="{ 'picker-field--placeholder': modelValue === '', 'picker-field--disabled': disabled }" role="button" @click.stop="show"><text class="picker-field__label">{{ selectedLabel }}</text><uni-icons v-if="!disabled" class="picker-field__arrow" :type="open ? 'top' : 'bottom'" :size="18" color="#727f80" /></view>
     <SelectionPanel :open="open" :title="title" v-model:keyword="keyword" @close="close">
       <uni-list :border="false">
         <uni-list-item v-for="option in filteredOptions" :key="`${typeof option.value}:${option.value}`" :title="option.label" :note="option.description || ''" :disabled="disabled" clickable :custom-style="{ padding: '18px 12px', backgroundColor: option.value === modelValue ? '#edf5f0' : '#fff' }" @click="select(option)">
@@ -45,6 +45,6 @@ watch(() => props.disabled, value => { if (value) close() })
 </template>
 
 <style scoped>
-.picker-shell{width:100%;min-width:0}.picker-field{display:flex;align-items:center;justify-content:space-between;gap:20rpx;min-height:88rpx;padding:18rpx 24rpx;border:1rpx solid var(--zx-color-border);border-radius:var(--zx-radius-control);background:#fff;color:var(--zx-color-title);font-size:28rpx;line-height:1.5}.picker-field>text:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.picker-field--placeholder{color:var(--zx-color-muted)}.picker-field--disabled{background:#f3f6f9;color:var(--zx-color-muted)}.picker-field__arrow{flex:0 0 auto}.picker-choice__check{display:flex;align-items:center;padding-left:20rpx}
+.picker-shell{width:100%;min-width:0}.picker-field{display:flex;align-items:center;justify-content:space-between;gap:20rpx;min-height:88rpx;padding:18rpx 24rpx;border:1rpx solid var(--zx-color-border);border-radius:var(--zx-radius-control);background:#fff;color:var(--zx-color-title);font-size:28rpx;line-height:1.5}.picker-field__label{flex:1;min-width:0;overflow-wrap:anywhere}.picker-field--placeholder{color:var(--zx-color-muted)}.picker-field--disabled{background:#f3f6f9;color:var(--zx-color-muted)}.picker-field__arrow{flex:0 0 auto}.picker-choice__check{display:flex;align-items:center;padding-left:20rpx}
 .picker-empty{display:flex;flex-direction:column;gap:16rpx;padding:80rpx 24rpx;text-align:center;color:var(--zx-color-muted);font-size:26rpx;line-height:1.6}
 </style>
