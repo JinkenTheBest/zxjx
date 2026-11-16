@@ -4,6 +4,7 @@
     <div v-loading="loading" class="inbound-detail">
       <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" /><el-button v-if="error" @click="load">重新加载</el-button>
       <template v-if="detail">
+        <el-alert v-if="detail.purchaseSourceVerified === false" title="采购来源明细已缺失或关联不一致。下方仅展示原入库单记录。" type="warning" show-icon :closable="false" />
         <div class="inbound-detail__summary"><article><span>入库状态</span><strong>{{ statuses[detail.status || ''] || detail.status }}</strong></article><article><span>入库日期</span><strong>{{ formatDisplayDate(detail.inboundDate) }}</strong></article><article><span>明细数量</span><strong>{{ detail.items.length }}</strong><small>条</small></article></div>
         <section class="inbound-detail__section"><header><Icon icon="ep:document" /><h3>入库基础信息</h3></header><dl class="inbound-detail-grid">
           <div><dt>入库单号</dt><dd>{{ detail.inboundNo }}</dd></div><div><dt>采购归属</dt><dd>{{ detail.ownerType === 'COMPANY' ? '公司采购' : `项目采购 · ${detail.projectName || '名称不可用'}` }}</dd></div>

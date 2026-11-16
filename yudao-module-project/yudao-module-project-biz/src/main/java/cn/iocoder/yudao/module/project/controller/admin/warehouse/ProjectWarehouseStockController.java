@@ -41,8 +41,10 @@ public class ProjectWarehouseStockController {
             + "'project:product-outbound:create', 'project:product-outbound:update')")
     public CommonResult<ProjectWarehouseStockRespVO> getStock(
             @RequestParam("warehouseId") @Positive(message = "仓库库存查询失败：仓库编号必须大于零") Long warehouseId,
-            @RequestParam("materialId") @Positive(message = "仓库库存查询失败：物料编号必须大于零") Long materialId) {
-        return success(stockQueryService.getStock(warehouseId, materialId));
+            @RequestParam("materialId") @Positive(message = "仓库库存查询失败：物料编号必须大于零") Long materialId,
+            @RequestParam(name = "requisition", defaultValue = "false") boolean requisition) {
+        return success(requisition ? stockQueryService.getRequisitionStock(warehouseId, materialId)
+                : stockQueryService.getStock(warehouseId, materialId));
     }
 
     @GetMapping("/stock-page")

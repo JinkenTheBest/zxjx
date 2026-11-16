@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.project.service.project;
 
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectBasePageReqVO;
@@ -103,6 +104,73 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
         assertTrue(update.getValue().getParamNameValuePairs().containsValue(null));
         assertTrue(update.getValue().getSqlSegment().contains("id ="));
         assertTrue(update.getValue().getParamNameValuePairs().containsValue(project.getId()));
+    }
+
+    @Test
+    void createProjectRejectsAPlannedFinishBeforeStart() {
+        ProjectBaseSaveReqVO req = new ProjectBaseSaveReqVO();
+        req.setProjectType("PROCESS");
+        req.setProductQty(BigDecimal.ONE);
+        req.setStartDate(LocalDate.of(2026, 11, 14));
+        req.setPlanFinishDate(LocalDate.of(2026, 11, 13));
+
+        ServiceException error = assertThrows(ServiceException.class, () -> projectBaseService.createProject(req));
+        assertEquals("项目保存失败：计划完工日期不能早于开工日期", error.getMessage());
+        verify(projectBaseMapper, never()).insert(any(ProjectBaseDO.class));
+    }
+
+    @Test
+    void createProjectAllowsTheSameStartAndPlannedFinishDate() {
+        ProjectBaseSaveReqVO req = new ProjectBaseSaveReqVO();
+        req.setProjectType("PROCESS");
+        req.setProductQty(BigDecimal.ONE);
+        LocalDate date = LocalDate.of(2026, 11, 14);
+        req.setStartDate(date);
+        req.setPlanFinishDate(date);
+
+        projectBaseService.createProject(req);
+
+        ArgumentCaptor<ProjectBaseDO> saved = ArgumentCaptor.forClass(ProjectBaseDO.class);
+        verify(projectBaseMapper).insert(saved.capture());
+        assertEquals(date, saved.getValue().getStartDate());
+        assertEquals(date, saved.getValue().getPlanFinishDate());
+    }
+
+    @Test
+    void updateProjectRejectsAStartAfterTheStoredPlannedFinish() {
+        ProjectBaseDO project = projectWithQuantity("1");
+        project.setPlanFinishDate(LocalDate.of(2026, 11, 13));
+        ProjectBaseSaveReqVO req = new ProjectBaseSaveReqVO();
+        req.setId(project.getId());
+        req.setProductQty(BigDecimal.ONE);
+        req.setStartDate(LocalDate.of(2026, 11, 14));
+        when(projectBaseMapper.selectByIdForUpdate(project.getId())).thenReturn(project);
+
+        ServiceException error = assertThrows(ServiceException.class, () -> projectBaseService.updateProject(req));
+        assertEquals("项目保存失败：计划完工日期不能早于开工日期", error.getMessage());
+        verify(projectBaseMapper, never()).updateById(any(ProjectBaseDO.class));
+    }
+
+    @Test
+    void updateProjectAllowsEditingARemarkOnALegacyReversedDatePair() {
+        ProjectBaseDO project = projectWithQuantity("1");
+        project.setStartDate(LocalDate.of(2026, 11, 14));
+        project.setPlanFinishDate(LocalDate.of(2026, 11, 13));
+        ProjectBaseSaveReqVO req = new ProjectBaseSaveReqVO();
+        req.setId(project.getId());
+        req.setProductQty(BigDecimal.ONE);
+        req.setStartDate(project.getStartDate());
+        req.setPlanFinishDate(project.getPlanFinishDate());
+        req.setRemark("补充备注");
+        when(projectBaseMapper.selectByIdForUpdate(project.getId())).thenReturn(project);
+
+        projectBaseService.updateProject(req);
+
+        ArgumentCaptor<ProjectBaseDO> saved = ArgumentCaptor.forClass(ProjectBaseDO.class);
+        verify(projectBaseMapper).updateById(saved.capture());
+        assertEquals("补充备注", saved.getValue().getRemark());
+        assertEquals(project.getStartDate(), saved.getValue().getStartDate());
+        assertEquals(project.getPlanFinishDate(), saved.getValue().getPlanFinishDate());
     }
 
     @InjectMocks
@@ -342,8 +410,10 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     void testUpdateProject_omittedContractAmountRetainsAmountWhenSavingDate() {
         ProjectBaseDO project = projectWithQuantity("1");
         project.setContractAmount(new BigDecimal("150.00"));
+        project.setStartDate(LocalDate.of(2026, 11, 10));
         ProjectBaseSaveReqVO request = updateRequest(project, "1");
         request.setContractAmount(null);
+        request.setStartDate(null);
         LocalDate newDate = LocalDate.of(2026, 11, 11);
         request.setPlanFinishDate(newDate);
         when(projectBaseMapper.selectByIdForUpdate(project.getId())).thenReturn(project);

@@ -112,7 +112,9 @@
       <template v-else>
         <el-table v-loading="loading" :data="list" :empty-text="`暂无${pageTitle}`">
           <el-table-column fixed="left" :label="purchase ? '采购名称' : '计划名称'" min-width="158" prop="planNo" show-overflow-tooltip />
-          <el-table-column align="center" label="项目名称" prop="projectName" width="122"><template #default="{ row }">{{ formatBusinessName(row.projectName, row.projectId) }}</template></el-table-column>
+          <el-table-column align="center" :label="purchase ? '采购归属' : '项目名称'" prop="projectName" width="122" show-overflow-tooltip>
+            <template #default="{ row }">{{ purchase ? row.purchaseOwnershipLabel || row.projectName || '采购归属未记录' : formatBusinessName(row.projectName, row.projectId) }}</template>
+          </el-table-column>
           <el-table-column v-if="!purchase" label="计划类型" min-width="126" prop="planType">
             <template #default="{ row }">{{ getPlanApprovalTypeLabel(row.planType) }}</template>
           </el-table-column>

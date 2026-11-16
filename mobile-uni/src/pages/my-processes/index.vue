@@ -8,7 +8,7 @@ import BusinessState from '@/components/BusinessState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ProcessProgress from '@/components/ProcessProgress.vue'
 import { businessStatusLabel } from '@/domain/businessLabels'
-import { canFinishProcess } from '@/domain/processReporting'
+import { canFinishProcess, getReportQuantityIssue } from '@/domain/processReporting'
 import { formatDate, formatNumber } from '@/domain/businessDisplay'
 import { navigateTo } from '@/platform/navigation'
 import { decidePermission } from '@/platform/permissions'
@@ -98,12 +98,12 @@ onShow(() => { void refresh() })
             <ProcessProgress :value="task.progressPercent" />
             <view class="work-task__numbers"><text>已报 {{ formatNumber(task.reportedQty) }} / {{ formatNumber(task.targetQty) }}</text><text>剩余 {{ formatNumber(task.remainingQty) }}</text></view>
             <text class="work-task__date">计划完成 {{ formatDate(task.planFinishDate) }}</text>
-            <text v-if="task.quantitySummaryError" class="form-error">{{ task.quantitySummaryError }}</text>
+            <text v-if="getReportQuantityIssue(task)" class="form-error">{{ getReportQuantityIssue(task) }}</text>
             <view class="work-task__actions">
               <button class="task-detail" @click="navigateTo(`/pages/my-processes/detail?id=${task.id}`)">工序详情 ›</button>
               <button v-if="task.status === 'pending' || task.status === 'paused'" class="task-primary" :disabled="!!busyId" :loading="busyId === task.id" @click="start(task)">{{ task.status === 'paused' ? '恢复工序' : '开始工序' }}</button>
               <button v-else-if="canFinishProcess(task)" class="task-primary" @click="navigateTo(`/pages/my-processes/detail?id=${task.id}&action=finish`)">完成工序</button>
-              <button v-else-if="task.status === 'in_progress' && canReport" class="task-primary" @click="navigateTo(`/pages/work-reports/form?taskId=${task.id}`)">报工</button>
+              <button v-else-if="task.status === 'in_progress' && canReport && !getReportQuantityIssue(task)" class="task-primary" @click="navigateTo(`/pages/work-reports/form?taskId=${task.id}`)">报工</button>
             </view>
           </view>
         </view>

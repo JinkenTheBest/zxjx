@@ -19,4 +19,7 @@ public class ProjectWarehouseStockPageReqVO extends PageParam {
     @Schema(description = "物料名称或编码关键词")
     @Size(max = 128, message = "仓库库存查询失败：物料搜索关键词不能超过128个字符")
     private String keyword;
+
+    @Schema(description = "领料选料时按可实际耗用的批次与可用余额取较小值")
+    private boolean requisition;
 }

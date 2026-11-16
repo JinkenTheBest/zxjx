@@ -10,7 +10,7 @@ import ApplicationApprovalTrace from '@/components/ApplicationApprovalTrace.vue'
 import AttachmentEditor from '@/components/AttachmentEditor.vue'
 import BusinessState from '@/components/BusinessState.vue'
 import PageHeader from '@/components/PageHeader.vue'
-import { formatDate, formatNumber } from '@/domain/businessDisplay'
+import { formatDate, formatNumber, toCustomEntries } from '@/domain/businessDisplay'
 import { businessTypeLabel } from '@/domain/businessLabels'
 import { navigateBack } from '@/platform/navigation'
 import { navigateTo } from '@/platform/navigation'
@@ -34,6 +34,7 @@ const withdrawReason = ref('')
 const title = computed(() => kind.value === 'cost' ? '费用申请详情' : kind.value === 'material' ? '领料申请详情' : kind.value === 'purchase' ? '采购审批详情' : '计划申请详情')
 const actions = computed(() => new Set(sourceContext.value ? [] : detail.value?.kind === 'material' && detail.value.status === 'confirmed' ? [] : detail.value?.availableActions || []))
 const canEdit = computed(() => actions.value.has('EDIT') && kind.value !== 'cost')
+const customFields = computed(() => toCustomEntries(detail.value?.customData))
 const amountLabel = computed(() => detail.value?.kind === 'material' ? materialOutboundSummaryLabel(outbound.value?.summary) : detail.value?.kind === 'purchase' && !detail.value.amount
   ? '待采购定价' : detail.value?.amount ? `${formatNumber(detail.value.amount)} 元` : '—')
 const infoRows = computed(() => {
@@ -135,6 +136,10 @@ const execute = async (action: 'submit' | 'delete' | 'withdraw') => {
       <view class="form-card zx-card"><text class="form-card__title">申请说明</text><view v-if="detail.description" class="description-section"><text>用途 / 说明</text><text>{{ detail.description }}</text></view><view v-if="detail.content" class="description-section"><text>计划内容</text><text>{{ detail.content }}</text></view><view v-if="detail.reason" class="description-section"><text>申请原因</text><text>{{ detail.reason }}</text></view><view v-if="!detail.description&&!detail.reason&&!detail.content" class="description-section"><text>未填写申请说明</text></view><view v-if="detail.kind !== 'material' || detail.remark" class="description-section"><text>备注</text><text>{{ detail.remark||'未填写' }}</text></view></view>
       <view v-if="detail.items?.length || detail.purchaseItems?.length" class="form-card zx-card"><text class="form-card__title">申请明细</text><view v-for="(item,index) in detail.items || detail.purchaseItems" :key="item.id || index" class="application-item"><view><text>{{ index + 1 }}. {{ item.materialName || '物料名称不可用' }}</text><text>{{ item.specModel || '规格—' }} · {{ item.unit || '单位—' }}</text></view><text>数量 {{ formatNumber(item.qty) }}</text><text v-if="detail.kind === 'material'" class="application-item__warehouse">领料仓库：{{ item.warehouseName || '仓库信息不可用' }}</text><text v-if="item.ownerType">{{ item.ownerType === 'COMPANY' ? '公司归属' : item.projectName || '项目归属' }}</text><template v-if="detail.kind !== 'material' && item.unitPrice != null && item.unitPrice !== ''"><text>单价 {{ item.unitPrice }} 元</text><text>行金额 {{ purchaseLineAmount(item) }} 元</text></template><text v-else-if="detail.kind==='plan' && detail.planType==='purchase'">待采购定价</text></view></view>
       <view v-if="detail.attachmentUrls?.length" class="form-card zx-card"><text class="form-card__title">附件</text><AttachmentEditor :model-value="detail.attachmentUrls" disabled /></view>
+      <view v-if="customFields.length" class="detail-list zx-card">
+        <text class="detail-section-title">补充字段</text>
+        <view v-for="entry in customFields" :key="entry.key" class="detail-row"><text>{{ entry.key }}</text><text>{{ entry.value }}</text></view>
+      </view>
       <text v-if="error" class="form-error">{{ error }}</text>
       <label v-if="actions.has('WITHDRAW')" class="form-field"><text>撤回原因 *</text><textarea v-model="withdrawReason" placeholder="请填写撤回原因" /></label>
       <view class="business-actions"><button v-if="canEdit" :disabled="busy" @click="navigateTo(`/pages/applications/form?kind=${kind}&id=${id}`)">编辑草稿</button><button v-if="actions.has('SUBMIT')" class="primary-action" :disabled="busy || !processReady" @click="execute('submit')">提交审批</button><button v-if="actions.has('WITHDRAW')" :disabled="busy" @click="execute('withdraw')">撤回申请</button><button v-if="actions.has('DELETE')" class="danger" :disabled="busy" @click="execute('delete')">删除草稿</button></view>

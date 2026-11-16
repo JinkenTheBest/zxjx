@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.project.controller.admin.ledger.vo.ProjectStockLe
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectStockLedgerDO;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectStockBalanceMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectStockFifoMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectStockLedgerMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.warehouse.ProjectWarehouseMapper;
 import cn.iocoder.yudao.module.project.service.material.ProjectStockLedgerServiceImpl;
@@ -52,11 +53,13 @@ class ProjectWarehouseStockQueryServiceTest {
         jdbc.execute("create table project_warehouse (id bigint primary key, code varchar(64), name varchar(200), initial_price_required bit default 1, status int" + audit + ")");
         jdbc.execute("create table project_material (id bigint primary key, material_code varchar(64), material_name varchar(200), spec_model varchar(200), unit varchar(20), safe_stock decimal(24,8), max_stock decimal(24,8), current_stock decimal(24,8), available_stock decimal(24,8), reference_price decimal(24,8), warning_level varchar(32), status int, custom_data varchar(2000)" + audit + ")");
         jdbc.execute("create table project_stock_balance (id bigint primary key, material_id bigint, project_id bigint, warehouse_code varchar(64), warehouse_name varchar(200), current_qty decimal(24,8), available_qty decimal(24,8), locked_qty decimal(24,8), unit varchar(20), version int, remark varchar(255)" + audit + ")");
+        jdbc.execute("create table project_stock_batch (id bigint primary key, warehouse_id bigint, warehouse_code varchar(64), material_id bigint, inbound_time timestamp, remaining_qty decimal(24,8), effective_unit_price decimal(24,8), price_version int" + audit + ")");
         jdbc.execute("create table project_stock_ledger (id bigint primary key, material_id bigint, project_id bigint, biz_type varchar(64), biz_no varchar(64), biz_id bigint, biz_item_id bigint, direction varchar(16), warehouse_code varchar(64), warehouse_name varchar(200), change_qty decimal(24,8), before_qty decimal(24,8), after_qty decimal(24,8), before_available_qty decimal(24,8), after_available_qty decimal(24,8), quantity_scope varchar(16), total_before_qty decimal(24,8), total_after_qty decimal(24,8), total_before_available_qty decimal(24,8), total_after_available_qty decimal(24,8), scope_changes varchar(4000), unit_price decimal(24,8), amount decimal(24,8), idempotency_key varchar(128), reverse_flag bit, reverse_source_id bigint, creator varchar(64), create_time timestamp, deleted bit default 0, tenant_id bigint)");
         MybatisConfiguration config = new MybatisConfiguration();
         config.addMapper(ProjectWarehouseMapper.class);
         config.addMapper(ProjectMaterialMapper.class);
         config.addMapper(ProjectStockBalanceMapper.class);
+        config.addMapper(ProjectStockFifoMapper.class);
         config.addMapper(ProjectStockLedgerMapper.class);
         MybatisPlusInterceptor pagination = new MybatisPlusInterceptor();
         pagination.addInnerInterceptor(new PaginationInnerInterceptor());
@@ -71,6 +74,7 @@ class ProjectWarehouseStockQueryServiceTest {
         ReflectionTestUtils.setField(query, "warehouseService", warehouses);
         ReflectionTestUtils.setField(query, "materialMapper", session.getMapper(ProjectMaterialMapper.class));
         ReflectionTestUtils.setField(query, "balanceMapper", session.getMapper(ProjectStockBalanceMapper.class));
+        ReflectionTestUtils.setField(query, "fifoMapper", session.getMapper(ProjectStockFifoMapper.class));
         jdbc.update("insert into project_warehouse (id,code,name,status,tenant_id) values (7,'A','原料仓',0,1),(8,'B','成品仓',0,1),(9,'C','新仓',0,1),(10,'D','停用仓',1,1),(11,'E','其他租户仓',0,2)");
         jdbc.update("insert into project_material (id,material_name,unit,current_stock,available_stock,tenant_id) values (20,'钢板','张',999,888,1),(21,'异租户物料','件',100,100,2)");
         jdbc.update("insert into project_stock_balance (id,material_id,project_id,warehouse_code,current_qty,available_qty,unit,tenant_id) values (1,20,0,'A',10.125,8.5,'张',1),(2,20,0,'B',20,19,'张',1),(3,20,5,'A',700,700,'张',1),(4,20,0,'A',900,900,'张',2)");
@@ -78,6 +82,28 @@ class ProjectWarehouseStockQueryServiceTest {
     }
 
     @AfterEach void clear() { TenantContextHolder.clear(); }
+
+    @Test
+    void requisitionStockUsesOnlyTheUsableFifoPrefixAndKeepsTheWarehouseBalance() throws Exception {
+        ProjectWarehouseStockQueryService service = (ProjectWarehouseStockQueryService) query;
+        assertQuantity(service.getRequisitionStock(7L, 20L), "AvailableStock", "0");
+        jdbc.update("insert into project_stock_batch (id,warehouse_id,warehouse_code,material_id,inbound_time,remaining_qty,effective_unit_price,price_version,deleted,tenant_id) values "
+                + "(1,7,'A',20,'2026-10-21 08:00:00',4,0,0,0,1),"
+                + "(2,7,'A',20,'2026-10-21 09:00:00',3,null,0,0,1),"
+                + "(3,7,'A',20,'2026-10-21 10:00:00',10,2,0,0,1),"
+                + "(4,8,'B',20,'2026-10-21 08:00:00',9,2,0,0,1),"
+                + "(5,7,'A',20,'2026-10-21 08:00:00',30,2,0,0,2),"
+                + "(6,7,'A',20,'2026-10-21 08:00:00',40,2,0,1,1)");
+        assertQuantity(service.getRequisitionStock(7L, 20L), "AvailableStock", "4");
+        Object request = stockPageRequest(7L, 1, 20, null);
+        ReflectionTestUtils.setField(request, "requisition", true);
+        PageResult<?> selectable = ReflectionTestUtils.invokeMethod(query, "getStockPage", request);
+        assertEquals(1L, selectable.getTotal());
+        assertQuantity(selectable.getList().get(0), "AvailableStock", "4");
+        assertQuantity(stock(7L, 20L), "AvailableStock", "8.5");
+        jdbc.update("update project_stock_batch set effective_unit_price=2 where id=2");
+        assertQuantity(service.getRequisitionStock(7L, 20L), "AvailableStock", "8.5");
+    }
 
     @Test
     void readsOnlySelectedWarehouseAndSharedProjectScopeWithoutWriting() {

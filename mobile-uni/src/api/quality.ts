@@ -50,10 +50,22 @@ export interface ReworkRecord {
   id: string; reworkNo: string; displayName?: string; projectId: string; projectName?: string; acceptanceId: string; acceptanceNo?: string
   roundNo: number; status: string; reworkQty?: string; reason?: string; requirement?: string; startTime?: unknown; finishTime?: unknown
   verifyAcceptanceId?: string; verifyAcceptanceNo?: string; costAmount?: string; feeDate?: string; attachmentUrls?: string[]
+  pendingReinspection?: boolean
+  pendingReinspectionApplicationId?: string; pendingReinspectionApplicationNo?: string
+  pendingReinspectionApplicationStatus?: 'submitted' | 'processing'
   customData?: Record<string, unknown>; remark?: string
 }
-type RawRework = Omit<ReworkRecord, 'id' | 'projectId' | 'acceptanceId'> & { id: unknown; projectId: unknown; acceptanceId: unknown }
-const rework = (value: RawRework): ReworkRecord => ({ ...value, id: id(value.id, '返工记录读取'), projectId: id(value.projectId, '返工项目读取'), acceptanceId: id(value.acceptanceId, '返工来源验收读取') })
+type RawRework = Omit<ReworkRecord, 'id' | 'projectId' | 'acceptanceId' | 'pendingReinspectionApplicationId'> & {
+  id: unknown; projectId: unknown; acceptanceId: unknown; pendingReinspectionApplicationId?: unknown
+}
+const rework = (value: RawRework): ReworkRecord => ({
+  ...value,
+  id: id(value.id, '返工记录读取'),
+  projectId: id(value.projectId, '返工项目读取'),
+  acceptanceId: id(value.acceptanceId, '返工来源验收读取'),
+  pendingReinspectionApplicationId: value.pendingReinspectionApplicationId == null
+    ? undefined : id(value.pendingReinspectionApplicationId, '复验申请读取')
+})
 export const getRework = async (reworkId: string) => rework(await request<RawRework>({ url: '/project/mobile/rework-record/get', query: { id: reworkId }, businessNode: '返工来源读取' }))
 export const getReworkPage = async (query: Record<string, string | number | undefined>) => page(await request<RawPage<RawRework>>({ url: '/project/mobile/rework-record/page', query, businessNode: '返工记录列表读取' }), rework)
 export const finishRework = (reworkId: string, data: { attachmentUrls?: string[]; customData?: Record<string, string>; remark?: string }) => request<boolean>({ url: '/project/mobile/rework-record/finish', method: 'POST', query: { id: reworkId }, data, businessNode: '返工完成', preventDuplicate: true })

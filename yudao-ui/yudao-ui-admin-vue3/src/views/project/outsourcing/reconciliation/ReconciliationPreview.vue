@@ -20,7 +20,7 @@
           <template #default="{ row }">{{ row.chargeType === 'SERVICE_FEE' ? '维修服务费' : row.chargeType === 'OTHER_ADJUSTMENT' ? '其他调整' : row.chargeType }}</template>
         </el-table-column>
         <el-table-column label="计费修好数量" min-width="115">
-          <template #default="{ row }">{{ row.quantity == null ? '—' : formatDecimalDisplay(row.quantity) }}</template>
+          <template #default="{ row }">{{ formatQuantityDisplay(row.quantity, '—') }}</template>
         </el-table-column>
         <el-table-column label="含税单价" min-width="100">
           <template #default="{ row }">{{ row.taxIncludedUnitPrice == null ? '—' : formatDecimalDisplay(row.taxIncludedUnitPrice) }}</template>
@@ -37,7 +37,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { ProjectOutsourcingReconciliationApi, type ProjectOutsourcingReconciliationPreviewVO } from '@/api/project/outsourcing/reconciliation'
-import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import { formatDecimalDisplay, formatQuantityDisplay } from '@/utils/numberDisplay'
 import { createLatestRequest } from '@/views/project/foundation/latestRequest.mjs'
 
 const props = defineProps<{ reconciliationId: string }>()

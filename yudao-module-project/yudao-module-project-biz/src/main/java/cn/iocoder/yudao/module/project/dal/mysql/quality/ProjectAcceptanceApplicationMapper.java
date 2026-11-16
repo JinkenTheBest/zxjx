@@ -6,7 +6,12 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceApplicationPageReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectAcceptanceApplicationDO;
 import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceApplicationStatusEnum;
+import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceTypeEnum;
 import org.apache.ibatis.annotations.Mapper;
+
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
 
 @Mapper
 public interface ProjectAcceptanceApplicationMapper extends BaseMapperX<ProjectAcceptanceApplicationDO> {
@@ -47,6 +52,29 @@ public interface ProjectAcceptanceApplicationMapper extends BaseMapperX<ProjectA
 
     default ProjectAcceptanceApplicationDO selectByIdForUpdate(Long id) {
         return selectOneForUpdate(ProjectAcceptanceApplicationDO::getId, id);
+    }
+
+    default List<ProjectAcceptanceApplicationDO> selectPendingReinspections(Collection<Long> reworkIds) {
+        return selectList(pendingReinspections()
+                .in(ProjectAcceptanceApplicationDO::getReworkId, reworkIds)
+                .orderByDesc(ProjectAcceptanceApplicationDO::getId));
+    }
+
+    /** 项目写事务已经持有项目行锁，使用当前读检查同轮在途复验。 */
+    default boolean existsPendingReinspectionForUpdate(Long projectId, Long reworkId, Long sourceAcceptanceId) {
+        return !selectList(pendingReinspections()
+                .eq(ProjectAcceptanceApplicationDO::getProjectId, projectId)
+                .eq(ProjectAcceptanceApplicationDO::getReworkId, reworkId)
+                .eq(ProjectAcceptanceApplicationDO::getSourceAcceptanceId, sourceAcceptanceId)
+                .last("LIMIT 1 FOR UPDATE")).isEmpty();
+    }
+
+    static LambdaQueryWrapperX<ProjectAcceptanceApplicationDO> pendingReinspections() {
+        return new LambdaQueryWrapperX<ProjectAcceptanceApplicationDO>()
+                .eq(ProjectAcceptanceApplicationDO::getAcceptanceType, ProjectAcceptanceTypeEnum.REINSPECTION.getType())
+                .in(ProjectAcceptanceApplicationDO::getStatus, Arrays.asList(
+                        ProjectAcceptanceApplicationStatusEnum.SUBMITTED.getStatus(),
+                        ProjectAcceptanceApplicationStatusEnum.PROCESSING.getStatus()));
     }
 
     default PageResult<ProjectAcceptanceApplicationDO> selectPage(ProjectAcceptanceApplicationPageReqVO reqVO) {

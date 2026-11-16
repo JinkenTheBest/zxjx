@@ -42,6 +42,9 @@ public class ProjectPlanApprovalRespVO implements cn.iocoder.yudao.module.projec
     @Schema(description = "采购物料明细，仅采购类型填写")
     private List<ProjectPlanPurchaseItemVO> purchaseItems;
 
+    @Schema(description = "采购归属摘要，由采购明细计算")
+    private String purchaseOwnershipLabel;
+
     @Schema(description = "供应商", example = "华东维修材料有限公司")
     private String supplier;
 

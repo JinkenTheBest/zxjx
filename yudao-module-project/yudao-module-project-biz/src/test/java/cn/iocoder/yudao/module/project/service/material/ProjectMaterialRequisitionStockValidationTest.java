@@ -80,7 +80,7 @@ class ProjectMaterialRequisitionStockValidationTest {
         when(warehouses.requireAvailableInOrder(anyList(), anyString())).thenReturn(warehouseMap);
         when(materials.selectById(anyLong())).thenAnswer(call -> ProjectMaterialDO.builder()
                 .id(call.getArgument(0)).materialName("同名物料").referencePrice(BigDecimal.ONE).build());
-        when(stockQuery.getStock(anyLong(), anyLong())).thenAnswer(call -> {
+        when(stockQuery.getRequisitionStock(anyLong(), anyLong())).thenAnswer(call -> {
             ProjectWarehouseStockRespVO result = new ProjectWarehouseStockRespVO();
             result.setWarehouseId(call.getArgument(0));
             result.setMaterialId(call.getArgument(1));
@@ -135,7 +135,7 @@ class ProjectMaterialRequisitionStockValidationTest {
     void allowsExactlyAvailableQuantity(String entry) {
         request.setItems(Collections.singletonList(line(11L, 20L, "10")));
         assertDoesNotThrow(() -> invoke(entry));
-        verify(stockQuery).getStock(11L, 20L);
+        verify(stockQuery).getRequisitionStock(11L, 20L);
         if (entry.startsWith("submit")) verify(processes).createProcessInstance(eq(7L), any());
         else if (entry.startsWith("update")) verify(headers).updateDraft(any());
         else verify(headers).insert(any(ProjectMaterialRequisitionDO.class));
@@ -145,9 +145,9 @@ class ProjectMaterialRequisitionStockValidationTest {
     void checksSameNamedMaterialsAndDifferentWarehousesIndependently() {
         request.setItems(Arrays.asList(line(11L, 20L, "10"), line(12L, 20L, "10"), line(11L, 21L, "10")));
         service.createMaterialRequisition(7L, null, request);
-        verify(stockQuery).getStock(11L, 20L);
-        verify(stockQuery).getStock(12L, 20L);
-        verify(stockQuery).getStock(11L, 21L);
+        verify(stockQuery).getRequisitionStock(11L, 20L);
+        verify(stockQuery).getRequisitionStock(12L, 20L);
+        verify(stockQuery).getRequisitionStock(11L, 21L);
     }
 
     @Test
@@ -163,14 +163,14 @@ class ProjectMaterialRequisitionStockValidationTest {
         empty.setWarehouseId(11L);
         empty.setMaterialId(20L);
         empty.setAvailableStock(BigDecimal.ZERO);
-        when(stockQuery.getStock(11L, 20L)).thenReturn(empty);
+        when(stockQuery.getRequisitionStock(11L, 20L)).thenReturn(empty);
         assertThrows(ServiceException.class, () -> invoke("create"));
         assertNoWrites();
     }
 
     @Test
     void missingInventoryDataCannotSave() {
-        when(stockQuery.getStock(11L, 20L)).thenReturn(null);
+        when(stockQuery.getRequisitionStock(11L, 20L)).thenReturn(null);
         assertThrows(ServiceException.class, () -> invoke("create"));
         assertNoWrites();
     }

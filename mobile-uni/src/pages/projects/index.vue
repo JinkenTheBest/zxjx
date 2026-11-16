@@ -22,14 +22,15 @@ import { useProjectLeaveGuard } from '@/platform/useProjectLeaveGuard'
 
 type Mode = 'list' | 'form'
 type ProjectForm = ProjectSave & { customEntries: CustomFieldEntry[] }
-type RequiredField = 'projectName' | 'customerId' | 'productQty'
+type ProjectFormField = 'projectName' | 'customerId' | 'productQty' | 'planFinishDate'
 const PAGE_SIZE = 10
 const mode = ref<Mode>('list'), rows = ref<Project[]>([]), total = ref(0), pageNo = ref(1), keyword = ref('')
 const loading = ref(false), saving = ref(false), error = ref(''), formError = ref('')
-const fieldError = ref<{ field: RequiredField; message: string }>()
+const fieldError = ref<{ field: ProjectFormField; message: string }>()
 const customers = ref<SimpleOption[]>([]), quantityLocked = ref(false)
 const blank = (): ProjectForm => ({ projectName: '', projectType: 'REPAIR', customerId: '', productQty: '1', productUnit: '台', status: 'opened', returnToFactoryDate: null, customEntries: [] })
 const form = ref<ProjectForm>(blank())
+const originalProjectDates = ref<Pick<ProjectForm, 'startDate' | 'planFinishDate'>>({})
 const formBaseline = ref('')
 const leavePromptOpen = ref(false)
 const hasUnsavedChanges = computed(() => mode.value === 'form' && JSON.stringify(form.value) !== formBaseline.value)
@@ -48,6 +49,7 @@ const load = async () => {
 const openCreate = async () => {
   formError.value = ''
   fieldError.value = undefined
+  originalProjectDates.value = {}
   form.value = blank()
   quantityLocked.value = false
   await loadCustomers()
@@ -61,18 +63,22 @@ const openEdit = async (id: string) => {
   try {
     const item = await getProject(id); await loadCustomers(); quantityLocked.value = item.processQuantityLocked === true
     const contractAmount = String(item.contractAmount ?? '').trim()
-    form.value = { id: item.id, projectName: item.projectName, projectType: item.projectType || 'REPAIR', customerId: item.customerId || '', productName: item.productName, specModel: item.specModel, productQty: String(item.productQty), productUnit: item.productUnit, status: 'opened', contractAmount: /^0+(?:\.0+)?$/.test(contractAmount) ? '' : contractAmount, returnToFactoryDate: formatDate(item.returnToFactoryDate, false).replace('—', '') || null, startDate: formatDate(item.startDate, false).replace('—', ''), planFinishDate: formatDate(item.planFinishDate, false).replace('—', ''), remark: item.remark, customEntries: toCustomEntries(item.customData) }
+    originalProjectDates.value = {
+      startDate: formatDate(item.startDate, false).replace('—', '') || undefined,
+      planFinishDate: formatDate(item.planFinishDate, false).replace('—', '') || undefined
+    }
+    form.value = { id: item.id, projectName: item.projectName, projectType: item.projectType || 'REPAIR', customerId: item.customerId || '', productName: item.productName, specModel: item.specModel, productQty: String(item.productQty), productUnit: item.productUnit, status: 'opened', contractAmount: /^0+(?:\.0+)?$/.test(contractAmount) ? '' : contractAmount, returnToFactoryDate: formatDate(item.returnToFactoryDate, false).replace('—', '') || null, ...originalProjectDates.value, remark: item.remark, customEntries: toCustomEntries(item.customData) }
     formBaseline.value = JSON.stringify(form.value)
     mode.value = 'form'
   } catch (reason) { error.value = reason instanceof Error ? reason.message : '项目读取：加载失败' }
 }
 const openDetail = async (id: string) => { try { await navigateTo(`/pages/projects/detail?id=${encodeURIComponent(id)}`) } catch { error.value = '项目详情页面打开失败，请重试' } }
 
-const clearFieldError = (field: RequiredField) => {
+const clearFieldError = (field: ProjectFormField) => {
   if (fieldError.value?.field === field) fieldError.value = undefined
 }
 
-const showFieldError = async (field: RequiredField, message: string) => {
+const showFieldError = async (field: ProjectFormField, message: string) => {
   fieldError.value = { field, message }
   await nextTick()
   if (mode.value !== 'form' || fieldError.value?.field !== field) return
@@ -90,11 +96,18 @@ const save = async () => {
   if (!form.value.customerId) return showFieldError('customerId', '请选择客户')
   const quantity = Number(form.value.productQty)
   if (!Number.isFinite(quantity) || quantity <= 0) return showFieldError('productQty', '产品数量必须大于 0')
+  const original = originalProjectDates.value
+  const startDate = form.value.startDate || original.startDate
+  const planFinishDate = form.value.planFinishDate || original.planFinishDate
+  if (startDate && planFinishDate && planFinishDate < startDate
+    && (startDate !== original.startDate || planFinishDate !== original.planFinishDate)) {
+    return showFieldError('planFinishDate', '计划完工日期不能早于开工日期')
+  }
   fieldError.value = undefined
   const contractAmount = String(form.value.contractAmount ?? '').trim()
   saving.value = true
   const { customEntries, ...values } = form.value
-  const data: ProjectSave = { ...values, contractAmount: contractAmount || undefined, returnToFactoryDate: values.returnToFactoryDate || null, projectName: form.value.projectName.trim(), customData: fromCustomEntries(customEntries) }
+  const data: ProjectSave = { ...values, contractAmount: contractAmount || undefined, returnToFactoryDate: values.returnToFactoryDate || null, startDate: values.startDate || undefined, planFinishDate: values.planFinishDate || undefined, projectName: form.value.projectName.trim(), customData: fromCustomEntries(customEntries) }
   try { if (data.id) await updateProject(data as ProjectSave & { id: string }); else await createProject(data); uni.showToast({ title: '项目已保存', icon: 'success' }); mode.value = 'list'; await load() }
   catch (reason) { formError.value = reason instanceof Error ? reason.message : '项目保存：操作失败' }
   finally { saving.value = false }
@@ -182,9 +195,13 @@ onMounted(() => { if (allowed.value === 'allowed') void load() })
       </view>
       <view class="form-card zx-card"><text class="form-card__title">计划与合同</text>
         <label class="form-field"><text>合同金额</text><input v-model="form.contractAmount" type="digit" placeholder="可留空，最多两位小数" /></label>
-        <label class="form-field"><text>开工日期</text><BusinessDatePicker :value="form.startDate" @change="form.startDate=eventValue($event)"><view class="picker-like">{{ form.startDate || '请选择' }}</view></BusinessDatePicker></label>
+        <label class="form-field"><text>开工日期</text><BusinessDatePicker :value="form.startDate" @change="form.startDate=eventValue($event); clearFieldError('planFinishDate')"><view class="picker-like">{{ form.startDate || '请选择' }}</view></BusinessDatePicker></label>
         <view class="form-field"><text>回厂日期（选填）</text><BusinessDatePicker :value="form.returnToFactoryDate || ''" @change="form.returnToFactoryDate=eventValue($event)"><view class="picker-like">{{ form.returnToFactoryDate || '请选择回厂日期' }}</view></BusinessDatePicker><button v-if="form.returnToFactoryDate" class="mini-button" @click="form.returnToFactoryDate=null">清空回厂日期</button></view>
-        <label class="form-field"><text>计划完工</text><BusinessDatePicker :value="form.planFinishDate" @change="form.planFinishDate=eventValue($event)"><view class="picker-like">{{ form.planFinishDate || '请选择' }}</view></BusinessDatePicker></label>
+        <label id="project-field-planFinishDate" class="form-field">
+          <text>计划完工</text>
+          <BusinessDatePicker :value="form.planFinishDate" @change="form.planFinishDate=eventValue($event); clearFieldError('planFinishDate')"><view class="picker-like">{{ form.planFinishDate || '请选择' }}</view></BusinessDatePicker>
+          <view v-if="fieldError?.field === 'planFinishDate'" class="project-field-error">{{ fieldError.message }}</view>
+        </label>
         <label class="form-field"><text>备注</text><textarea v-model="form.remark" maxlength="500" /></label>
         <text class="form-card__title custom-title">补充字段</text><CustomFieldsEditor v-model="form.customEntries" />
       </view>

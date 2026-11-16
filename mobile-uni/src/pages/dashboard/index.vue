@@ -126,7 +126,7 @@ onUnload(dashboard.dispose)
 
       <DashboardPanel title="物料预警" eyebrow="库存风险" section-key="warning" :state="states.warning" @retry="dashboard.refresh('warning')">
         <template #heading><button class="section-link" @click="showWarningRule = !showWarningRule">{{ showWarningRule ? '收起规则' : '预警规则' }} <uni-icons :type="showWarningRule ? 'top' : 'bottom'" :size="13" color="#72818e" /></button></template>
-        <text v-if="showWarningRule" class="rule-note">可用库存 ≤ 安全库存 × 1.3 时预警。例如安全库存为 60，可用库存降到 78（含）即预警；低于 60 为库存不足，高于 78 解除预警。</text>
+        <text v-if="showWarningRule" class="rule-note">安全库存为 0 时不启用预警。安全库存大于 0 时，可用库存 ≤ 安全库存 × 1.3 即预警。例如安全库存为 60，可用库存降到 78（含）即预警，低于 60 为库存不足，高于 78 解除预警。</text>
         <text class="warning-settings-hint">安全库存设置：电脑端经营驾驶舱 → 需要关注 → 设置安全库存。</text>
         <template v-if="states.warning.data">
           <view class="warning-overview"><text>共 {{ formatNumber(states.warning.data.totalWarningCount) }} 项</text><text>高 {{ formatNumber(states.warning.data.highWarningCount) }}</text><text>中 {{ formatNumber(states.warning.data.mediumWarningCount) }}</text><text>低 {{ formatNumber(states.warning.data.lowWarningCount) }}</text></view>

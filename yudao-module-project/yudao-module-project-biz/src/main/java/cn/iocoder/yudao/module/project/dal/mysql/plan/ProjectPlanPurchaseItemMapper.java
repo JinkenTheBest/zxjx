@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.project.dal.dataobject.plan.ProjectPlanPurchaseItemDO;
 import org.apache.ibatis.annotations.Mapper;
+import java.util.Collection;
 import java.util.List;
 
 @Mapper
@@ -22,6 +23,15 @@ public interface ProjectPlanPurchaseItemMapper extends BaseMapperX<ProjectPlanPu
         return selectList(new LambdaQueryWrapperX<ProjectPlanPurchaseItemDO>()
                 .eq(ProjectPlanPurchaseItemDO::getPlanApprovalId, planApprovalId)
                 .orderByAsc(ProjectPlanPurchaseItemDO::getId));
+    }
+
+    default List<ProjectPlanPurchaseItemDO> selectOwnershipByPlanIds(Collection<Long> planIds) {
+        return selectList(new LambdaQueryWrapperX<ProjectPlanPurchaseItemDO>()
+                .select(ProjectPlanPurchaseItemDO::getPlanApprovalId, ProjectPlanPurchaseItemDO::getOwnerType,
+                        ProjectPlanPurchaseItemDO::getProjectId)
+                .in(ProjectPlanPurchaseItemDO::getPlanApprovalId, planIds)
+                .groupBy(ProjectPlanPurchaseItemDO::getPlanApprovalId, ProjectPlanPurchaseItemDO::getOwnerType,
+                        ProjectPlanPurchaseItemDO::getProjectId));
     }
 
     default int deleteByPlanApprovalId(Long planApprovalId) {

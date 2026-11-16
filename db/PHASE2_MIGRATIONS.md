@@ -18,6 +18,8 @@
 
 脚本：[project_flowable_utf8mb4_migration_20261111.sql](project_flowable_utf8mb4_migration_20261111.sql)。将 Flowable 的 7 张表中 10 个文本及名称列改为 `utf8mb4`，保留原数据。本机执行前已停写并备份，迁移后已逐表核对原值。其它环境须安排备份和停写后单独执行。
 
+2026-11-13 线上审批意见另需执行[审批意见字符集增量](project_flowable_comment_utf8mb4_20261113.sql)。线上日志确认 `ACT_HI_COMMENT.MESSAGE_` 拒绝含表情符号的审批意见；该列不在 11 月 12 日二期升级脚本范围内。仅转换这一列，保留现有意见、意见正文 BLOB 和其它列。已在隔离 MySQL 8.4 复现并验证修复及重复执行。请先备份并暂停业务写入，在已选中的业务库执行增量，不重跑二期整包 SQL。
+
 ## PH2-034 库存成本调整三表（2026-10-29，已应用本机共享库）
 
 脚本：[project_stock_cost_adjustment_migration_20261029.sql](project_stock_cost_adjustment_migration_20261029.sql)。仅新增调整申请、红蓝计价凭证、受影响领料结果三张表；原批次价格历史和操作日志继续复用，不回填旧数据、不调整价格、不变更权限或流程配置。

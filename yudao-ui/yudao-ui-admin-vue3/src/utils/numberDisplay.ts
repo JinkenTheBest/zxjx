@@ -1,1 +1,1 @@
-export { formatDecimalDisplay, formatGroupedDecimalDisplay } from './numberDisplay.mjs'
+export { formatDecimalDisplay, formatGroupedDecimalDisplay, formatQuantityDisplay } from './numberDisplay.mjs'

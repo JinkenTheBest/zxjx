@@ -59,4 +59,54 @@ class ProjectPurchaseInboundDetailQueryTest {
         when(source.get(1L)).thenReturn(response);when(mapper.selectItems(1L,1L)).thenReturn(Collections.singletonList(item));when(mapper.selectSources(1L,1L)).thenReturn(Collections.singletonList(plan));when(mapper.selectMaterials(1L,1L)).thenReturn(Collections.singletonList(material));when(mapper.selectBatches(1L,1L)).thenReturn(Collections.singletonList(batch));when(mapper.selectLedgers(1L,1L)).thenReturn(Collections.singletonList(ledger));
         assertTrue(assertThrows(ServiceException.class,()->query.get(1L)).getMessage().startsWith("采购入库详情查询失败："));
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"confirmed", "reversed", "draft", "recorded", "mismatch", "company"})
+    void onlyCompletedDocumentsWithoutBatchCanReadOriginalRowsWhenPurchaseSourceIsMissing(String scenario) {
+        BigDecimal qty = new BigDecimal("50");
+        BigDecimal unitPrice = new BigDecimal("50.00");
+        BigDecimal amount = new BigDecimal("2500.00");
+        ProjectPurchaseInboundItemDO item = ProjectPurchaseInboundItemDO.builder().id(10L).inboundId(1L)
+                .planItemId(30L).materialId(20L).warehouseId(11L).warehouseCode("A").materialName("原物料名称")
+                .qty(qty).unitPrice(unitPrice).amount(amount).build();
+        item.setTenantId(1L);
+        ProjectPurchaseInboundRespVO response = new ProjectPurchaseInboundRespVO();
+        response.setId(1L);
+        response.setPlanApprovalId(100L);
+        response.setPlanNo("原采购单号");
+        response.setOwnerType("company".equals(scenario) ? "COMPANY" : "PROJECT");
+        response.setProjectId("company".equals(scenario) ? null : 200L);
+        response.setStatus("draft".equals(scenario) || "reversed".equals(scenario) ? scenario : "confirmed");
+        response.setTotalQty(qty);
+        response.setItems(Collections.singletonList(BeanUtils.toBean(item, ProjectPurchaseInboundRespVO.Item.class)));
+        ProjectMaterialDO material = ProjectMaterialDO.builder().id(20L).specModel("现物料规格").build();
+        material.setTenantId(1L);
+        when(source.get(1L)).thenReturn(response);
+        when(mapper.selectItems(1L, 1L)).thenReturn(Collections.singletonList(item));
+        ProjectPlanPurchaseItemDO mismatchedSource = ProjectPlanPurchaseItemDO.builder().id(30L)
+                .planApprovalId(100L).ownerType("PROJECT").projectId(999L).materialId(20L).build();
+        mismatchedSource.setTenantId(1L);
+        when(mapper.selectSources(1L, 1L)).thenReturn("mismatch".equals(scenario)
+                ? Collections.singletonList(mismatchedSource) : Collections.emptyList());
+        when(mapper.selectMaterials(1L, 1L)).thenReturn(Collections.singletonList(material));
+        when(mapper.selectBatches(1L, 1L)).thenReturn("recorded".equals(scenario)
+                ? Collections.singletonList(ProjectStockBatchDO.builder().id(50L).build()) : Collections.emptyList());
+
+        if ("draft".equals(scenario) || "recorded".equals(scenario) || "company".equals(scenario)) {
+            assertTrue(assertThrows(ServiceException.class, () -> query.get(1L)).getMessage().contains("采购来源行缺失"));
+            return;
+        }
+
+        ProjectPurchaseInboundRespVO result = query.get(1L);
+        assertEquals("NO_BATCH_RECORD", result.getBatchStatus());
+        assertEquals(Boolean.FALSE, result.getPurchaseSourceVerified());
+        assertEquals("原采购单号", result.getPlanNo());
+        assertEquals("原物料名称", result.getItems().get(0).getMaterialName());
+        assertEquals(qty, result.getItems().get(0).getQty());
+        assertEquals(unitPrice, result.getItems().get(0).getUnitPrice());
+        assertEquals(amount, result.getItems().get(0).getAmount());
+        assertNull(result.getItems().get(0).getBatchId());
+        assertNull(result.getItems().get(0).getEffectiveUnitPrice());
+        verify(mapper, never()).selectLedgers(anyLong(), anyLong());
+    }
 }

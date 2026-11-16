@@ -26,7 +26,7 @@ function loadApi(path, request) {
 const warehouseId = '9007199254740993'
 const materialId = '9007199254740994'
 const stock = (extra = {}) => ({ warehouseId, warehouseCode: 'WH_A', warehouseName: '物料库', materialId,
-  materialName: '钢板', unit: '张', currentStock: '12.34560000', availableStock: '0.00000000', ...extra })
+  materialName: '钢板', materialCode: 'M-1', specModel: '10mm', unit: '张', currentStock: '12.34560000', availableStock: '0.00000000', ...extra })
 const detail = (items) => ({ id: 8, requisitionNo: 'LL-8', projectId: 9, items, availableActions: ['EDIT'] })
 
 test('仓库选项调用真实路径，保持Long字符串及名称；合法空列表保留', async () => {
@@ -53,7 +53,7 @@ test('按所选仓与物料查询，数量精度和合法零库存原样返回',
   let response = stock()
   const api = loadApi('api/warehouse.ts', async (options) => { calls.push(options); return response })
   assert.deepEqual(await api.getMaterialWarehouseStock(warehouseId, materialId), response)
-  assert.deepEqual(calls[0].query, { warehouseId, materialId })
+  assert.deepEqual(calls[0].query, { warehouseId, materialId, requisition: true })
   assert.equal(calls[0].url, '/project/warehouse/stock')
   response = stock({ warehouseId: 7, materialId: 8, currentStock: 0, availableStock: 0 })
   assert.deepEqual(await api.getMaterialWarehouseStock('7', '8'), { ...response, warehouseId: '7', materialId: '8' })

@@ -22,8 +22,9 @@ import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostApplyMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialRequisitionMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.plan.ProjectPlanApprovalMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
-import org.flowable.task.api.Task;
+import org.apache.ibatis.exceptions.PersistenceException;
 import org.flowable.common.engine.api.FlowableOptimisticLockingException;
+import org.flowable.task.api.Task;
 import org.flowable.task.api.history.HistoricTaskInstance;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -32,6 +33,7 @@ import org.mockito.Mock;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.sql.SQLTransactionRollbackException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -448,6 +450,23 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
                 () -> projectApprovalCenterService.approveTask(userId, request));
         assertEquals(1050200009, error.getCode());
         assertEquals("审批办理发生并发冲突，请核对最新状态后再操作", error.getMessage());
+        verify(bpmTaskService).approveTask(userId, request);
+    }
+
+    @Test
+    void testApproveTask_reportsDeadlockWrappedByFlowableMyBatis() {
+        Long userId = 10L;
+        BpmTaskApproveReqVO request = new BpmTaskApproveReqVO().setId("task-1");
+        Task task = taskWithProcessInstance("process-1");
+        when(bpmTaskService.validateTask(userId, "task-1")).thenReturn(task);
+        when(projectCostApplyMapper.selectByProcessInstanceId("process-1"))
+                .thenReturn(ProjectCostApplyDO.builder().id(100L).processInstanceId("process-1").build());
+        doThrow(new PersistenceException(new SQLTransactionRollbackException("Deadlock", "40001", 1213)))
+                .when(bpmTaskService).approveTask(userId, request);
+
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> projectApprovalCenterService.approveTask(userId, request));
+        assertEquals(1050200009, error.getCode());
         verify(bpmTaskService).approveTask(userId, request);
     }
 

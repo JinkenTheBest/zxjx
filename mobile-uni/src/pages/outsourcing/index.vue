@@ -68,7 +68,19 @@ const act = async () => {
   try {
     const reason = normalizeOutsourcingReason(actionReason.value)
     if (!actionsFor(row).includes(action)) throw new Error('外协操作：当前状态或权限不允许此操作，请刷新核对')
-    const accepted = await new Promise<boolean>((resolve, reject) => uni.showModal({ title: `${outsourcingActionLabels[action]}${meta.value.title}`, content: `单据：${numberOf(row)}。${action === 'delete' ? '删除后不可恢复。' : action === 'reverse' ? '冲销将撤销该单据已确认的业务结果。' : '确认提交此操作？'}`, success: value => resolve(value.confirm), fail: () => reject(new Error('外协操作：确认窗口打开失败，请重试')) }))
+    let actionHint = '确认提交此操作？'
+    if (action === 'delete') actionHint = '删除后不可恢复。'
+    if (action === 'reverse') actionHint = '冲销将撤销该单据已确认的业务结果。'
+    if (action === 'cancel') {
+      actionHint = row.status === 'DRAFT' ? '确认取消此草稿订单？'
+        : '已发布订单如有已确认的子单据，请先冲销对账单，再反冲收货单和发料单，然后取消订单。'
+    }
+    const accepted = await new Promise<boolean>((resolve, reject) => uni.showModal({
+      title: `${outsourcingActionLabels[action]}${meta.value.title}`,
+      content: `单据：${numberOf(row)}。${actionHint}`,
+      success: value => resolve(value.confirm),
+      fail: () => reject(new Error('外协操作：确认窗口打开失败，请重试'))
+    }))
     if (!accepted) return
     if (pending.value.sentReason && pending.value.sentReason !== reason) pending.value.requestId = createRequestId('uni-outsourcing-action')
     pending.value.sentReason = reason

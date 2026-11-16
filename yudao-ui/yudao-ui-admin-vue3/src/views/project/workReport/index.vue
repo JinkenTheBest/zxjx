@@ -61,7 +61,7 @@
             value-format="YYYY-MM-DD"
           />
         </el-form-item>
-        <el-form-item label="结束日期" prop="reportDateEnd">
+        <el-form-item :error="queryErrors.reportDateEnd" label="结束日期" prop="reportDateEnd">
           <el-date-picker
             v-model="queryParams.reportDateEnd"
             class="!w-170px"
@@ -520,7 +520,7 @@ const errorMessage = ref('')
 const total = ref(0)
 const list = ref<ProjectWorkReportVO[]>([])
 const queryFormRef = ref<FormInstance>()
-const queryErrors = reactive({ projectId: '', processTaskId: '', reportUserId: '' })
+const queryErrors = reactive({ projectId: '', processTaskId: '', reportUserId: '', reportDateEnd: '' })
 const queryParams = reactive<ProjectWorkReportPageReqVO>({
   pageNo: 1,
   pageSize: 10,
@@ -532,7 +532,14 @@ const queryParams = reactive<ProjectWorkReportPageReqVO>({
   status: undefined
 })
 const runLatestListRequest = createLatestRequest()
+const validateQueryDate = () => {
+  const { reportDateBegin, reportDateEnd } = queryParams
+  const reversed = reportDateBegin && reportDateEnd && reportDateBegin > reportDateEnd
+  queryErrors.reportDateEnd = reversed ? '结束日期不能早于开始日期' : ''
+  return !reversed
+}
 const getList = async () => {
+  if (!validateQueryDate()) return
   await runLatestListRequest({
     request: ProjectWorkReportApi.getWorkReportPage,
     args: [queryParams],
@@ -554,7 +561,7 @@ const getList = async () => {
   })
 }
 const handleQuery = () => {
-  Object.assign(queryErrors, { projectId: '', processTaskId: '', reportUserId: '' })
+  Object.assign(queryErrors, { projectId: '', processTaskId: '', reportUserId: '', reportDateEnd: '' })
   for (const field of ['projectId', 'processTaskId', 'reportUserId'] as const) {
     const value = queryParams[field]
     if (value?.trim()) {
@@ -563,6 +570,7 @@ const handleQuery = () => {
       else queryParams[field] = normalized
     } else queryParams[field] = undefined
   }
+  validateQueryDate()
   if (Object.values(queryErrors).some(Boolean)) return
   queryParams.pageNo = 1
   if (queryParams.processTaskId && canCreate.value) {
@@ -585,6 +593,11 @@ const loadCreateTask = async (id: string, requestId: number) => {
       createTaskErrorMessage.value = '当前工序不在进行中或不属于当前用户，不能新增工作汇报'
       return
     }
+    const quantityIssue = getReportQuantityIssue(task)
+    if (quantityIssue) {
+      createTaskErrorMessage.value = quantityIssue
+      return
+    }
     createTask.value = task
   } catch (error) {
     if (requestId !== createTaskRequestId) return
@@ -603,9 +616,9 @@ watch(() => queryParams.processTaskId, () => {
 
 const resetQuery = () => {
   queryFormRef.value?.resetFields()
-  Object.assign(queryErrors, { projectId: '', processTaskId: '', reportUserId: '' })
   handleQuery()
 }
+watch(() => [queryParams.reportDateBegin, queryParams.reportDateEnd], validateQueryDate)
 const canEditReport = (row: ProjectWorkReportVO) =>
   row.status === 'normal' && row.processStatus === 'in_progress' && String(row.reportUserId ?? '') === currentUserId.value
 
@@ -795,8 +808,15 @@ const openCreate = async () => {
 const validateFormTask = (task: ProjectProcessTaskVO) => {
   if (task.status !== 'in_progress' || String(task.ownerUserId ?? '') !== currentUserId.value)
     throw new Error('报工加载失败：工序已完成、不在进行中或不属于当前用户')
+  const quantityIssue = getReportQuantityIssue(task)
+  if (quantityIssue) throw new Error(quantityIssue)
+}
+const getReportQuantityIssue = (task: ProjectProcessTaskVO) => {
+  if (task.quantitySummaryError)
+    return task.quantitySummaryError.replace(/^数量报工失败[：:]\s*/, '')
   if (task.targetQty == null || task.reportedQty == null || task.remainingQty == null)
-    throw new Error(task.quantitySummaryError || '报工加载失败：工序数量信息不完整，请核实工序目标及历史报工')
+    return '工序数量信息不完整，请核实工序目标及历史报工'
+  return ''
 }
 const openEdit = async (id: string) => {
   const requestId = ++formRequestId.value

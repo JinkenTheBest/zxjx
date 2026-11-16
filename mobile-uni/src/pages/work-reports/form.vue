@@ -8,6 +8,7 @@ import BusinessState from '@/components/BusinessState.vue'
 import CustomFieldsEditor, { type CustomFieldEntry } from '@/components/CustomFieldsEditor.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { createRequestId, formatDate, formatNumber, fromCustomEntries, toCustomEntries, today } from '@/domain/businessDisplay'
+import { getReportQuantityIssue } from '@/domain/processReporting'
 import { replaceWith } from '@/platform/navigation'
 import { decidePermission } from '@/platform/permissions'
 
@@ -28,6 +29,7 @@ const customEntries = ref<CustomFieldEntry[]>([])
 const attachmentEditor = ref<{ busy: boolean; valid: boolean }>()
 const editing = computed(() => Boolean(reportId.value))
 const submitLabel = computed(() => busy.value ? '提交中…' : editing.value ? '保存报工修改' : '提交数量报工')
+const quantityIssue = computed(() => task.value ? getReportQuantityIssue(task.value) : '')
 
 const fillReport = (value: WorkReport) => {
   report.value = value
@@ -73,6 +75,7 @@ const submit = async () => {
     error.value = '数量报工提交：仅进行中的工序允许报工或修改'
     return
   }
+  if (quantityIssue.value) return
   if (!Number.isFinite(Number(completedQty.value)) || Number(completedQty.value) <= 0) {
     error.value = '数量报工提交：本次产品数量须大于0'
     return
@@ -141,7 +144,7 @@ onLoad((query) => {
           <view><text>剩余数量</text><text>{{ formatNumber(task.remainingQty) }}</text></view>
           <view><text>当前进度</text><text>{{ formatNumber(task.progressPercent) }}%</text></view>
         </view>
-        <text v-if="task.quantitySummaryError" class="form-error">{{ task.quantitySummaryError }}</text>
+        <text v-if="quantityIssue" class="form-error">{{ quantityIssue }}</text>
       </view>
 
       <view class="form-card zx-card">
@@ -160,7 +163,7 @@ onLoad((query) => {
         <view class="form-field"><text>补充字段</text><CustomFieldsEditor v-model="customEntries" /></view>
       </view>
       <text v-if="error" class="form-error">{{ error }}</text>
-      <button class="primary-submit" :disabled="busy || task.status !== 'in_progress'" @click="submit">{{ submitLabel }}</button>
+      <button class="primary-submit" :disabled="busy || task.status !== 'in_progress' || !!quantityIssue" @click="submit">{{ submitLabel }}</button>
       <text v-if="task.status !== 'in_progress'" class="status-note">当前工序不是进行中状态，不能新增或修改报工。</text>
     </template>
   </view>

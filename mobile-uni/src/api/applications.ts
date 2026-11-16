@@ -24,6 +24,7 @@ export interface ApplicationRow {
   outboundSummary?: MaterialOutboundSummary
   projectId?: string
   projectName?: string
+  purchaseOwnershipLabel?: string
   applicantUserName?: string
   applicantDeptName?: string
   approvalStatus?: string
@@ -123,6 +124,7 @@ type RawApplication = {
   requisitionNo?: string
   planNo?: string
   projectName?: string
+  purchaseOwnershipLabel?: string
   applicantUserName?: string
   applicantDeptName?: string
   approvalStatus?: string

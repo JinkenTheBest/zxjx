@@ -74,7 +74,7 @@ export const getMaterialWarehouseStock = async (warehouseId: string, materialId:
   const selectedWarehouseId = requiredId(warehouseId, node)
   const selectedMaterialId = requiredId(materialId, node)
   try {
-    const raw = await request<unknown>({ url: '/project/warehouse/stock', query: { warehouseId: selectedWarehouseId, materialId: selectedMaterialId }, businessNode: node })
+    const raw = await request<unknown>({ url: '/project/warehouse/stock', query: { warehouseId: selectedWarehouseId, materialId: selectedMaterialId, requisition: true }, businessNode: node })
     return readStock(raw, node, selectedWarehouseId, selectedMaterialId)
   } catch (cause) { throw new Error(warehouseFailure(cause, node)) }
 }
@@ -83,7 +83,7 @@ export const getMaterialWarehouseStockPage = async (warehouseId: string, pageNo:
   const node = '领料本仓物料查询', selectedWarehouseId = requiredId(warehouseId, node)
   try {
     const raw = await request<unknown>({ url: '/project/warehouse/stock-page',
-      query: { warehouseId: selectedWarehouseId, pageNo, pageSize: 20, ...(keyword.trim() ? { keyword: keyword.trim() } : {}) }, businessNode: node })
+      query: { warehouseId: selectedWarehouseId, pageNo, pageSize: 20, requisition: true, ...(keyword.trim() ? { keyword: keyword.trim() } : {}) }, businessNode: node })
     if (!objectValue(raw) || !Array.isArray(raw.list) || typeof raw.total !== 'number' || !Number.isSafeInteger(raw.total) || raw.total < 0) {
       throw new Error(`${node}失败：服务返回的物料列表格式无效`)
     }

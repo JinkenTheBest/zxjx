@@ -6,6 +6,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.http.HttpUtil;
 import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.AbstractFileClient;
+import lombok.extern.slf4j.Slf4j;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
@@ -16,6 +17,7 @@ import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
@@ -24,11 +26,15 @@ import java.net.URI;
 import java.net.URL;
 import java.time.Duration;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_STORAGE_CREDENTIAL_REJECTED;
+
 /**
  * 基于 S3 协议的文件客户端，实现 MinIO、阿里云、腾讯云、七牛云、华为云等云服务
  *
  * @author 芋道源码
  */
+@Slf4j
 public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
 
     private static final Duration EXPIRATION_DEFAULT = Duration.ofHours(24);
@@ -82,7 +88,17 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
                 .contentLength((long) content.length)
                 .build();
         // 上传文件
-        client.putObject(putRequest, RequestBody.fromBytes(content));
+        try {
+            client.putObject(putRequest, RequestBody.fromBytes(content));
+        } catch (S3Exception ex) {
+            String code = ex.awsErrorDetails() == null ? null : ex.awsErrorDetails().errorCode();
+            if ("InvalidAccessKeyId".equals(code) || "SignatureDoesNotMatch".equals(code)) {
+                log.warn("文件上传失败：存储服务拒绝访问凭据，配置编号={}，错误码={}，请求编号={}",
+                        getId(), code, ex.requestId());
+                throw exception(FILE_STORAGE_CREDENTIAL_REJECTED);
+            }
+            throw ex;
+        }
         // 拼接返回路径
         return presignGetUrl(path, null);
     }

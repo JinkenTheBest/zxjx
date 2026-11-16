@@ -443,7 +443,7 @@ const submitForm = async () => {
     reason: formData.reason.trim() || undefined,
     attachmentUrls: [...formData.attachmentUrls],
     remark: formData.remark.trim(),
-    ...(Object.keys(customData).length > 0 ? { customData } : {})
+    customData
   }
   const submittingMode = formMode.value
   await runSessionMutation({

@@ -139,6 +139,7 @@ public class ProjectAcceptanceApplicationServiceImpl implements ProjectAcceptanc
             }
             rework = reworkService.validateReinspectionSource(reqVO.getReworkId(), reqVO.getProjectId(),
                     reqVO.getSourceAcceptanceId());
+            validateNoPendingReinspection(reqVO.getProjectId(), rework.getId(), reqVO.getSourceAcceptanceId());
             BigDecimal reworkQty = acceptanceService.validateAcceptanceRecord(rework.getAcceptanceId()).getUnqualifiedQty();
             if (reworkQty == null || reworkQty.compareTo(BigDecimal.ZERO) <= 0
                     || reqVO.getBatchQty().compareTo(reworkQty) != 0) {
@@ -197,6 +198,10 @@ public class ProjectAcceptanceApplicationServiceImpl implements ProjectAcceptanc
             requireRepairInitial(project);
             capacityService.validateAvailable(project, current.getBatchQty());
             repairInitialSubmissionService.beforeSubmit(project, applicantUserId);
+        } else if (ProjectAcceptanceTypeEnum.REINSPECTION.getType().equals(current.getAcceptanceType())) {
+            reworkService.validateReinspectionSource(current.getReworkId(), current.getProjectId(),
+                    current.getSourceAcceptanceId());
+            validateNoPendingReinspection(current.getProjectId(), current.getReworkId(), current.getSourceAcceptanceId());
         }
         ProjectAcceptanceApplicationDO update = ProjectAcceptanceApplicationDO.builder()
                 .id(id).status(ProjectAcceptanceApplicationStatusEnum.SUBMITTED.getStatus())
@@ -321,6 +326,12 @@ public class ProjectAcceptanceApplicationServiceImpl implements ProjectAcceptanc
         ProjectBaseDO project = projectMapper.selectByIdForApplicationForUpdate(projectId);
         if (project == null) throw invalidParamException("验收申请校验失败：项目不存在或无权访问");
         return project;
+    }
+
+    private void validateNoPendingReinspection(Long projectId, Long reworkId, Long sourceAcceptanceId) {
+        if (applicationMapper.existsPendingReinspectionForUpdate(projectId, reworkId, sourceAcceptanceId)) {
+            throw invalidParamException("该返工已有待检验或处理中的复验申请，请到验收申请查看");
+        }
     }
 
     private void requireRepairInitial(ProjectBaseDO project) {

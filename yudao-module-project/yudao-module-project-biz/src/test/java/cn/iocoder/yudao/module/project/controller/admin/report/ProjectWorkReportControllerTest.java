@@ -51,6 +51,8 @@ import javax.annotation.Resource;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -133,6 +135,7 @@ class ProjectWorkReportControllerTest extends BaseMockitoUnitTest {
         assertEquals(10L, result.getData().getList().get(0).getProjectId());
         assertEquals(new BigDecimal("4.5000"), result.getData().getList().get(0).getWorkHours());
         assertEquals(new BigDecimal("2.2500"), result.getData().getList().get(0).getCompletedQty());
+        assertCreateTime(result.getData().getList().get(0));
         assertNames(result.getData().getList().get(0));
         verify(projectWorkReportService).getWorkReportPage(eq(pageReqVO));
     }
@@ -148,6 +151,7 @@ class ProjectWorkReportControllerTest extends BaseMockitoUnitTest {
         assertEquals(100L, result.getData().getId());
         assertEquals(20L, result.getData().getProcessTaskId());
         assertEquals("normal", result.getData().getStatus());
+        assertCreateTime(result.getData());
         assertNames(result.getData());
         verify(projectWorkReportService).getWorkReport(eq(100L));
     }
@@ -194,7 +198,7 @@ class ProjectWorkReportControllerTest extends BaseMockitoUnitTest {
     }
 
     private ProjectWorkReportDO workReportDO(Long id) {
-        return ProjectWorkReportDO.builder()
+        ProjectWorkReportDO report = ProjectWorkReportDO.builder()
                 .id(id)
                 .projectId(10L)
                 .processTaskId(20L)
@@ -207,6 +211,14 @@ class ProjectWorkReportControllerTest extends BaseMockitoUnitTest {
                 .reportContent("现场维修")
                 .status("normal")
                 .build();
+        report.setCreateTime(LocalDateTime.of(2026, 11, 13, 13, 22, 4));
+        return report;
+    }
+
+    private void assertCreateTime(ProjectWorkReportRespVO report) {
+        long expected = LocalDateTime.of(2026, 11, 13, 13, 22, 4)
+                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        assertEquals(expected, JsonUtils.parseTree(JsonUtils.toJsonString(report)).path("createTime").asLong());
     }
 
     private void stubNames() {

@@ -36,13 +36,16 @@ import cn.iocoder.yudao.module.project.dal.mysql.plan.ProjectPlanApprovalMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
 import cn.iocoder.yudao.module.project.enums.ProjectApprovalStatusEnum;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.ibatis.exceptions.PersistenceException;
 import org.flowable.common.engine.api.FlowableOptimisticLockingException;
 import org.flowable.task.api.Task;
 import org.flowable.task.api.history.HistoricTaskInstance;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
 import javax.annotation.Resource;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -62,6 +65,8 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PLAN_APPR
 @Validated
 @Slf4j
 public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterService {
+    private static final int MYSQL_DEADLOCK_ERROR_CODE = 1213;
+    private static final String SERIALIZATION_FAILURE_SQL_STATE = "40001";
 
     private static final Comparator<HistoricTaskInstance> DONE_TASK_COMPARATOR = Comparator
             .comparing(HistoricTaskInstance::getEndTime, Comparator.nullsFirst(Comparator.naturalOrder()))
@@ -243,6 +248,14 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
         } catch (FlowableOptimisticLockingException error) {
             log.warn("审批办理失败：流程已被并发更新，任务={}，流程={}", task.getId(), task.getProcessInstanceId(), error);
             throw exception(APPLICATION_APPROVAL_CONFLICT);
+        } catch (PersistenceException error) {
+            Throwable cause = NestedExceptionUtils.getMostSpecificCause(error);
+            if (cause instanceof SQLException && ((SQLException) cause).getErrorCode() == MYSQL_DEADLOCK_ERROR_CODE
+                    && SERIALIZATION_FAILURE_SQL_STATE.equals(((SQLException) cause).getSQLState())) {
+                log.warn("审批办理失败：数据库检测到并发死锁，任务={}，流程={}", task.getId(), task.getProcessInstanceId(), error);
+                throw exception(APPLICATION_APPROVAL_CONFLICT);
+            }
+            throw error;
         }
     }
 

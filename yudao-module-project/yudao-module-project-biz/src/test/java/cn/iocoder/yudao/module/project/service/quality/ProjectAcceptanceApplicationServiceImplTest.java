@@ -297,6 +297,25 @@ class ProjectAcceptanceApplicationServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void activeReinspectionPreventsAnotherApplicationForTheSameRound() {
+        when(acceptanceService.isReinspectionEntryEligible(100L, 600L, 500L)).thenReturn(true);
+        when(reworkService.validateReinspectionSource(600L, 100L, 500L)).thenReturn(
+                ProjectReworkRecordDO.builder().id(600L).acceptanceId(500L).roundNo(1).build());
+        when(applicationMapper.existsPendingReinspectionForUpdate(100L, 600L, 500L)).thenReturn(true);
+        ProjectAcceptanceApplicationCreateReqVO request = new ProjectAcceptanceApplicationCreateReqVO();
+        request.setProjectId(100L);
+        request.setRequestId("second-reinspection");
+        request.setSourceAcceptanceId(500L);
+        request.setReworkId(600L);
+        request.setBatchQty(BigDecimal.ONE);
+
+        RuntimeException failure = assertThrows(RuntimeException.class, () -> service.createApplication(30L, request));
+        assertTrue(failure.getMessage().contains("该返工已有待检验或处理中的复验申请"));
+        verify(applicationMapper, never()).insert(any(ProjectAcceptanceApplicationDO.class));
+        verifyNoInteractions(operationLogService);
+    }
+
+    @Test
     void processingCannotChangeSubmittedBatchQuantity() {
         when(applicationMapper.selectByIdForUpdate(eq(300L))).thenReturn(application(300L,
                 ProjectAcceptanceApplicationStatusEnum.SUBMITTED.getStatus()));

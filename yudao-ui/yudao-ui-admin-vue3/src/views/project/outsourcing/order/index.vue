@@ -569,7 +569,10 @@ const actionTitle = computed(() => {
 })
 const actionHint = computed(() => {
   if (actionType.value === 'delete') return '仅草稿可删除，删除后不可恢复。'
-  if (actionType.value === 'cancel') return '仅尚未发生确认子单据的已发布订单可取消。'
+  if (actionType.value === 'cancel') {
+    if (actionTarget.value?.status === 'DRAFT') return '确认取消此草稿订单？'
+    return '已发布订单如有已确认的子单据，请先冲销对账单，再反冲收货单和发料单，然后取消订单。'
+  }
   return '发布会冻结供应商、项目产品、价格与税率快照，发布后不可编辑。'
 })
 const openActionDialog = (action: OrderAction, row: ProjectOutsourcingOrderVO) => {

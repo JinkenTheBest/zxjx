@@ -286,9 +286,10 @@ function pageFixture() {
   const display = loader()('domain/businessDisplay.ts')
   const mocks = {
     '@/api/quality': { getReworkPage: async () => ({ list: [item], total: 1 }), finishRework: async (id, data) => { calls.finish.push(data); return true }, reviseReworkCost: async (id, data) => { calls.revise.push({ id, data: { ...data } }); throw new Error('返工工费更正：网络失败') } },
-    '@dcloudio/uni-app': { onShow: (callback) => calls.shown.push(callback) },
+    '@dcloudio/uni-app': { onLoad: () => {}, onShow: (callback) => calls.shown.push(callback) },
     '@/platform/pageAccess': { requireSession: async () => true },
     '@/platform/permissions': { decidePermission: () => 'allowed' },
+    '@/platform/useReadOnlySource': { useReadOnlySource: () => ({ capture: () => () => true }) },
     '@/platform/navigation': { navigateTo: (path) => calls.navigate.push(path) }
   }
   mocks['@/domain/businessDisplay'] = { ...display, today: () => today }
@@ -298,6 +299,7 @@ function pageFixture() {
   globalThis.uni = { showModal: ({ success }) => success({ confirm: true }), showToast: (data) => calls.toasts.push(data) }
   const page = load('pages/reworks/index.vue').default.setup({}, { expose: () => {} })
   page.rows.value = [item]
+  page.setLaborRef(item.id, { completionBlocker: () => '' })
   return { page, item, calls, service: mocks['@/api/quality'] }
 }
 
@@ -355,6 +357,35 @@ test('旧单笔已打开后最新rows变作废，旧item快照不能更正或进
   assert.equal(page.statusLabel('voided'), '已作废')
 })
 
+test('返回返工页读取已提交复验单，旧入口不能重复发起且可打开正确申请详情', async () => {
+  const { page, item, service, calls } = pageFixture()
+  const stale = { ...item }
+  const applicationId = '9007199254740995'
+  service.getReworkPage = async () => ({ list: [{
+    ...item,
+    pendingReinspection: true,
+    pendingReinspectionApplicationId: applicationId,
+    pendingReinspectionApplicationNo: 'YA-RECHECK',
+    pendingReinspectionApplicationStatus: 'submitted'
+  }], total: 1 })
+  await calls.shown[0]()
+
+  page.enterReinspection(stale)
+  assert.equal(calls.navigate.length, 0)
+  assert.match(page.error.value, /本轮申请已提交/)
+  assert.equal(page.pendingReinspectionLabel(page.rows.value[0]), '复验待检验')
+
+  await page.openReinspectionApplication(stale)
+  assert.deepEqual(calls.navigate, [`/pages/acceptances/detail?id=${applicationId}&mode=application`])
+
+  service.getReworkPage = async () => ({ list: [{ ...item, pendingReinspection: true }], total: 1 })
+  await calls.shown[0]()
+  page.enterReinspection(stale)
+  await page.openReinspectionApplication(stale)
+  assert.equal(calls.navigate.length, 1)
+  assert.equal(page.pendingReinspectionLabel(page.rows.value[0]), '复验已提交')
+})
+
 test('完成确认等待期间最新rows变作废，确认后不能用旧item快照发完成请求', async () => {
   const { page, item, calls } = pageFixture()
   item.status = 'rectifying'
@@ -369,9 +400,10 @@ test('完成确认等待期间最新rows变作废，确认后不能用旧item快
   await pending
   assert.equal(calls.finish.length, 0)
   assert.equal(calls.toasts.length, 0)
-  assert.match(page.error.value, /已作废/)
+  assert.match(page.error.value, /确认期间状态或权限已变化/)
   await page.finish(stale)
   assert.equal(prompts, 1)
+  assert.match(page.error.value, /已作废/)
 })
 
 test('父合计并发刷新只接受最新响应，较早查询不能覆盖已更新合计', { timeout: 5000 }, async () => {
@@ -604,9 +636,10 @@ test('真实父页面完成另一张卡后仍保留失败工费的输入、完�
       finishRework: async (id) => { items.find((item) => item.id === id).status = 'pending_recheck'; return true }
     },
     '@/domain/businessDisplay': { ...display, today: () => today },
-    '@dcloudio/uni-app': { onShow: (callback) => shown.push(callback) },
+    '@dcloudio/uni-app': { onLoad: () => {}, onShow: (callback) => shown.push(callback) },
     '@/platform/pageAccess': { requireSession: async () => true },
     '@/platform/permissions': { decidePermission: () => 'allowed' },
+    '@/platform/useReadOnlySource': { useReadOnlySource: () => ({ capture: () => () => true }) },
     '@/platform/navigation': { navigateTo: () => {} },
     '@/components/BusinessDatePicker.vue': { default: vue.defineComponent({ props: ['value', 'start', 'disabled'], setup: (props, { slots }) => () => vue.h('date-picker', { value: props.value, start: props.start }, slots.default?.()) }) }
   }
@@ -615,7 +648,7 @@ test('真实父页面完成另一张卡后仍保留失败工费的输入、完�
   globalThis.document = { activeElement: null }
   globalThis.uni = { showModal: ({ success }) => success({ confirm: true }), showToast: () => {} }
   const { host, app } = mountHost(loader(mocks, true)('pages/reworks/index.vue').default, {})
-  const card = (number) => findNodes(host, (node) => node.type === 'view' && String(node.props.class).includes('rework-card') && textContent(node).includes(number))[0]
+  const card = (number) => findNodes(host, (node) => node.type === 'view' && node.props.class === 'rework-group' && textContent(node).includes(number))[0]
   const button = (node, title) => findNodes(node, (entry) => entry.type === 'button' && textContent(entry) === title)[0]
   try {
     await shown[0]()

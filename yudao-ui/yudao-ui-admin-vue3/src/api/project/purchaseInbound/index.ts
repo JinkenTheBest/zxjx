@@ -50,6 +50,7 @@ export interface PurchaseInbound {
   remark?: string
   status?: string
   batchStatus?: 'NOT_CONFIRMED' | 'RECORDED' | 'NO_BATCH_RECORD'
+  purchaseSourceVerified?: boolean
   items: PurchaseInboundItem[]
 }
 const url = '/project/purchase-inbound'

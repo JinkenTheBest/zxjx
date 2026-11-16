@@ -65,6 +65,18 @@ public class ProjectReworkRespVO implements cn.iocoder.yudao.module.project.cont
     @Schema(description = "复验单号")
     private String verifyAcceptanceNo;
 
+    @Schema(description = "本轮已有待检验或处理中的复验申请")
+    private boolean pendingReinspection;
+
+    @Schema(description = "本轮待检验的复验申请 ID，仅验收申请查询权限可见")
+    private Long pendingReinspectionApplicationId;
+
+    @Schema(description = "本轮待检验的复验申请单号")
+    private String pendingReinspectionApplicationNo;
+
+    @Schema(description = "本轮复验申请状态", example = "submitted")
+    private String pendingReinspectionApplicationStatus;
+
     @Schema(description = "返修成本金额", example = "88.50")
     @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
     private BigDecimal costAmount;

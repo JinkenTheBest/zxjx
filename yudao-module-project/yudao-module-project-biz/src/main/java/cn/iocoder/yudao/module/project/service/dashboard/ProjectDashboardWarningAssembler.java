@@ -32,13 +32,10 @@ final class ProjectDashboardWarningAssembler {
     }
 
     private ProjectDashboardWarningListRespVO.WarningMaterialRespVO buildInventoryWarning(ProjectMaterialDO material) {
-        if (material.getSafeStock() == null || material.getAvailableStock() == null) {
-            return null;
-        }
         BigDecimal safeStock = material.getSafeStock();
-        BigDecimal currentStock = ProjectDashboardCommon.defaultDecimal(material.getCurrentStock());
         BigDecimal availableStock = material.getAvailableStock();
-        if (availableStock.compareTo(safeStock.multiply(WARNING_STOCK_MULTIPLIER)) > 0) {
+        if (safeStock == null || safeStock.signum() <= 0 || availableStock == null
+                || availableStock.compareTo(safeStock.multiply(WARNING_STOCK_MULTIPLIER)) > 0) {
             return null;
         }
         boolean belowSafeStock = availableStock.compareTo(safeStock) < 0;
@@ -52,7 +49,7 @@ final class ProjectDashboardWarningAssembler {
                 .setWarningLevel(warningLevel)
                 .setWarningReason(belowSafeStock ? "available_stock_below_safe_stock" : "available_stock_near_safe_stock")
                 .setSafeStock(safeStock)
-                .setCurrentStock(currentStock)
+                .setCurrentStock(ProjectDashboardCommon.defaultDecimal(material.getCurrentStock()))
                 .setAvailableStock(availableStock)
                 .setStockGap(belowSafeStock ? safeStock.subtract(availableStock) : BigDecimal.ZERO);
     }

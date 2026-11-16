@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectRework
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectAcceptanceRecordDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectReworkRecordDO;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectAcceptanceApplicationMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectReworkRecordMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectReworkStatusEnum;
 import cn.iocoder.yudao.module.project.service.ai.ProjectReworkSubmittedEvent;
@@ -39,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.ACCEPTANCE_AVAILABLE_QUANTITY_NOT_ENOUGH;
@@ -60,6 +62,8 @@ public class ProjectReworkServiceImpl implements ProjectReworkService {
 
     @Resource
     private ProjectReworkRecordMapper projectReworkRecordMapper;
+    @Resource
+    private ProjectAcceptanceApplicationMapper acceptanceApplicationMapper;
     @Resource
     private ProjectBaseMapper projectBaseMapper;
     @Resource
@@ -254,7 +258,13 @@ public class ProjectReworkServiceImpl implements ProjectReworkService {
         if (projectId == null || projectBaseMapper.selectByIdForApplication(projectId) == null) {
             throw exception(PROJECT_NOT_EXISTS);
         }
-        return projectReworkRecordMapper.selectPendingReinspectionOptions(projectId);
+        List<ProjectReworkRecordDO> options = projectReworkRecordMapper.selectPendingReinspectionOptions(projectId);
+        if (options.isEmpty()) return options;
+        List<Long> ids = options.stream().map(ProjectReworkRecordDO::getId).collect(Collectors.toList());
+        Set<Long> pending = acceptanceApplicationMapper.selectPendingReinspections(ids).stream()
+                .filter(application -> projectId.equals(application.getProjectId()))
+                .map(application -> application.getReworkId()).collect(Collectors.toSet());
+        return options.stream().filter(option -> !pending.contains(option.getId())).collect(Collectors.toList());
     }
 
     private ProjectReworkRecordDO validateReworkRecordExists(Long id) {

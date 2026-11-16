@@ -31,9 +31,11 @@ import org.springframework.validation.annotation.Validated;
 
 import javax.annotation.Resource;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -42,6 +44,7 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserDeptId;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_CODE_DUPLICATE;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_CONTRACT_AMOUNT_INVALID;
+import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_DATE_ORDER_INVALID;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_DELETE_REFERENCES_EXIST;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_PRODUCT_QUANTITY_CHANGE_FORBIDDEN;
@@ -85,6 +88,7 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
         validateProductQuantity(createReqVO.getProductQty());
         validateProjectType(createReqVO.getProjectType(), true);
         validateContractAmount(createReqVO.getContractAmount());
+        validateProjectDateOrder(createReqVO.getStartDate(), createReqVO.getPlanFinishDate());
         customerAssociationService.requireCustomer(createReqVO.getCustomerId());
         fillProjectCode(createReqVO);
         validateProjectCodeUnique(null, createReqVO.getProjectCode());
@@ -127,6 +131,14 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
         validateProjectType(updateReqVO.getProjectType(), false);
         validateContractAmount(updateReqVO.getContractAmount());
         ProjectBaseDO dbProject = validateProjectExistsForUpdate(updateReqVO.getId());
+        // 日期未传时沿用库中值，只校验本次实际修改的日期组合。
+        LocalDate startDate = updateReqVO.getStartDate() != null ? updateReqVO.getStartDate() : dbProject.getStartDate();
+        LocalDate planFinishDate = updateReqVO.getPlanFinishDate() != null
+                ? updateReqVO.getPlanFinishDate() : dbProject.getPlanFinishDate();
+        if (!Objects.equals(startDate, dbProject.getStartDate())
+                || !Objects.equals(planFinishDate, dbProject.getPlanFinishDate())) {
+            validateProjectDateOrder(startDate, planFinishDate);
+        }
         ProjectCustomerDO customer = customerAssociationService.requireCustomer(updateReqVO.getCustomerId());
         if (updateReqVO.getProductQty().compareTo(dbProject.getProductQty()) != 0) {
             if (!projectProcessTaskMapper.selectGeneratedProjectIds(Collections.singletonList(dbProject.getId())).isEmpty()) {
@@ -336,6 +348,12 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
                 || contractAmount.scale() > 2
                 || integerDigits > 16) {
             throw exception(PROJECT_CONTRACT_AMOUNT_INVALID);
+        }
+    }
+
+    private void validateProjectDateOrder(LocalDate startDate, LocalDate planFinishDate) {
+        if (startDate != null && planFinishDate != null && planFinishDate.isBefore(startDate)) {
+            throw exception(PROJECT_DATE_ORDER_INVALID);
         }
     }
 

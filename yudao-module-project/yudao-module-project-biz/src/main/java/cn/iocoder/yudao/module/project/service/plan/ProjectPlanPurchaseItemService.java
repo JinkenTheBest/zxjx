@@ -3,8 +3,10 @@ package cn.iocoder.yudao.module.project.service.plan;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.project.controller.admin.plan.vo.ProjectPlanPurchaseItemVO;
+import cn.iocoder.yudao.module.project.controller.admin.plan.vo.ProjectPlanApprovalRespVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.plan.ProjectPlanPurchaseItemDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.plan.ProjectPlanPurchaseItemMapper;
 import org.springframework.stereotype.Service;
@@ -16,6 +18,8 @@ import cn.iocoder.yudao.module.project.service.project.ProjectResponseNameAssemb
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
@@ -50,6 +54,42 @@ public class ProjectPlanPurchaseItemService {
             if (material != null) item.setSpecModel(material.getSpecModel());
         }
         return items;
+    }
+
+    public void fillOwnershipLabels(List<ProjectPlanApprovalRespVO> plans) {
+        if (plans == null || plans.isEmpty()) return;
+        List<ProjectPlanApprovalRespVO> purchases = plans.stream()
+                .filter(plan -> isPurchase(plan.getPlanType())).collect(Collectors.toList());
+        if (purchases.isEmpty()) return;
+        List<Long> ids = purchases.stream().map(ProjectPlanApprovalRespVO::getId).collect(Collectors.toList());
+        List<ProjectPlanPurchaseItemDO> ownership = itemMapper.selectOwnershipByPlanIds(ids);
+        Map<Long, List<ProjectPlanPurchaseItemDO>> lines = ownership.stream()
+                .collect(Collectors.groupingBy(ProjectPlanPurchaseItemDO::getPlanApprovalId));
+        List<Long> projectIds = ownership.stream().filter(item -> "PROJECT".equals(item.getOwnerType()))
+                .map(ProjectPlanPurchaseItemDO::getProjectId).filter(Objects::nonNull)
+                .distinct().collect(Collectors.toList());
+        Map<Long, String> names = projectIds.isEmpty() ? Collections.emptyMap()
+                : projectMapper.selectNamesByAuthorizedIds(projectIds).stream()
+                .filter(project -> project.getProjectName() != null)
+                .collect(Collectors.toMap(ProjectBaseDO::getId, ProjectBaseDO::getProjectName));
+        for (ProjectPlanApprovalRespVO plan : purchases) {
+            plan.setPurchaseOwnershipLabel(ownershipLabel(lines.getOrDefault(plan.getId(), Collections.emptyList()), names));
+        }
+    }
+
+    private static String ownershipLabel(List<ProjectPlanPurchaseItemDO> items, Map<Long, String> names) {
+        if (items.isEmpty() || items.stream().anyMatch(item ->
+                !("PROJECT".equals(item.getOwnerType()) && item.getProjectId() != null)
+                        && !("COMPANY".equals(item.getOwnerType()) && item.getProjectId() == null))) {
+            return "采购归属未记录";
+        }
+        Set<Long> projects = items.stream().map(ProjectPlanPurchaseItemDO::getProjectId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        boolean company = items.stream().anyMatch(item -> "COMPANY".equals(item.getOwnerType()));
+        if (projects.isEmpty()) return "公司采购";
+        if (company) return "公司与项目采购";
+        if (projects.size() > 1) return "多项目采购";
+        return names.getOrDefault(projects.iterator().next(), "项目名称不可用");
     }
 
     public void replaceItems(Long planId, String planType, List<ProjectPlanPurchaseItemVO> items) {

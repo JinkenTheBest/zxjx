@@ -36,14 +36,20 @@ const uploadChosen = async (files: ChosenAttachment[]) => {
   busy.value = true
   error.value = ''
   const uploaded = [...props.modelValue]
+  const initialCount = uploaded.length
+  const failures: string[] = []
   try {
     for (const file of files.slice(0, props.maxCount - uploaded.length)) {
-      const result = await uploadAttachment(apiUrl('/infra/file/upload'), file.path, file.name, { directory: props.directory })
-      uploaded.push(result.url)
+      try {
+        const result = await uploadAttachment(apiUrl('/infra/file/upload'), file.path, file.name, { directory: props.directory })
+        uploaded.push(result.url)
+      } catch (reason) {
+        const message = reason instanceof Error ? reason.message : '附件上传：上传失败，请重试'
+        failures.push(`${file.name}：${message}`)
+      }
     }
-    emit('update:modelValue', uploaded)
-  } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : '附件上传：上传失败，请重试'
+    if (uploaded.length > initialCount) emit('update:modelValue', uploaded)
+    error.value = failures.join('\n')
   } finally {
     busy.value = false
   }
@@ -66,7 +72,10 @@ const choose = () => {
   // #endif
 }
 
-const remove = (index: number) => emit('update:modelValue', props.modelValue.filter((_, current) => current !== index))
+const remove = (index: number) => {
+  if (busy.value) return
+  emit('update:modelValue', props.modelValue.filter((_, current) => current !== index))
+}
 const isImage = (url: string) => /\.(png|jpe?g|gif|webp|bmp)(\?|$)/i.test(url)
 const preview = async (url: string) => {
   try {
@@ -82,13 +91,17 @@ const preview = async (url: string) => {
   <view class="attachment-editor">
     <view v-for="(url, index) in modelValue" :key="`${url}-${index}`" class="attachment-row">
       <button class="attachment-name" @click="preview(url)">{{ labels[index] || `附件 ${index + 1}` }}</button>
-      <button v-if="!disabled" class="attachment-remove" @click="remove(index)">移除</button>
+      <button v-if="!disabled" class="attachment-remove" :disabled="busy" @click="remove(index)">移除</button>
     </view>
     <button v-if="!disabled && modelValue.length < maxCount" class="attachment-add zx-pressable" :disabled="busy" @click="choose">{{ busy ? '上传中…' : `+ ${addLabel}` }}</button>
-    <text v-if="error" class="attachment-error">{{ error }}</text>
+    <text v-if="error" class="attachment-error" role="alert">{{ error }}</text>
   </view>
 </template>
 
 <style scoped>
 .attachment-editor{display:flex;flex-direction:column;gap:12rpx}.attachment-row{display:flex;align-items:center;gap:12rpx}.attachment-name{min-width:0;height:68rpx;flex:1;margin:0;padding:0 18rpx;border:1rpx solid var(--zx-color-border);border-radius:14rpx;background:#fff;color:var(--zx-color-primary-dark);font-size:23rpx;line-height:66rpx;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.attachment-remove{height:68rpx;margin:0;padding:0 18rpx;border-radius:14rpx;background:var(--zx-color-danger-soft);color:var(--zx-color-danger);font-size:21rpx;line-height:68rpx}.attachment-add{height:72rpx;margin:0;border:1rpx dashed rgba(19,138,114,.45);border-radius:16rpx;background:var(--zx-color-primary-soft);color:var(--zx-color-primary-dark);font-size:23rpx;line-height:70rpx}.attachment-error{color:var(--zx-color-danger);font-size:21rpx;line-height:1.5}
+.attachment-error {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
 </style>

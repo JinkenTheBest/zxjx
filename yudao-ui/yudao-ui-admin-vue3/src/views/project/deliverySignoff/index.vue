@@ -228,6 +228,24 @@ const openEdit = (row: ProjectDeliverySignoffVO) => { if (canUpdate.value) formR
 const actionLoading = ref(false)
 const actionLoadingId = ref<string>()
 const actionErrorMessage = ref('')
+const getSignoffConfirmationMessage = (signoff: ProjectDeliverySignoffVO) => {
+  const warrantyStart = formatDisplayDate(signoff.warrantyStartDate, '')
+  const warrantyEnd = formatDisplayDate(signoff.warrantyEndDate, '')
+  let warranty = '质保起止日期需同时填写，请返回编辑并核对日期。'
+  if (warrantyStart && warrantyEnd) {
+    warranty = `本次签收的质保周期为 ${warrantyStart} 至 ${warrantyEnd}。`
+  } else if (!signoff.warrantyStartDate && !signoff.warrantyEndDate) {
+    warranty = '质保日期未填写，将从出库日起计算六个月，结束日为满六个月的前一天。'
+  }
+  const missingFields = [
+    !signoff.customerName?.trim() && '客户名称',
+    !signoff.signoffUser?.trim() && '签收人'
+  ].filter(Boolean)
+  const missingCustomer = missingFields.length ? `本单未填写${missingFields.join('、')}。` : ''
+  const missingAttachment = signoff.attachmentUrls?.length ? '' : '本单未上传正式签收附件。'
+  return `${warranty}${missingCustomer}${missingAttachment}请输入确认原因（可选）。`
+}
+
 const executeAction = async (id: string, kind: 'confirm' | 'cancel') => {
   if (actionLoading.value || !canUpdate.value) return
   actionLoading.value = true; actionLoadingId.value = id; actionErrorMessage.value = ''
@@ -236,8 +254,8 @@ const executeAction = async (id: string, kind: 'confirm' | 'cancel') => {
     if (!actionId) throw new Error('签收记录 ID 无效')
     const current = await ProjectDeliverySignoffApi.getSignoff(actionId)
     if (current.status !== 'pending') throw new Error('签收状态已变化，仅待签收记录可以确认或取消')
-    const result = await ElMessageBox.prompt(kind === 'confirm' ? '请输入确认原因（可选）' : '请输入取消原因（必填）', kind === 'confirm' ? '确认客户签收' : '取消客户签收', {
-      confirmButtonText: '确定', cancelButtonText: '取消', inputType: 'textarea',
+    const result = await ElMessageBox.prompt(kind === 'confirm' ? getSignoffConfirmationMessage(current) : '请输入取消原因（必填）', kind === 'confirm' ? '确认客户签收' : '取消客户签收', {
+      confirmButtonText: kind === 'confirm' ? '确认签收' : '确定', cancelButtonText: '取消', inputType: 'textarea',
       inputValidator: (value) => kind === 'confirm' || Boolean(value?.trim()) || '请输入取消原因'
     })
     const reason = String(result.value || '').trim()

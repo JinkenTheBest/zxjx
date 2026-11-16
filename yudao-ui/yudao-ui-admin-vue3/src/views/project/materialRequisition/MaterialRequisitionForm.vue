@@ -311,7 +311,7 @@ const createFormData = (): FormData => ({
 const formData = reactive<FormData>(createFormData())
 const stockValidationMessage = computed(() => validateItemStock(formData.items) || '')
 const loadItemStock = createRequisitionStockLoader({
-  request: ProjectWarehouseStockApi.getStock,
+  request: (warehouseId, materialId) => ProjectWarehouseStockApi.getStock(warehouseId, materialId, true),
   getItems: () => formData.items,
   getSessionId: () => formSessionId.value,
   isOpen: () => dialogVisible.value

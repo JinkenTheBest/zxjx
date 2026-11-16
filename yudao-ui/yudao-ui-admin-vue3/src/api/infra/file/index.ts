@@ -41,6 +41,6 @@ export const createFile = (data: any) => {
 }
 
 // 上传文件
-export const updateFile = (data: any, onUploadProgress?: Function) => {
-  return request.upload({ url: '/infra/file/upload', data, onUploadProgress })
+export const updateFile = (data: any, onUploadProgress?: Function, suppressBusinessError = false) => {
+  return request.upload({ url: '/infra/file/upload', data, onUploadProgress, suppressBusinessError })
 }

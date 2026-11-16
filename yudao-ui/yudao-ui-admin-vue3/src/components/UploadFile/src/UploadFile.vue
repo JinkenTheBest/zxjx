@@ -11,7 +11,7 @@
       :http-request="httpRequest"
       :limit="props.limit"
       :multiple="props.limit > 1"
-      :on-error="excelUploadError"
+      :on-error="handleUploadError"
       :on-exceed="handleExceed"
       :on-remove="handleRemove"
       :on-success="handleFileSuccess"
@@ -47,6 +47,7 @@
         </div>
       </template>
     </el-upload>
+    <p v-if="uploadError" class="upload-file__error" role="alert">{{ uploadError }}</p>
   </div>
 
   <!-- 上传操作禁用时 -->
@@ -68,6 +69,7 @@ import type { UploadProps, UploadRawFile, UploadUserFile } from 'element-plus'
 import { isString } from '@/utils/is'
 import { useUpload } from '@/components/UploadFile/src/useUpload'
 import { UploadFile } from 'element-plus/es/components/upload/src/upload'
+import { getBusinessErrorMessage } from '@/config/axios/businessError.mjs'
 
 defineOptions({ name: 'UploadFile' })
 
@@ -119,8 +121,9 @@ const props = defineProps({
 const uploadList = ref<UploadUserFile[]>([])
 const fileList = ref<UploadUserFile[]>([])
 const uploadNumber = ref<number>(0)
+const uploadError = ref('')
 
-const { uploadUrl, httpRequest } = useUpload(props.directory)
+const { uploadUrl, httpRequest } = useUpload(props.directory, true)
 const acceptedFileTypes = computed(() => props.fileType.map((type: string) => `.${type}`).join(','))
 
 const getFileDisplayName = (url: string) => {
@@ -154,7 +157,7 @@ const beforeUpload: UploadProps['beforeUpload'] = (file: UploadRawFile) => {
     message.error(`上传文件大小不能超过${props.fileSize}MB!`)
     return false
   }
-  message.success('正在上传文件，请稍候...')
+  if (uploadNumber.value === 0) uploadError.value = ''
   // 只有在验证通过后才增加计数器
   uploadNumber.value++
   emit('uploading', true)
@@ -199,9 +202,9 @@ const handleExceed: UploadProps['onExceed'] = (): void => {
   message.error(`上传文件数量不能超过${props.limit}个!`)
 }
 // 上传错误提示
-const excelUploadError: UploadProps['onError'] = (): void => {
-  message.error('导入数据失败，请您重新上传！')
-  // 上传失败时减少计数器，避免后续上传被阻塞
+const handleUploadError: UploadProps['onError'] = (error): void => {
+  const reason = getBusinessErrorMessage(error, '文件上传')
+  uploadError.value = reason.startsWith('文件上传失败') ? reason : `文件上传失败：${reason}`
   uploadNumber.value = Math.max(0, uploadNumber.value - 1)
   finishUploadBatch()
 }
@@ -251,6 +254,12 @@ const emitUpdateModelValue = () => {
 <style lang="scss" scoped>
 .upload-file-uploader {
   margin-bottom: 5px;
+}
+
+.upload-file__error {
+  margin: 4px 0 0;
+  color: var(--el-color-danger);
+  line-height: 1.5;
 }
 
 .upload-file__tip {

@@ -93,7 +93,7 @@
           <div class="material-form__section-heading">
             <div>
               <h3 id="material-stock-title">库存边界</h3>
-              <p>安全库存和最大库存可维护；当前、可用库存由库存业务计算。</p>
+              <p>安全库存设为 0 时不启用自动库存预警。当前、可用库存由库存业务计算。</p>
             </div>
             <span>最多 4 位小数</span>
           </div>

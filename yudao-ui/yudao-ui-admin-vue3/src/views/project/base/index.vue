@@ -239,7 +239,7 @@
             <el-form-item label="回厂日期" prop="returnToFactoryDate">
               <el-date-picker v-model="createForm.returnToFactoryDate" class="!w-100%" type="date" value-format="YYYY-MM-DD" placeholder="请选择回厂日期（选填）" clearable />
             </el-form-item>
-            <el-form-item label="计划完工日期" prop="planFinishDate">
+            <el-form-item label="计划完工日期" prop="planFinishDate" :error="projectDateOrderError">
               <el-date-picker v-model="createForm.planFinishDate" class="!w-100%" data-field="planFinishDate" type="date" value-format="YYYY-MM-DD" placeholder="请选择计划完工日期" />
             </el-form-item>
             <el-form-item :error="fieldErrors.contractAmount" label="项目金额" prop="contractAmount">
@@ -460,6 +460,15 @@ const createForm = reactive<ProjectBaseFormData>({
   productQty: '1', productUnit: '台', startDate: undefined, returnToFactoryDate: null, planFinishDate: undefined,
   contractAmount: '', customData: {}, remark: ''
 })
+const originalProjectDates = ref<Pick<ProjectBaseFormData, 'startDate' | 'planFinishDate'>>({})
+const projectDateOrderError = computed(() => {
+  const original = originalProjectDates.value
+  const startDate = createForm.startDate || original.startDate
+  const planFinishDate = createForm.planFinishDate || original.planFinishDate
+  if (!startDate || !planFinishDate) return ''
+  if (startDate === original.startDate && planFinishDate === original.planFinishDate) return ''
+  return planFinishDate < startDate ? '计划完工日期不能早于开工日期' : ''
+})
 const createFormRules = {
   projectName: [{ required: true, message: '请输入项目名称', trigger: 'blur' }],
   projectType: [{ required: true, message: '请选择项目类型', trigger: 'change' }],
@@ -470,6 +479,7 @@ const derivedFields = reactive({ receivedAmount: '', totalCostAmount: '', profit
 
 const resetCreateForm = () => {
   processQuantityLocked.value = false
+  originalProjectDates.value = {}
   Object.assign(createForm, {
     id: undefined, projectName: '', projectType: undefined, customerId: '', productName: '',
     specModel: '', productQty: '1', productUnit: '台', startDate: undefined, returnToFactoryDate: null, planFinishDate: undefined,
@@ -499,12 +509,15 @@ const openEditDialog = async (id: string) => {
     const [data] = await Promise.all([ProjectBaseApi.getProject(id), loadCustomers()])
     processQuantityLocked.value = data.processQuantityLocked === true
     const contractAmount = toFormString(data.contractAmount).trim()
+    originalProjectDates.value = {
+      startDate: formatDisplayDate(data.startDate, '') || undefined,
+      planFinishDate: formatDisplayDate(data.planFinishDate, '') || undefined
+    }
     Object.assign(createForm, {
       id: data.id, projectName: data.projectName || '', projectType: data.projectType,
       customerId: data.customerId == null ? '' : String(data.customerId), productName: data.productName || '', specModel: data.specModel || '',
       productQty: toFormString(data.productQty), productUnit: data.productUnit || '',
-      startDate: formatDisplayDate(data.startDate, '') || undefined,
-      planFinishDate: formatDisplayDate(data.planFinishDate, '') || undefined,
+      ...originalProjectDates.value,
       contractAmount: /^0+(?:\.0+)?$/.test(contractAmount) ? '' : contractAmount,
       returnToFactoryDate: formatDisplayDate(data.returnToFactoryDate, '') || null,
       customData: data.customData ? { ...data.customData } : {}, remark: data.remark || ''
@@ -530,13 +543,17 @@ const isDecimalWithinLimit = (value: unknown, maxIntegerDigits: number, maxFract
 const validateForm = () => {
   Object.assign(fieldErrors, { projectName: '', projectType: '', customerId: '', productQty: '', contractAmount: '', customData: '' })
   if (!createForm.projectName.trim()) fieldErrors.projectName = '请填写项目名称'
-  if (!createForm.customerId) fieldErrors.customerId = '项目保存失败：请选择客户'
+  if (!createForm.customerId) fieldErrors.customerId = '请选择客户'
   if (!createForm.projectType) fieldErrors.projectType = '请选择项目类型（维修或制作）'
   if (!isDecimalWithinLimit(createForm.productQty, 14, 4)) fieldErrors.productQty = '产品数量必须是大于 0 且最多 4 位小数的正数；产品数量不能超过 99,999,999,999,999'
   const contractAmount = toFormString(createForm.contractAmount).trim()
   if (contractAmount && !isDecimalWithinLimit(contractAmount, 16, 2, true)) fieldErrors.contractAmount = '项目金额不能小于 0，最多 16 位整数和 2 位小数'
   if (!customFieldsValid.value) fieldErrors.customData = '请先修正自定义字段中的空名称或重复名称'
-  return !Object.values(fieldErrors).some(Boolean)
+  const errors = Object.entries({ ...fieldErrors, planFinishDate: projectDateOrderError.value }).filter(([, error]) => error)
+  if (errors.length === 0) return true
+  createErrorMessage.value = errors.map(([, error]) => error).join('；')
+  createFormRef.value?.scrollToField(errors[0][0])
+  return false
 }
 
 const submitForm = async () => {
@@ -548,7 +565,7 @@ const submitForm = async () => {
     projectName: createForm.projectName.trim(), projectType, customerId: createForm.customerId,
     productName: createForm.productName.trim() || undefined, specModel: createForm.specModel.trim() || undefined,
     productQty: toFormString(createForm.productQty).trim(), productUnit: createForm.productUnit.trim() || undefined, status: 'opened',
-    startDate: createForm.startDate, planFinishDate: createForm.planFinishDate,
+    startDate: createForm.startDate || undefined, planFinishDate: createForm.planFinishDate || undefined,
     returnToFactoryDate: createForm.returnToFactoryDate || null,
     contractAmount: contractAmount || undefined,
     customData: Object.keys(createForm.customData).length ? { ...createForm.customData } : undefined,

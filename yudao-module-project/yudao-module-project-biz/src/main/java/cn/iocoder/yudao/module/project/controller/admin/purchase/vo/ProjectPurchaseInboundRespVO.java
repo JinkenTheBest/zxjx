@@ -19,6 +19,8 @@ public class ProjectPurchaseInboundRespVO {
     private BigDecimal totalQty;
     private String status;
     private String batchStatus;
+    /** 是否核验了采购来源关联，仅采购入库详情返回。 */
+    private Boolean purchaseSourceVerified;
     private Long confirmUserId;
     private LocalDateTime confirmTime;
     private Long reverseUserId;

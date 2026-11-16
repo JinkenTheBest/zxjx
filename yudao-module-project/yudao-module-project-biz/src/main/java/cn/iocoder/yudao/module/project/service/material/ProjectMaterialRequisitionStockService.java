@@ -31,7 +31,7 @@ public class ProjectMaterialRequisitionStockService {
     @Resource private ProjectMaterialMapper materialMapper;
     @Resource private ProjectWarehouseStockQueryService stockQueryService;
 
-    /** 保存和提交只核当前余额；同仓同物料合计，实际扣减仍由批准时的FIFO加锁执行。 */
+    /** 保存和提交核对可发批次与余额，同仓同物料合计，终审仍加锁复核并扣减。 */
     public void validateAvailableStock(List<ProjectMaterialRequisitionItemDO> items, String node) {
         validateWarehouses(items, node);
         Map<String, BigDecimal> quantities = new LinkedHashMap<>();
@@ -47,7 +47,7 @@ public class ProjectMaterialRequisitionStockService {
         }
         for (Map.Entry<String, ProjectMaterialRequisitionItemDO> entry : scopes.entrySet()) {
             ProjectMaterialRequisitionItemDO item = entry.getValue();
-            ProjectWarehouseStockRespVO stock = stockQueryService.getStock(item.getWarehouseId(), item.getMaterialId());
+            ProjectWarehouseStockRespVO stock = stockQueryService.getRequisitionStock(item.getWarehouseId(), item.getMaterialId());
             if (stock == null || stock.getAvailableStock() == null
                     || !Objects.equals(stock.getWarehouseId(), item.getWarehouseId())
                     || !Objects.equals(stock.getMaterialId(), item.getMaterialId())) {

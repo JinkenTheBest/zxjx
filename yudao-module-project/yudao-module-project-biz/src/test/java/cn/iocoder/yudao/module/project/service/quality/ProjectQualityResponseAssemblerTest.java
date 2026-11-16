@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.project.service.quality;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.project.controller.admin.mobile.ProjectMobileAcceptanceController;
 import cn.iocoder.yudao.module.project.controller.admin.mobile.ProjectMobileReworkController;
@@ -18,6 +19,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectAcceptanceA
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectAcceptanceRecordDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectReworkRecordDO;
 import cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTaskMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectAcceptanceApplicationMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectAcceptanceRecordMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectReworkRecordMapper;
 import cn.iocoder.yudao.module.project.service.project.ProjectResponseNameAssembler;
@@ -45,6 +47,10 @@ class ProjectQualityResponseAssemblerTest extends BaseMockitoUnitTest {
     private ProjectProcessTaskMapper processTaskMapper;
     @Mock
     private ProjectAcceptanceRecordMapper acceptanceRecordMapper;
+    @Mock
+    private ProjectAcceptanceApplicationMapper acceptanceApplicationMapper;
+    @Mock
+    private SecurityFrameworkService securityFrameworkService;
     @Mock
     private ProjectReworkRecordMapper reworkRecordMapper;
     @Mock
@@ -159,6 +165,36 @@ class ProjectQualityResponseAssemblerTest extends BaseMockitoUnitTest {
         assertEquals(21L, first.getVerifyAcceptanceId());
         verify(acceptanceRecordMapper).selectBatchIds(Arrays.asList(20L, 21L));
         verifyNoInteractions(processTaskMapper, reworkRecordMapper, adminUserApi);
+    }
+
+    @Test
+    void pendingReinspectionIsExposedBeforeAnAcceptanceRecordExists() {
+        ProjectReworkRespVO response = new ProjectReworkRespVO();
+        response.setId(1L);
+        response.setProjectId(10L);
+        response.setAcceptanceId(20L);
+        response.setStatus("pending_recheck");
+        when(acceptanceApplicationMapper.selectPendingReinspections(Collections.singleton(1L)))
+                .thenReturn(Arrays.asList(
+                        ProjectAcceptanceApplicationDO.builder().id(103L).reworkId(1L).projectId(11L)
+                                .sourceAcceptanceId(20L).acceptanceNo("WRONG-PROJECT").status("submitted").build(),
+                        ProjectAcceptanceApplicationDO.builder().id(102L).reworkId(1L).projectId(10L)
+                                .sourceAcceptanceId(20L).acceptanceNo("YA-PENDING").status("submitted").build()));
+        when(securityFrameworkService.hasPermission("project:acceptance-application:query")).thenReturn(true, false);
+
+        assertSame(response, assembler.fillRework(response));
+        assertTrue(response.isPendingReinspection());
+        assertEquals(102L, response.getPendingReinspectionApplicationId());
+        assertEquals("YA-PENDING", response.getPendingReinspectionApplicationNo());
+        assertEquals("submitted", response.getPendingReinspectionApplicationStatus());
+        assertNull(response.getVerifyAcceptanceId());
+        assertEquals("pending_recheck", response.getStatus());
+
+        assertSame(response, assembler.fillRework(response));
+        assertTrue(response.isPendingReinspection());
+        assertNull(response.getPendingReinspectionApplicationId());
+        assertNull(response.getPendingReinspectionApplicationNo());
+        assertNull(response.getPendingReinspectionApplicationStatus());
     }
 
     @Test

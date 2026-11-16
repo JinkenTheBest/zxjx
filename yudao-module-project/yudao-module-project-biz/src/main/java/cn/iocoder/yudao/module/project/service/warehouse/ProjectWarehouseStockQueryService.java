@@ -6,9 +6,11 @@ import cn.iocoder.yudao.module.project.controller.admin.warehouse.vo.ProjectWare
 import cn.iocoder.yudao.module.project.controller.admin.warehouse.vo.ProjectWarehouseStockRespVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectStockBalanceDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectStockBatchDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.warehouse.ProjectWarehouseDO;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectStockBalanceMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectStockFifoMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
@@ -34,8 +36,17 @@ public class ProjectWarehouseStockQueryService {
     @Resource private ProjectWarehouseService warehouseService;
     @Resource private ProjectMaterialMapper materialMapper;
     @Resource private ProjectStockBalanceMapper balanceMapper;
+    @Resource private ProjectStockFifoMapper fifoMapper;
 
     public ProjectWarehouseStockRespVO getStock(Long warehouseId, Long materialId) {
+        return getStock(warehouseId, materialId, false);
+    }
+
+    public ProjectWarehouseStockRespVO getRequisitionStock(Long warehouseId, Long materialId) {
+        return getStock(warehouseId, materialId, true);
+    }
+
+    private ProjectWarehouseStockRespVO getStock(Long warehouseId, Long materialId, boolean requisition) {
         ProjectWarehouseDO warehouse = warehouseService.requireAvailable(warehouseId, NODE);
         if (materialId == null || materialId <= 0) {
             log.warn("仓库库存查询失败：物料编号必须大于零");
@@ -53,7 +64,9 @@ public class ProjectWarehouseStockQueryService {
                     .eq(ProjectStockBalanceDO::getMaterialId, materialId)
                     .eq(ProjectStockBalanceDO::getProjectId, 0L)
                     .eq(ProjectStockBalanceDO::getWarehouseCode, warehouse.getCode()));
-            return toResponse(warehouse, material, balance);
+            ProjectWarehouseStockRespVO result = toResponse(warehouse, material, balance);
+            if (requisition) capRequisitionStock(warehouse, Collections.singletonList(result));
+            return result;
         } catch (DataAccessException error) {
             log.error("仓库库存查询失败：库存数据数据库读取异常，仓库编号={}，物料编号={}", warehouseId, materialId, error);
             throw exception0(WAREHOUSE_QUERY_FAILED.getCode(), NODE + "失败：库存数据读取失败，请联系管理员");
@@ -98,11 +111,43 @@ public class ProjectWarehouseStockQueryService {
                 }
                 result.add(toResponse(warehouse, material, balance));
             }
+            if (pageReqVO.isRequisition()) capRequisitionStock(warehouse, result);
             return new PageResult<>(result, page.getTotal());
         } catch (DataAccessException error) {
             log.error("仓库库存查询失败：库存分页数据库读取异常，仓库编号={}", warehouse.getId(), error);
             throw exception0(WAREHOUSE_QUERY_FAILED.getCode(), NODE + "失败：库存数据读取失败，请联系管理员");
         }
+    }
+
+    private void capRequisitionStock(ProjectWarehouseDO warehouse, List<ProjectWarehouseStockRespVO> stocks) {
+        List<Long> materialIds = stocks.stream().map(ProjectWarehouseStockRespVO::getMaterialId)
+                .collect(Collectors.toList());
+        Map<Long, List<ProjectStockBatchDO>> batches = fifoMapper
+                .readRequisitionBatches(warehouse.getTenantId(), warehouse.getId(), materialIds).stream()
+                .collect(Collectors.groupingBy(ProjectStockBatchDO::getMaterialId));
+        for (ProjectWarehouseStockRespVO stock : stocks) {
+            BigDecimal usable = requisitionBatchQty(warehouse, batches.getOrDefault(
+                    stock.getMaterialId(), Collections.emptyList()));
+            stock.setAvailableStock(stock.getAvailableStock().min(usable));
+        }
+    }
+
+    private BigDecimal requisitionBatchQty(ProjectWarehouseDO warehouse, List<ProjectStockBatchDO> batches) {
+        if (batches.stream().anyMatch(batch -> batch.getInboundTime() == null
+                || batch.getRemainingQty() == null || batch.getRemainingQty().signum() < 0)) {
+            log.warn("领料库存查询：仓库批次时间或剩余数量异常，仓库编号={}", warehouse.getId());
+            return BigDecimal.ZERO;
+        }
+        BigDecimal usable = BigDecimal.ZERO;
+        for (ProjectStockBatchDO batch : batches) {
+            if (batch.getRemainingQty().signum() == 0) continue;
+            // 终审按 FIFO 扣减，无法越过未定价或关联异常的有余量批次。
+            if (!Objects.equals(warehouse.getCode(), batch.getWarehouseCode())
+                    || batch.getEffectiveUnitPrice() == null || batch.getEffectiveUnitPrice().signum() < 0
+                    || batch.getPriceVersion() == null || batch.getPriceVersion() < 0) break;
+            usable = usable.add(batch.getRemainingQty());
+        }
+        return usable;
     }
 
     private ProjectWarehouseStockRespVO toResponse(ProjectWarehouseDO warehouse, ProjectMaterialDO material,

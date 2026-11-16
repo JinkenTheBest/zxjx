@@ -22,7 +22,7 @@ import BusinessPicker from '@/components/BusinessPicker.vue'
 import BusinessState from '@/components/BusinessState.vue'
 import CustomFieldsEditor, { type CustomFieldEntry } from '@/components/CustomFieldsEditor.vue'
 import PageHeader from '@/components/PageHeader.vue'
-import { eventValue, fromCustomEntries, toCustomEntries, today } from '@/domain/businessDisplay'
+import { customEntriesError, eventValue, fromCustomEntries, toCustomEntries, today } from '@/domain/businessDisplay'
 import { normalizeLongId } from '@/domain/longId'
 import { navigateBack } from '@/platform/navigation'
 import { requireSession } from '@/platform/pageAccess'
@@ -30,7 +30,7 @@ import { decidePermission } from '@/platform/permissions'
 import { authState, refreshAuth } from '@/stores/auth'
 import { useMaterialWarehouses } from './useMaterialWarehouses'
 import MaterialWarehousePicker from './MaterialWarehousePicker.vue'
-import { normalizeRequisitionQuantity, requisitionQuantityError, requisitionStockError } from '@/domain/materialRequisition'
+import { normalizeRequisitionQuantity, requisitionQuantityError, requisitionStockIssue } from '@/domain/materialRequisition'
 
 type MaterialLine = { materialId: string; warehouseId: string; warehouseName?: string; qty: string; remark: string }
 type PurchaseLine = { ownerType: 'PROJECT' | 'COMPANY'; projectId: string; materialId: string; qty: string }
@@ -69,7 +69,7 @@ const materialWarehouses = useMaterialWarehouses(() => form.materialItems,
   () => kind.value === 'material' && authState.ready
     && (authState.permissions.includes(permission.value) || authState.permissions.includes('*:*:*'))
     && decidePermission(permission.value) === 'allowed')
-const materialStockError = computed(() => requisitionStockError(form.materialItems, materialWarehouses.stockFor))
+const materialStockIssue = computed(() => requisitionStockIssue(form.materialItems, materialWarehouses.stockFor))
 const materialPickerOptions = computed(() => materialOptions.value.map((item) => ({ label: item.label, value: item.id })))
 const planTypes = [
   { label: '费用', value: 'expense' }, { label: '领料', value: 'material' },
@@ -77,6 +77,10 @@ const planTypes = [
 ]
 const ownerTypes = [{ label: '项目', value: 'PROJECT' }, { label: '公司', value: 'COMPANY' }]
 watch(() => form.ownerType, value => { if (kind.value === 'material' && value === 'COMPANY') form.projectId = '' }, { flush: 'sync' })
+const missingProject = '申请保存：请选择项目'
+watch(() => form.projectId, value => {
+  if (error.value === missingProject && normalizeLongId(value)) error.value = ''
+})
 
 const decimalError = (value: string, places: number, positive = false): boolean => {
   if (!new RegExp(`^\\d+(?:\\.\\d{1,${places}})?$`).test(value)) return true
@@ -160,7 +164,7 @@ const load = async () => {
 }
 
 const validate = (): string => {
-  if (kind.value !== 'material' && !(isPlanKind.value && isPurchase.value) && !normalizeLongId(form.projectId)) return '申请保存：请选择项目'
+  if (kind.value !== 'material' && !isPurchase.value && !normalizeLongId(form.projectId)) return missingProject
   if (kind.value === 'cost') {
     if (!form.applyNo.trim() || !form.costType.trim()) return '费用申请保存：请填写单据号和费用类型'
     if (decimalError(form.amount, 2, true)) return '费用申请保存：金额须大于0且最多两位小数'
@@ -181,8 +185,8 @@ const validate = (): string => {
   if (isPlanKind.value) {
     if (!form.planNo.trim() || form.planNo.trim().length > 64) return '计划申请保存：请填写不超过64个字符的计划名称'
     if (!form.planType) return '计划申请保存：请选择计划类型'
-    if (form.amount && decimalError(form.amount, 2)) return '计划申请保存：申请金额最多两位小数'
-    if (form.budget && decimalError(form.budget, 2)) return '计划申请保存：预算金额最多两位小数'
+    if (!isPurchase.value && form.amount && decimalError(form.amount, 2)) return '计划申请保存：申请金额须为非负数且最多两位小数'
+    if (form.budget && decimalError(form.budget, 2)) return '计划申请保存：预算金额须为非负数且最多两位小数'
     if (isPurchase.value) {
       if (!form.purchaseItems.length) return '采购申请保存：请至少添加一条采购明细'
       for (const [index, item] of form.purchaseItems.entries()) {
@@ -193,15 +197,18 @@ const validate = (): string => {
       }
     }
   }
-  if (attachmentEditor.value?.valid === false) return '计划申请保存：请先处理附件上传错误'
+  if (attachmentEditor.value?.busy) return '计划申请保存：附件正在上传，请稍后保存'
+  const customError = customEntriesError(customEntries.value)
+  if (customError) return `申请保存：${customError}`
   return ''
 }
 
 const save = async () => {
   if (!ready.value || saving.value) return
   if (kind.value === 'material') form.materialItems.forEach(normalizeMaterialLineQuantity)
-  error.value = validate()
-  if (error.value) return
+  const validationError = validate()
+  error.value = kind.value === 'material' && validationError === materialStockIssue.value?.message ? '' : validationError
+  if (validationError) return
   saving.value = true
   try {
     const customData = fromCustomEntries(customEntries.value)
@@ -286,9 +293,9 @@ onUnload(() => { disposed = true; generation++; ready.value = false; materialWar
             <text v-else>先选仓库，再选本仓物料后显示可用库存</text>
           </view>
           <label class="form-field"><text>数量 *</text><input v-model="materialLine.qty" type="number" :maxlength="23" placeholder="请输入正整数，最多14位" @blur="normalizeMaterialLineQuantity(materialLine)" /></label>
+          <text v-if="materialStockIssue?.index === index && !materialWarehouses.stockFor(materialLine).error" class="form-error">{{ materialStockIssue.message }}</text>
           <label class="form-field"><text>备注</text><input v-model="materialLine.remark" /></label>
         </view>
-        <text v-if="materialStockError" class="form-error">{{ materialStockError }}</text>
         <text class="section-note">同仓同物料按合计数量检查库存；保存、提交及审批均校验，不从其他仓库补足。</text>
         <label class="form-field"><text>领料原因</text><textarea v-model="form.reason" /></label>
       </view>

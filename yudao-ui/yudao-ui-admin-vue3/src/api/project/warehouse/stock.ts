@@ -15,7 +15,7 @@ export interface ProjectWarehouseStockVO {
 }
 
 export const ProjectWarehouseStockApi = {
-  getStockPage: async (params: PageParam & { warehouseId: string; keyword?: string }): Promise<PageResult<ProjectWarehouseStockVO[]>> => {
+  getStockPage: async (params: PageParam & { warehouseId: string; keyword?: string; requisition?: boolean }): Promise<PageResult<ProjectWarehouseStockVO[]>> => {
     const result = await request.get<PageResult<ProjectWarehouseStockVO[]>>({
       url: '/project/warehouse/stock-page', params, suppressBusinessError: true
     })
@@ -28,10 +28,10 @@ export const ProjectWarehouseStockApi = {
     })
     return { ...result, list }
   },
-  getStock: async (warehouseId: string, materialId: string): Promise<ProjectWarehouseStockVO> => {
+  getStock: async (warehouseId: string, materialId: string, requisition = false): Promise<ProjectWarehouseStockVO> => {
     const result = await request.get<ProjectWarehouseStockVO>({
       url: '/project/warehouse/stock',
-      params: { warehouseId, materialId },
+      params: { warehouseId, materialId, ...(requisition ? { requisition } : {}) },
       suppressBusinessError: true
     })
     return { ...result, warehouseId: String(result.warehouseId), materialId: String(result.materialId) }

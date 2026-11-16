@@ -5,7 +5,7 @@ import remainingRouter from '@/router/modules/remaining'
 import { flatMultiLevelRoutes, generateRoute } from '@/utils/routerHelper'
 import { CACHE_KEY, useCache } from '@/hooks/web/useCache'
 import { filterBusinessMenus, withWarehouseNavigation } from './businessMenu.mjs'
-import { buildSidebarNavigation } from './sidebarNavigation'
+import { buildSidebarNavigation, findFirstSidebarPage } from './sidebarNavigation'
 import { useUserStoreWithOut } from './user'
 import { ProjectWarehouseApi, WAREHOUSE_NAVIGATION_PERMISSIONS } from '@/api/project/warehouse'
 import { getAccessToken } from '@/utils/auth'
@@ -49,11 +49,7 @@ export const usePermissionStore = defineStore('permission', {
       return this.menuTabRouters
     },
     getDefaultRoutePath(): string {
-      const firstRoute = this.addRouters.find((route) => route.path !== '/:path(.*)*')
-      if (!firstRoute) return '/'
-      return typeof firstRoute.redirect === 'string' && firstRoute.redirect
-        ? firstRoute.redirect
-        : firstRoute.path
+      return findFirstSidebarPage(this.getSidebarRouters) ?? '/403'
     }
   },
   actions: {

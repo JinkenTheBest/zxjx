@@ -198,6 +198,15 @@ test('reconciliation create remark is required and follows the 500 Unicode code 
   assert.match(source, /required: formMode\.value === 'create'/)
 })
 
+test('reconciliation displays the full billed quantity while money stays at two decimals', async () => {
+  const { formatQuantityDisplay, formatDecimalDisplay } = await importPcFile('src/utils/numberDisplay.mjs')
+  assert.equal(formatQuantityDisplay('0.6250'), '0.625')
+  assert.equal(formatQuantityDisplay('0.0001'), '0.0001')
+  assert.equal(formatQuantityDisplay('1e-4'), '0.0001')
+  assert.equal(formatQuantityDisplay(null, '—'), '—')
+  assert.equal(formatDecimalDisplay('0.6250'), '0.62')
+})
+
 test('reconciliation page permits draft edits only and uses canonical action permissions', async () => {
   const source = await readPcFile('src/views/project/outsourcing/reconciliation/index.vue')
 

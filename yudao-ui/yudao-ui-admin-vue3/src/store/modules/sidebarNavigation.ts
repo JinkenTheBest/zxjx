@@ -8,8 +8,10 @@ const sections = [
   { key: 'settings', title: '系统设置', icon: 'ep:setting', groups: ['/system', '/bpm', 'ProjectAiManagementGroup'], nested: true }
 ]
 
-const absolutePath = (parent: string, path: string) =>
-  /^(?:\/|https?:\/\/)/i.test(path) ? path : `${parent.replace(/\/$/, '')}/${path}`
+const absolutePath = (parent: string, path: string) => {
+  if (!path) return parent || '/'
+  return /^(?:\/|https?:\/\/)/i.test(path) ? path : `${parent.replace(/\/$/, '')}/${path}`
+}
 
 const visibleNavigation = (routes: AppRouteRecordRaw[], parent = ''): AppRouteRecordRaw[] =>
   routes.flatMap((route) => {
@@ -51,4 +53,22 @@ export const findSidebarGroup = (routes: AppRouteRecordRaw[], path: string) => {
   const contains = (route: AppRouteRecordRaw): boolean =>
     route.path === path || Boolean(route.children?.some(contains))
   return routes.find(contains)
+}
+
+export const findFirstSidebarPage = (routes: AppRouteRecordRaw[]): string | undefined => {
+  for (const route of routes) {
+    if (route.children?.length) {
+      const child = findFirstSidebarPage(route.children)
+      if (child) return child
+      continue
+    }
+    if (
+      route.component &&
+      route.path.startsWith('/') &&
+      !route.path.startsWith('//') &&
+      !route.path.includes(':')
+    ) {
+      return route.path
+    }
+  }
 }

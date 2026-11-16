@@ -32,5 +32,16 @@ export const today = (): string => {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 export const toCustomEntries = (value?: Record<string, unknown>): CustomFieldEntry[] => Object.entries(value || {}).map(([key, item]) => ({ key, value: item == null ? '' : String(item) }))
+export const customEntriesError = (entries: CustomFieldEntry[]): string => {
+  const names = new Set<string>()
+  for (const [index, entry] of entries.entries()) {
+    const name = entry.key.trim()
+    if (!name && !entry.value.trim()) continue
+    if (!name) return `第 ${index + 1} 个补充字段名称不能为空`
+    if (names.has(name)) return `补充字段“${name}”重复`
+    names.add(name)
+  }
+  return ''
+}
 export const fromCustomEntries = (value: CustomFieldEntry[]): Record<string, string> => Object.fromEntries(value.filter((item) => item.key.trim()).map((item) => [item.key.trim(), item.value]))
 export const createRequestId = (prefix: string): string => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`

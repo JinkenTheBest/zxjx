@@ -34,6 +34,10 @@ export interface ProjectReworkRecordVO {
   finishTime?: string
   verifyAcceptanceId?: string
   verifyAcceptanceNo?: string
+  pendingReinspection?: boolean
+  pendingReinspectionApplicationId?: string
+  pendingReinspectionApplicationNo?: string
+  pendingReinspectionApplicationStatus?: 'submitted' | 'processing'
   costAmount?: string
   feeDate?: string
   attachmentUrls?: string[]

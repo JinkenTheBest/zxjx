@@ -42,6 +42,11 @@ const canUpdate = () => !sourceReworkId.value && decidePermission('project:rewor
 const currentRework = (id: string) => rows.value.find((item) => item.id === id)
 const isFinishable = isReworkUnfinished
 const statusLabel = (value: string) => ({ pending_rectification: '待整改', rectifying: '整改中', pending_recheck: '待复验', recheck_qualified: '复验合格', recheck_unqualified: '复验不合格', voided: '已作废' }[value] || value || '状态不可用')
+const pendingReinspectionLabel = (item: ReworkRecord) => {
+  if (item.pendingReinspectionApplicationStatus === 'processing') return '复验处理中'
+  if (item.pendingReinspectionApplicationStatus === 'submitted') return '复验待检验'
+  return '复验已提交'
+}
 const setAttachmentRef = (id: string, value: Element | ComponentPublicInstance | null) => {
   if (value && 'busy' in value && 'valid' in value) attachmentRefs.set(id, value as ComponentPublicInstance & AttachmentHandle)
   else attachmentRefs.delete(id)
@@ -123,7 +128,17 @@ const revise = async (item: ReworkRecord) => {
 const enterReinspection = (item: ReworkRecord) => {
   const current = currentRework(item.id)
   if (sourceReworkId.value || !current || current.status !== 'pending_recheck') { error.value = current && isReworkVoided(current.status) ? '返工复验：已作废返工只读，不能进入复验' : '返工复验：当前状态不允许进入复验，请刷新后重试'; return }
+  if (current.pendingReinspection) { error.value = '返工复验：本轮申请已提交'; return }
   return navigateTo(`/pages/acceptances/form?projectId=${current.projectId}&sourceAcceptanceId=${current.acceptanceId}&reworkId=${current.id}`)
+}
+const openReinspectionApplication = async (item: ReworkRecord) => {
+  const applicationId = currentRework(item.id)?.pendingReinspectionApplicationId
+  if (!applicationId || decidePermission('project:acceptance-application:query') !== 'allowed') return
+  try {
+    await navigateTo(`/pages/acceptances/detail?id=${applicationId}&mode=application`)
+  } catch {
+    error.value = '复验申请详情打开失败，请重试'
+  }
 }
 onShow(() => load())
 </script>
@@ -136,9 +151,9 @@ onShow(() => load())
     <BusinessState v-else-if="!rows.length" type="empty" title="暂无返工记录" description="当前没有需要整改或复验的记录。" />
     <view class="record-list" v-else><view v-for="item in rows" :key="item.id" class="rework-group">
       <view class="business-card zx-card rework-card">
-      <view class="business-card__head"><view class="business-card__copy"><text class="business-card__title">{{ item.displayName||item.reworkNo }}</text><text class="business-card__sub">{{ item.projectName||'项目名称不可用' }} · 第 {{ item.roundNo }} 轮</text></view><text class="business-status">{{ statusLabel(item.status) }}</text></view>
+      <view class="business-card__head"><view class="business-card__copy"><text class="business-card__title">{{ item.displayName||item.reworkNo }}</text><text class="business-card__sub">{{ item.projectName||'项目名称不可用' }} · 第 {{ item.roundNo }} 轮</text></view><text class="business-status">{{ item.pendingReinspection ? pendingReinspectionLabel(item) : statusLabel(item.status) }}</text></view>
       <view v-if="isFinishable(item.status)&&canUpdate()" class="labor-entry"><text>完成后不能新增工费，请先登记完整。</text><button class="secondary-submit" :disabled="Boolean(busyId)" @click="showLabor(item.id)">登记／核对返工工费</button></view>
-      <view class="detail-list"><view v-for="field in [['返工数量',formatNumber(item.reworkQty)],['来源验收',item.acceptanceNo||'—'],['复验单',item.verifyAcceptanceNo||'—'],['不合格原因',item.reason||'未记录'],['整改要求',item.requirement||'未记录'],['开始整改',formatDate(item.startTime,true)],['完成整改',formatDate(item.finishTime,true)],['返工工费合计',item.costAmount!=null?`${formatNumber(item.costAmount)} 元`:'—'],['旧单笔工费日期',item.feeDate||'—'],['完成备注',item.remark||'—']]" :key="String(field[0])" class="detail-row"><text>{{ field[0] }}</text><text>{{ field[1] }}</text></view></view>
+      <view class="detail-list"><view v-for="field in [['返工数量',formatNumber(item.reworkQty)],['来源验收',item.acceptanceNo||'—'],['复验单',item.pendingReinspectionApplicationNo||item.verifyAcceptanceNo||'—'],['不合格原因',item.reason||'未记录'],['整改要求',item.requirement||'未记录'],['开始整改',formatDate(item.startTime,true)],['完成整改',formatDate(item.finishTime,true)],['返工工费合计',item.costAmount!=null?`${formatNumber(item.costAmount)} 元`:'—'],['旧单笔工费日期',item.feeDate||'—'],['完成备注',item.remark||'—']]" :key="String(field[0])" class="detail-row"><text>{{ field[0] }}</text><text>{{ field[1] }}</text></view></view>
       </view>
       <view v-if="item.attachmentUrls?.length" class="form-card zx-card info-section"><text class="info-section-title">返工凭证</text><AttachmentEditor :model-value="item.attachmentUrls" disabled /></view>
       <view :id="`rework-labor-${item.id}`" class="form-card zx-card rework-labor-section"><ReworkLaborRecords :ref="(value)=>setLaborRef(item.id,value)" :record="item" :can-update="canUpdate()&&!busyId" @changed="load(true)" /></view>
@@ -149,7 +164,14 @@ onShow(() => load())
         <label class="form-field"><text>完成备注</text><textarea v-model="finishForms[item.id].remark" /></label>
         <button class="primary-submit" :disabled="Boolean(busyId)" @click="finish(item)">{{ busyId===item.id?'提交中…':'完成返工' }}</button>
       </view>
-      <view v-if="!sourceReworkId&&item.status==='pending_recheck'" class="form-card zx-card"><text class="info-section-title">后续办理</text><view class="business-actions"><button @click="enterReinspection(item)">进入复验</button></view></view>
+      <view v-if="item.pendingReinspection" class="form-card zx-card info-section">
+        <text class="info-section-title">后续办理</text>
+        <text>复验申请已提交，等待检验人员办理。</text>
+        <view v-if="item.pendingReinspectionApplicationId && decidePermission('project:acceptance-application:query') === 'allowed'" class="business-actions">
+          <button @click="openReinspectionApplication(item)">查看复验申请</button>
+        </view>
+      </view>
+      <view v-else-if="!sourceReworkId&&item.status==='pending_recheck'" class="form-card zx-card"><text class="info-section-title">后续办理</text><view class="business-actions"><button @click="enterReinspection(item)">进入复验</button></view></view>
       <view v-if="canUpdate()&&canCorrectLegacyCost(item)" class="revision-area form-card zx-card">
         <button v-if="editingCostId!==item.id" class="secondary-submit" @click="openRevision(item)">更正旧单笔工费</button>
         <view v-else class="action-panel"><text class="form-card__title">授权更正</text><label class="form-field"><text>新工费金额 *</text><input v-model="revisionForms[item.id].costAmount" type="digit" /></label><label class="form-field"><text>新工费日期 *</text><BusinessDatePicker :start="today()" :value="revisionForms[item.id].feeDate" @change="revisionForms[item.id].feeDate=String($event.detail.value)"><view class="picker-like">{{ revisionForms[item.id].feeDate }}</view></BusinessDatePicker></label><label class="form-field"><text>更正原因 *</text><textarea v-model="revisionForms[item.id].reason" /></label><view class="business-actions"><button :disabled="Boolean(busyId)" @click="revise(item)">确认更正</button><button @click="editingCostId=''">取消</button></view></view>

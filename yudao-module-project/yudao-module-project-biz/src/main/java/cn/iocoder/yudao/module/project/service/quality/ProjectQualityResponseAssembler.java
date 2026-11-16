@@ -1,17 +1,21 @@
 package cn.iocoder.yudao.module.project.service.quality;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceApplicationRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceReinspectionOptionRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectReworkRespVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTaskDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectAcceptanceApplicationDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectAcceptanceRecordDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectReworkRecordDO;
 import cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTaskMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectAcceptanceApplicationMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectAcceptanceRecordMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectReworkRecordMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceTypeEnum;
+import cn.iocoder.yudao.module.project.enums.ProjectReworkStatusEnum;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -33,6 +37,10 @@ public class ProjectQualityResponseAssembler {
     private ProjectProcessTaskMapper processTaskMapper;
     @Resource
     private ProjectAcceptanceRecordMapper acceptanceRecordMapper;
+    @Resource
+    private ProjectAcceptanceApplicationMapper acceptanceApplicationMapper;
+    @Resource
+    private SecurityFrameworkService securityFrameworkService;
     @Resource
     private ProjectReworkRecordMapper reworkRecordMapper;
     @Resource
@@ -119,12 +127,35 @@ public class ProjectQualityResponseAssembler {
         List<ProjectReworkRespVO> records = responses.stream().filter(Objects::nonNull).collect(Collectors.toList());
         Map<Long, ProjectAcceptanceRecordDO> acceptances = acceptanceRecords(records.stream()
                 .flatMap(record -> Stream.of(record.getAcceptanceId(), record.getVerifyAcceptanceId())));
+        Map<Long, ProjectReworkRespVO> pendingReworks = records.stream()
+                .filter(record -> record.getId() != null && record.getProjectId() != null
+                        && record.getAcceptanceId() != null && record.getVerifyAcceptanceId() == null
+                        && ProjectReworkStatusEnum.PENDING_RECHECK.getStatus().equals(record.getStatus()))
+                .collect(Collectors.toMap(ProjectReworkRespVO::getId, record -> record, (first, second) -> first));
+        Map<Long, ProjectAcceptanceApplicationDO> pendingApplications = pendingReworks.isEmpty()
+                ? Collections.emptyMap()
+                : acceptanceApplicationMapper.selectPendingReinspections(pendingReworks.keySet()).stream()
+                        .filter(application -> {
+                            ProjectReworkRespVO source = pendingReworks.get(application.getReworkId());
+                            return source != null && Objects.equals(source.getProjectId(), application.getProjectId())
+                                    && Objects.equals(source.getAcceptanceId(), application.getSourceAcceptanceId());
+                        })
+                        .collect(Collectors.toMap(ProjectAcceptanceApplicationDO::getReworkId, application -> application,
+                                (latest, earlier) -> latest));
+        boolean canQueryApplications = !pendingApplications.isEmpty()
+                && securityFrameworkService.hasPermission("project:acceptance-application:query");
         for (ProjectReworkRespVO response : records) {
             ProjectAcceptanceRecordDO source = acceptances.get(response.getAcceptanceId());
             ProjectAcceptanceRecordDO verification = acceptances.get(response.getVerifyAcceptanceId());
             response.setAcceptanceNo(source == null ? null : source.getAcceptanceNo());
             response.setReworkQty(source == null ? null : source.getUnqualifiedQty());
             response.setVerifyAcceptanceNo(verification == null ? null : verification.getAcceptanceNo());
+            ProjectAcceptanceApplicationDO pending = pendingApplications.get(response.getId());
+            response.setPendingReinspection(pending != null);
+            ProjectAcceptanceApplicationDO visibleApplication = canQueryApplications ? pending : null;
+            response.setPendingReinspectionApplicationId(visibleApplication == null ? null : visibleApplication.getId());
+            response.setPendingReinspectionApplicationNo(visibleApplication == null ? null : visibleApplication.getAcceptanceNo());
+            response.setPendingReinspectionApplicationStatus(visibleApplication == null ? null : visibleApplication.getStatus());
             response.setSourceAcceptanceType(source == null ? null : source.getAcceptanceType());
             response.setDisplayName(buildReworkDisplayName(response.getProjectName(), source,
                     response.getReworkNo()));

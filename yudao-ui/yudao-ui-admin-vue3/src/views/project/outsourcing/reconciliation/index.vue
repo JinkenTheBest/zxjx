@@ -244,7 +244,7 @@
             </el-form-item>
           </el-col>
         </el-row>
-        <el-form-item label="备注" prop="remark">
+        <el-form-item label="备注" prop="remark" :rules="remarkRules">
           <el-input v-model="formData.remark" :rows="3" type="textarea" />
         </el-form-item>
         </section>
@@ -328,27 +328,27 @@
           <el-table-column label="订单明细（本单编号）" min-width="170" show-overflow-tooltip>
             <template #default="{ row }">{{ orderItemLabel(row.orderItemId) }}</template>
           </el-table-column>
-          <el-table-column align="right" label="净发料" prop="netIssuedQuantity" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
-          <el-table-column v-if="!detail.virtualFlow" align="right" label="净消耗" prop="netConsumedQuantity" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
+          <el-table-column align="right" label="净发料" prop="netIssuedQuantity" width="110" :formatter="(_row, _column, value) => formatQuantityDisplay(value)" />
+          <el-table-column v-if="!detail.virtualFlow" align="right" label="净消耗" prop="netConsumedQuantity" width="110" :formatter="(_row, _column, value) => formatQuantityDisplay(value)" />
           <el-table-column
             align="right"
             :label="detail.virtualFlow ? '未修好返回' : '未用退回'"
             prop="netUnusedReturnQuantity"
             width="110"
-          :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
+          :formatter="(_row, _column, value) => formatQuantityDisplay(value)" />
           <el-table-column
             align="right"
             label="修好返回"
             prop="netRepairedReturnQuantity"
             width="110"
-          :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
-          <el-table-column v-if="!detail.virtualFlow" align="right" label="公司损耗" prop="companyLossQuantity" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
+          :formatter="(_row, _column, value) => formatQuantityDisplay(value)" />
+          <el-table-column v-if="!detail.virtualFlow" align="right" label="公司损耗" prop="companyLossQuantity" width="110" :formatter="(_row, _column, value) => formatQuantityDisplay(value)" />
           <el-table-column
             align="right"
             label="供应商损耗" v-if="!detail.virtualFlow"
             prop="vendorLossQuantity"
             min-width="120"
-          :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
+          :formatter="(_row, _column, value) => formatQuantityDisplay(value)" />
         </el-table>
         </div>
         </section>
@@ -359,7 +359,7 @@
         <el-table :data="detail.charges || []" border empty-text="暂无冻结费用" size="small">
           <el-table-column label="费用类型" min-width="150" prop="chargeType" :formatter="(row) => chargeTypeLabel(row.chargeType)" />
           <el-table-column label="结算口径" min-width="150" prop="settlementBasis" :formatter="(row) => settlementBasisLabel(row.settlementBasis)" />
-          <el-table-column align="right" label="数量" prop="quantity" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
+          <el-table-column align="right" label="数量" prop="quantity" width="110" :formatter="(_row, _column, value) => formatQuantityDisplay(value)" />
           <el-table-column align="right" label="含税单价" prop="taxIncludedUnitPrice" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
           <el-table-column align="right" label="税率" prop="taxRate" width="90" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
           <el-table-column align="right" label="含税金额" prop="grossAmount" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
@@ -632,7 +632,7 @@
 </style>
 
 <script lang="ts" setup>
-import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import { formatDecimalDisplay, formatQuantityDisplay } from '@/utils/numberDisplay'
 import type { FormInstance, FormItemRule, FormRules } from 'element-plus'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
 import { formatBusinessName, formatCostType } from '@/views/project/shared/businessDisplay'
@@ -820,10 +820,12 @@ const validateRemark: FormItemRule['validator'] = (_rule, value, callback) => {
     callback(error instanceof Error ? error : new Error('备注不正确'))
   }
 }
+const remarkRules = computed<FormItemRule[]>(() => [
+  { required: formMode.value === 'create', validator: validateRemark, trigger: 'blur' }
+])
 const formRules: FormRules = {
   reconciliationNo: [{ required: true, message: '请输入对账单号', trigger: 'blur' }],
   orderId: [{ required: true, message: '请选择外协订单', trigger: 'change' }],
-  remark: [{ validator: validateRemark, trigger: 'blur' }],
   adjustmentReason: [{
     validator: (_rule, value, callback) => {
       if (!isZeroDecimal(formData.adjustmentAmount.trim() || '0.00') && !String(value ?? '').trim()) {

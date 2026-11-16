@@ -87,7 +87,7 @@
       </el-table-column>
       <el-table-column align="center" label="状态" prop="status" width="110">
         <template #default="{ row }">
-          <el-tag :type="statusMeta(row.status).type" effect="plain">{{ statusMeta(row.status).label }}</el-tag>
+          <el-tag :type="reworkStatusMeta(row).type" effect="plain">{{ reworkStatusMeta(row).label }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="返工原因" min-width="180" prop="reason" show-overflow-tooltip />
@@ -175,7 +175,7 @@
       <template v-else-if="detail">
         <div class="rework-detail-title"><span>REWORK DETAIL</span><strong>{{ detail.displayName || detail.reworkNo }}</strong><small>整改、复验与完成凭证</small></div>
         <div class="rework-detail__summary">
-          <article><span>当前状态</span><strong>{{ statusMeta(detail.status).label }}</strong><small>返工流程状态</small></article>
+          <article><span>当前状态</span><strong>{{ reworkStatusMeta(detail).label }}</strong><small>返工流程状态</small></article>
           <article><span>返工轮次</span><strong>{{ detail.roundNo }}</strong><small>第 {{ detail.roundNo }} 轮整改</small></article>
           <article><span>实际工费合计</span><strong>{{ formatDecimalDisplay(detail.costAmount ?? '-') }}</strong></article>
         </div>
@@ -186,8 +186,9 @@
             <el-descriptions-item label="返工数量">{{ formatDecimalDisplay(detail.reworkQty) }}</el-descriptions-item>
             <el-descriptions-item label="项目名称">{{ detail.projectName || (detail.projectId ? '名称不可用' : '—') }}</el-descriptions-item>
             <el-descriptions-item label="来源验收单号">{{ detail.acceptanceNo || (detail.acceptanceId ? '单号不可用' : '—') }}</el-descriptions-item>
-            <el-descriptions-item label="复验验收单号">{{ detail.verifyAcceptanceNo || (detail.verifyAcceptanceId ? '单号不可用' : '—') }}</el-descriptions-item>
-            <el-descriptions-item label="状态"><el-tag :type="statusMeta(detail.status).type" effect="plain">{{ statusMeta(detail.status).label }}</el-tag></el-descriptions-item>
+            <el-descriptions-item label="复验验收单号">{{ detail.pendingReinspectionApplicationNo || detail.verifyAcceptanceNo || (detail.verifyAcceptanceId ? '单号不可用' : '—') }}</el-descriptions-item>
+            <el-descriptions-item label="状态"><el-tag :type="reworkStatusMeta(detail).type" effect="plain">{{ reworkStatusMeta(detail).label }}</el-tag></el-descriptions-item>
+            <el-descriptions-item v-if="detail.pendingReinspection" label="后续办理">{{ detail.pendingReinspectionApplicationId ? '请到「验收申请」按单号查看或检验。' : '复验申请已提交，等待检验人员办理。' }}</el-descriptions-item>
             <el-descriptions-item label="开始时间">{{ displayDateTime(detail.startTime, detail.status === 'pending_rectification' ? '尚未开始' : '未记录开始时间') }}</el-descriptions-item>
             <el-descriptions-item label="完成时间">{{ displayDateTime(detail.finishTime, isReworkPending(detail.status) ? '尚未完成' : '未记录完成时间') }}</el-descriptions-item>
             <el-descriptions-item v-if="detail.feeDate" label="原单笔工费日期">{{ detail.feeDate }}</el-descriptions-item>
@@ -319,6 +320,11 @@ const statusMap: Record<ProjectReworkStatus, { label: string; type: StatusTagTyp
 }
 
 const statusMeta = (status: ProjectReworkStatus) => statusMap[status] ?? { label: status ? '未知状态' : '—', type: 'info' as const }
+const reworkStatusMeta = (row: ProjectReworkRecordVO): { label: string; type: StatusTagType } => {
+  if (!row.pendingReinspection) return statusMeta(row.status)
+  const labels = { submitted: '复验待检验', processing: '复验处理中' }
+  return { label: row.pendingReinspectionApplicationStatus ? labels[row.pendingReinspectionApplicationStatus] : '复验已提交', type: 'warning' }
+}
 const displayDateTime = (value: unknown, emptyText = '—') => value == null || value === '' ? emptyText : formatDisplayDateTime(value, '日期异常')
 const isReworkPending = (status: string) => ['pending_rectification', 'rectifying'].includes(status)
 

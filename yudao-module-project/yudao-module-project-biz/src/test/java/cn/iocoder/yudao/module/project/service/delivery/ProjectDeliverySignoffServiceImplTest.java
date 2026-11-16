@@ -707,8 +707,6 @@ class ProjectDeliverySignoffServiceImplTest extends BaseMockitoUnitTest {
             signoff.setId(107L);
             return 1;
         }).when(projectDeliverySignoffMapper).insert(any(ProjectDeliverySignoffDO.class));
-        when(projectProductOutboundMapper.updateById(any(ProjectProductOutboundDO.class))).thenReturn(1);
-        when(projectBaseMapper.updateById(any(ProjectBaseDO.class))).thenReturn(1);
 
         assertEquals(107L, projectDeliverySignoffService.createSignoff(30L, reqVO));
 
@@ -737,8 +735,6 @@ class ProjectDeliverySignoffServiceImplTest extends BaseMockitoUnitTest {
             signoff.setId(108L);
             return 1;
         }).when(projectDeliverySignoffMapper).insert(any(ProjectDeliverySignoffDO.class));
-        when(projectProductOutboundMapper.updateById(any(ProjectProductOutboundDO.class))).thenReturn(1);
-        when(projectBaseMapper.updateById(any(ProjectBaseDO.class))).thenReturn(1);
 
         projectDeliverySignoffService.createSignoff(30L, reqVO);
 

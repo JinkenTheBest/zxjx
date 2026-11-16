@@ -92,7 +92,7 @@
           <div class="signoff-form__section-heading">
             <div>
               <h3 id="signoff-customer-title">客户与质保</h3>
-              <p>记录签收主体，并明确质保生效与结束日期。</p>
+              <p>质保起止日期可同时留空，系统从出库日起计算六个月，结束日为满六个月的前一天。</p>
             </div>
           </div>
           <el-row :gutter="18">

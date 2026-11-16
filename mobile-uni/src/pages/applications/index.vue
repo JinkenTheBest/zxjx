@@ -80,6 +80,11 @@ const applicationSummary = (row: ApplicationRow) => {
   if (row.amount) return `${formatNumber(row.amount)} 元`
   return row.itemCount != null ? `${row.itemCount} 项` : '待审批确认'
 }
+const applicationOwner = (row: ApplicationRow) => {
+  if (row.kind === 'material') return row.ownerType === 'COMPANY' ? '公司领料' : row.projectName || '项目名称不可用'
+  if (row.kind === 'purchase') return row.purchaseOwnershipLabel || row.projectName || '采购归属未记录'
+  return row.projectName || title.value
+}
 
 onShow(load)
 onUnload(() => { disposed = true; generation++; rows.value = []; total.value = 0 })
@@ -96,7 +101,7 @@ onUnload(() => { disposed = true; generation++; rows.value = []; total.value = 0
     <BusinessState v-else-if="error" type="error" title="申请列表加载失败" :description="error" />
     <BusinessState v-else-if="!rows.length" type="empty" title="暂无申请记录" description="当前分类下没有可展示的申请。" />
     <view class="record-list" v-else><view v-for="row in rows" :key="row.id" class="business-card zx-card">
-      <view class="business-card__head"><view class="business-card__copy"><text class="business-card__title business-card__title--document">{{ row.number }}</text><text class="business-card__sub">{{ row.kind === 'material' ? (row.ownerType === 'COMPANY' ? '公司领料' : row.projectName || '项目名称不可用') : row.projectName || (row.kind === 'purchase' ? '公司或多项目采购' : title) }}</text></view><ApprovalStatusBadge :status="row.approvalStatus || row.status" /></view>
+      <view class="business-card__head"><view class="business-card__copy"><text class="business-card__title business-card__title--document">{{ row.number }}</text><text class="business-card__sub">{{ applicationOwner(row) }}</text></view><ApprovalStatusBadge :status="row.approvalStatus || row.status" /></view>
       <view class="application-category">{{ businessTypeLabel(row.costType || row.planType, title) }}</view>
       <view class="application-card__foot"><view><text class="application-card__amount" :class="{ 'application-card__flow': row.kind === 'material' }">{{ row.kind === 'material' ? '出库结果：' : '' }}{{ applicationSummary(row) }}</text><text class="application-card__meta">{{ row.applicantUserName || '申请人未填写' }} · {{ formatDate(row.createTime, true) }}</text></view><button @click="openDetail(row)" aria-label="查看申请详情">查看详情 <text>›</text></button></view>
     </view></view>

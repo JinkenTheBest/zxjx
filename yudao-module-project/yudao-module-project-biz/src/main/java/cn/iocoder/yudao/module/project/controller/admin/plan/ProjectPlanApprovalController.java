@@ -133,6 +133,7 @@ public class ProjectPlanApprovalController {
         PageResult<ProjectPlanApprovalDO> pageResult = projectPlanApprovalService.getMyPlanApprovalPage(pageReqVO);
         PageResult<ProjectPlanApprovalRespVO> response = applicationResponseAssembler.fillPlans(
                 BeanUtils.toBean(pageResult, ProjectPlanApprovalRespVO.class));
+        purchaseItemService.fillOwnershipLabels(response.getList());
         applicationActionAssembler.fillPlans(getLoginUserId(), response.getList());
         return success(response);
     }
@@ -144,6 +145,7 @@ public class ProjectPlanApprovalController {
         PageResult<ProjectPlanApprovalDO> pageResult = projectPlanApprovalService.getPlanApprovalPage(pageReqVO);
         PageResult<ProjectPlanApprovalRespVO> response = applicationResponseAssembler.fillPlans(
                 BeanUtils.toBean(pageResult, ProjectPlanApprovalRespVO.class));
+        purchaseItemService.fillOwnershipLabels(response.getList());
         applicationActionAssembler.fillPlans(getLoginUserId(), response.getList());
         return success(response);
     }

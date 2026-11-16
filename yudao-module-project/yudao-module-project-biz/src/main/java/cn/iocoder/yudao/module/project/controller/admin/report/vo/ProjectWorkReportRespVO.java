@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -83,5 +84,8 @@ public class ProjectWorkReportRespVO implements cn.iocoder.yudao.module.project.
 
     @Schema(description = "Report status", example = "normal")
     private String status;
+
+    @Schema(description = "创建时间")
+    private LocalDateTime createTime;
 
 }

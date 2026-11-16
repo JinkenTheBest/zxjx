@@ -28,15 +28,15 @@ public class ProjectReportExcelWriter {
                       ProjectReportExportReqVO criteria) throws IOException {
         List<List<String>> head = buildHead(result);
         List<List<Object>> data = buildData(result, criteria);
+        String filename = safeFilename(result.getReportName()) + ".xlsx";
+        response.addHeader("Content-Disposition", "attachment;filename=" + HttpUtils.encodeUtf8(filename));
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8");
         FastExcelFactory.write(response.getOutputStream())
                 .head(head)
                 .autoCloseStream(false)
                 .registerWriteHandler(new ColumnWidthMatchStyleStrategy())
                 .sheet(SHEET_NAME)
                 .doWrite(data);
-        String filename = safeFilename(result.getReportName()) + ".xlsx";
-        response.addHeader("Content-Disposition", "attachment;filename=" + HttpUtils.encodeUtf8(filename));
-        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8");
     }
 
     private List<List<String>> buildHead(ProjectReportQueryRespVO result) {

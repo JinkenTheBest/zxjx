@@ -25,7 +25,7 @@ const hasMore = ref(false)
 let sequence = 0
 let selectedSequence = 0
 let retryAppend = false
-const materialLabel = (item: ProjectWarehouseStockVO) => [item.materialName, item.materialCode, item.specModel, item.unit].filter(Boolean).join(' · ')
+const materialLabel = (item: ProjectWarehouseStockVO) => [item.materialName, item.materialCode, item.specModel, `可领 ${item.availableStock} ${item.unit}`].filter(Boolean).join(' · ')
 const merge = (items: ProjectWarehouseStockVO[]) => [...new Map(items.map(item => [item.materialId, item])).values()]
 const validateOption = (item: ProjectWarehouseStockVO, warehouseId: string) => {
   if (item.warehouseId !== warehouseId || !item.materialId || !item.materialName?.trim()) throw new Error('本仓物料返回信息不完整或仓库不一致')
@@ -39,7 +39,7 @@ const search = async (value = '', append = false) => {
   if (!append) { options.value = options.value.filter(item => item.materialId === props.modelValue); hasMore.value = false }
   loading.value = true; error.value = ''
   try {
-    const result = await ProjectWarehouseStockApi.getStockPage({ warehouseId, pageNo: targetPage, pageSize: 20, keyword: keyword.value || undefined })
+    const result = await ProjectWarehouseStockApi.getStockPage({ warehouseId, pageNo: targetPage, pageSize: 20, keyword: keyword.value || undefined, requisition: true })
     if (current !== sequence || !props.active || props.warehouseId !== warehouseId) return
     if (!Number.isSafeInteger(result.total) || result.total < 0) throw new Error('本仓物料分页数量无效')
     options.value = merge([...options.value, ...result.list.map(item => validateOption(item, warehouseId))])
@@ -53,7 +53,7 @@ const restoreSelected = async () => {
   const current = ++selectedSequence, warehouseId = props.warehouseId, id = props.modelValue
   if (!props.active || !warehouseId || !id || options.value.some(item => item.materialId === id)) return
   try {
-    const result = await ProjectWarehouseStockApi.getStock(warehouseId, id)
+    const result = await ProjectWarehouseStockApi.getStock(warehouseId, id, true)
     if (current !== selectedSequence || !props.active || props.warehouseId !== warehouseId || props.modelValue !== id) return
     if (result.materialId !== id) throw new Error('已选物料返回标识不一致')
     options.value = merge([...options.value, validateOption(result, warehouseId)])

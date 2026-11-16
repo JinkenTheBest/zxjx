@@ -29,6 +29,7 @@ export interface ProjectPlanPurchaseItem {
 
 export interface ProjectPlanApprovalVO {
   purchaseItems?: ProjectPlanPurchaseItem[]
+  purchaseOwnershipLabel?: string
   availableActions?: ProjectApplicationAction[]
   projectName?: string
   applicantUserName?: string

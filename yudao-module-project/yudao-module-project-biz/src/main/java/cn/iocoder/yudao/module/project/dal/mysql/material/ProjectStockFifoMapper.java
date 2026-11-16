@@ -53,6 +53,13 @@ public interface ProjectStockFifoMapper {
     List<ProjectStockBatchDO> lockBatches(@Param("tenantId") Long tenantId,
             @Param("warehouseId") Long warehouseId, @Param("materialId") Long materialId);
 
+    @Select({"<script>SELECT id, material_id, warehouse_code, inbound_time, remaining_qty, effective_unit_price, price_version",
+            "FROM project_stock_batch WHERE tenant_id=#{tenantId} AND warehouse_id=#{warehouseId} AND deleted=0",
+            "AND material_id IN <foreach collection='materialIds' item='id' open='(' separator=',' close=')'>#{id}</foreach>",
+            "ORDER BY material_id, inbound_time, id</script>"})
+    List<ProjectStockBatchDO> readRequisitionBatches(@Param("tenantId") Long tenantId,
+            @Param("warehouseId") Long warehouseId, @Param("materialIds") List<Long> materialIds);
+
     @Select("SELECT * FROM project_stock_batch WHERE tenant_id=#{tenantId} AND id=#{id} FOR UPDATE")
     ProjectStockBatchDO lockBatch(@Param("tenantId") Long tenantId, @Param("id") Long id);
 

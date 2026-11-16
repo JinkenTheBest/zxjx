@@ -386,7 +386,9 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
                 materialWarning(1004L, "MAT-OK", "Bolt", "M8", "pcs",
                         "10.0000", "30.0000", "25.0000", "normal"),
                 materialWarning(1005L, "MAT-NO-SAFE", "Washer", "M8", "pcs",
-                        null, "0.0000", "0.0000", null)
+                        null, "0.0000", "0.0000", null),
+                materialWarning(1006L, "MAT-WARNING-DISABLED", "Gasket", "M8", "pcs",
+                        "0.0000", "0.0000", "0.0000", null)
         ));
 
         ProjectDashboardWarningListRespVO result = projectDashboardService.getWarningList();
