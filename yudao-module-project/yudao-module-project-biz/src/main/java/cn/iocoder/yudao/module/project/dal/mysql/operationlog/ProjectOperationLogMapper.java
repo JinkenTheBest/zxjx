@@ -45,6 +45,7 @@ public interface ProjectOperationLogMapper extends BaseMapperX<ProjectOperationL
     default PageResult<ProjectOperationLogDO> selectProjectPage(Long projectId, PageParam pageParam) {
         return selectPage(pageParam, new LambdaQueryWrapperX<ProjectOperationLogDO>()
                 .eq(ProjectOperationLogDO::getProjectId, projectId)
+                .ne(ProjectOperationLogDO::getObjectCode, "project_receipt_record")
                 .orderByDesc(ProjectOperationLogDO::getOperateTime)
                 .orderByDesc(ProjectOperationLogDO::getId));
     }

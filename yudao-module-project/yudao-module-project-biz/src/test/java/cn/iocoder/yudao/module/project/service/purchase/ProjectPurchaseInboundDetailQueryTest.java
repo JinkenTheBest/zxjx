@@ -10,6 +10,8 @@ import cn.iocoder.yudao.module.project.dal.dataobject.purchase.ProjectPurchaseIn
 import cn.iocoder.yudao.module.project.dal.dataobject.plan.ProjectPlanPurchaseItemDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.*;
 import cn.iocoder.yudao.module.project.dal.mysql.purchase.ProjectPurchaseInboundDetailQueryMapper;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -18,6 +20,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collections;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -26,12 +29,18 @@ import static cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants.PURC
 class ProjectPurchaseInboundDetailQueryTest {
     final ProjectPurchaseInboundService source=mock(ProjectPurchaseInboundService.class);
     final ProjectPurchaseInboundDetailQueryMapper mapper=mock(ProjectPurchaseInboundDetailQueryMapper.class);
+    final AdminUserApi users=mock(AdminUserApi.class);
     final ProjectPurchaseInboundDetailQueryService query=new ProjectPurchaseInboundDetailQueryService();
-    @BeforeEach void setup(){ReflectionTestUtils.setField(query,"inboundService",source);ReflectionTestUtils.setField(query,"mapper",mapper);TenantContextHolder.setTenantId(1L);}
+    @BeforeEach void setup(){
+        ReflectionTestUtils.setField(query,"inboundService",source);
+        ReflectionTestUtils.setField(query,"mapper",mapper);
+        ReflectionTestUtils.setField(query,"adminUserApi",users);
+        TenantContextHolder.setTenantId(1L);
+    }
     @AfterEach void clear(){TenantContextHolder.clear();}
     @Test void originalDenialPrecedesEveryAdditionalRead(){
         ServiceException denied=new ServiceException(400,"采购入库单不存在");when(source.get(1L)).thenThrow(denied);
-        assertSame(denied,assertThrows(ServiceException.class,()->query.get(1L)));verifyNoInteractions(mapper);
+        assertSame(denied,assertThrows(ServiceException.class,()->query.get(1L)));verifyNoInteractions(mapper,users);
     }
     @Test void databaseFailureHasChineseDetailNode(){
         when(source.get(1L)).thenThrow(new DataRetrievalFailureException("driver-secret"));
@@ -108,5 +117,54 @@ class ProjectPurchaseInboundDetailQueryTest {
         assertNull(result.getItems().get(0).getBatchId());
         assertNull(result.getItems().get(0).getEffectiveUnitPrice());
         verify(mapper, never()).selectLedgers(anyLong(), anyLong());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"resolved", "unavailable", "unrecorded", "draft"})
+    void detailUsesStoredConfirmationFacts(String scenario) {
+        ProjectPurchaseInboundItemDO item = ProjectPurchaseInboundItemDO.builder().id(10L).inboundId(1L)
+                .planItemId(30L).materialId(20L).qty(BigDecimal.ONE).unitPrice(BigDecimal.TEN)
+                .amount(BigDecimal.TEN).build();
+        item.setTenantId(1L);
+        ProjectPurchaseInboundRespVO response = new ProjectPurchaseInboundRespVO();
+        response.setId(1L);
+        response.setPlanApprovalId(100L);
+        response.setOwnerType("PROJECT");
+        response.setProjectId(200L);
+        response.setStatus("draft".equals(scenario) ? "draft" : "confirmed");
+        response.setInboundDate(LocalDate.of(2026, 11, 19));
+        response.setTotalQty(BigDecimal.ONE);
+        response.setItems(Collections.singletonList(BeanUtils.toBean(item, ProjectPurchaseInboundRespVO.Item.class)));
+        boolean hasConfirmation = "resolved".equals(scenario) || "unavailable".equals(scenario);
+        LocalDateTime confirmTime = hasConfirmation ? LocalDateTime.of(2026, 11, 20, 14, 23, 51) : null;
+        response.setConfirmTime(confirmTime);
+        if (hasConfirmation) response.setConfirmUserId(17L);
+        if ("resolved".equals(scenario)) {
+            AdminUserRespDTO user = new AdminUserRespDTO();
+            user.setId(17L);
+            user.setNickname("入库确认员");
+            when(users.getUser(17L)).thenReturn(user);
+        }
+
+        ProjectPlanPurchaseItemDO plan = ProjectPlanPurchaseItemDO.builder().id(30L)
+                .planApprovalId(100L).ownerType("PROJECT").projectId(200L).materialId(20L).build();
+        plan.setTenantId(1L);
+        ProjectMaterialDO material = ProjectMaterialDO.builder().id(20L).build();
+        material.setTenantId(1L);
+        when(source.get(1L)).thenReturn(response);
+        when(mapper.selectItems(1L, 1L)).thenReturn(Collections.singletonList(item));
+        when(mapper.selectSources(1L, 1L)).thenReturn(Collections.singletonList(plan));
+        when(mapper.selectMaterials(1L, 1L)).thenReturn(Collections.singletonList(material));
+        when(mapper.selectBatches(1L, 1L)).thenReturn(Collections.emptyList());
+
+        ProjectPurchaseInboundRespVO result = query.get(1L);
+
+        assertEquals(confirmTime, result.getConfirmTime());
+        assertEquals("resolved".equals(scenario) ? "入库确认员" : null, result.getConfirmUserName());
+        if (hasConfirmation) {
+            verify(users).getUser(17L);
+        } else {
+            verifyNoInteractions(users);
+        }
     }
 }

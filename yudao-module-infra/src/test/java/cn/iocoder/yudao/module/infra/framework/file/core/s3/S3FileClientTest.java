@@ -9,11 +9,44 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import javax.validation.Validation;
+import java.net.URI;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @SuppressWarnings("resource")
 public class S3FileClientTest {
+
+    @Test
+    public void testPresignPutUrl_aliyunRegionalEndpoints() {
+        assertPresignPutRegion("oss-cn-beijing.aliyuncs.com", null, "cn-beijing");
+        assertPresignPutRegion("oss-cn-beijing.aliyuncs.com:443", null, "cn-beijing");
+        assertPresignPutRegion("https://oss-cn-beijing-internal.aliyuncs.com", null, "cn-beijing");
+        assertPresignPutRegion("https://s3.oss-cn-beijing.aliyuncs.com", null, "cn-beijing");
+        assertPresignPutRegion("s3.oss-cn-beijing-internal.aliyuncs.com:443", null, "cn-beijing");
+    }
+
+    @Test
+    public void testPresignPutUrl_otherRegionSettingsPreserved() {
+        assertPresignPutRegion("s3.oss-cn-beijing.aliyuncs.com", "cn-shanghai", "cn-shanghai");
+        assertPresignPutRegion("s3.us-west-2.amazonaws.com", null, "us-west-2");
+        assertPresignPutRegion("cos.ap-shanghai.myqcloud.com", null, "ap-shanghai");
+        assertPresignPutRegion("oss-cn-beijing.aliyuncs.com.example.com", null, "us-east-1");
+    }
+
+    private void assertPresignPutRegion(String endpoint, String explicitRegion, String expectedRegion) {
+        S3FileClientConfig config = new S3FileClientConfig();
+        config.setAccessKey("test-access-key");
+        config.setAccessSecret("test-secret");
+        config.setBucket("example-bucket");
+        config.setDomain("https://example-bucket.example.com");
+        config.setEndpoint(endpoint);
+        config.setRegion(explicitRegion);
+        S3FileClient client = new S3FileClient(0L, config);
+        client.init();
+
+        String query = URI.create(client.presignPutUrl("upload.txt")).getQuery();
+        assertTrue(query.contains("/" + expectedRegion + "/s3/aws4_request"), endpoint);
+    }
 
     @Test
     public void testPresignGetUrl_publicAccess_encodeUrlPath() {

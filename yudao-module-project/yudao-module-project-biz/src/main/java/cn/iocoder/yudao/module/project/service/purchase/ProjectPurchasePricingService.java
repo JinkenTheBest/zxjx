@@ -61,33 +61,43 @@ public class ProjectPurchasePricingService {
             List<ProjectPurchasePricingReqVO.Item> submitted = request.getItems();
             if (rows == null || rows.isEmpty() || submitted == null || submitted.size() != rows.size() || submitted.size() > 500)
                 throw invalid("必须提交当前申请的全部采购明细");
-            Map<Long, BigDecimal> prices = new HashMap<>();
+            Map<Long, ProjectPurchasePricingReqVO.Item> submittedById = new HashMap<>();
             for (ProjectPurchasePricingReqVO.Item item : submitted) {
-                if (item == null || item.getId() == null || prices.containsKey(item.getId()))
+                if (item == null || item.getId() == null || submittedById.putIfAbsent(item.getId(), item) != null)
                     throw invalid("采购明细ID不能为空或重复");
-                prices.put(item.getId(), item.getUnitPrice());
             }
             BigDecimal total = BigDecimal.ZERO;
             List<ProjectPlanPurchaseItemDO> updates = new ArrayList<>();
+            Set<Long> manualItemIds = new HashSet<>();
             for (int index = 0; index < rows.size(); index++) {
                 ProjectPlanPurchaseItemDO row = rows.get(index);
                 String node = "采购定价第" + (index + 1) + "行";
-                if (!prices.containsKey(row.getId()) || !Objects.equals(row.getPlanApprovalId(), plan.getId())
+                ProjectPurchasePricingReqVO.Item requested = submittedById.remove(row.getId());
+                if (requested == null || !Objects.equals(row.getPlanApprovalId(), plan.getId())
                         || !Objects.equals(row.getTenantId(), TenantContextHolder.getTenantId()))
                     throw invalid("采购明细与当前申请不一致，请刷新后重试");
-                BigDecimal price = prices.remove(row.getId());
+                BigDecimal price = requested.getUnitPrice();
                 ProjectPlanPurchaseItemService.validateQuantity(row.getQty(), node);
                 ProjectPlanPurchaseItemService.validatePrice(price, node);
                 BigDecimal line = ProjectPlanPurchaseItemService.lineAmount(row.getQty(), price);
                 ProjectPlanPurchaseItemService.validateMoney(line, node);
                 total = total.add(line);
                 ProjectPlanPurchaseItemService.validateMoney(total, node);
-                updates.add(ProjectPlanPurchaseItemDO.builder().id(row.getId()).unitPrice(price).build());
+                ProjectPlanPurchaseItemDO update = ProjectPlanPurchaseItemDO.builder().id(row.getId()).unitPrice(price).build();
+                if (Boolean.TRUE.equals(row.getManualMaterial())) {
+                    manualItemIds.add(row.getId());
+                    update.setMaterialName(ProjectPlanPurchaseItemService.normalizeMaterialField(requested.getMaterialName(), "物料名称", 200, node));
+                    update.setSpecModel(ProjectPlanPurchaseItemService.normalizeMaterialField(requested.getSpecModel(), "规格型号", 200, node));
+                    update.setUnit(ProjectPlanPurchaseItemService.normalizeMaterialField(requested.getUnit(), "单位", 32, node));
+                } else if (requested.getMaterialName() != null || requested.getSpecModel() != null || requested.getUnit() != null) {
+                    throw invalid("第" + (index + 1) + "行沿用原物料档案，只能填写单价");
+                }
+                updates.add(update);
             }
-            if (!prices.isEmpty()) throw invalid("不能提交其它申请的采购明细");
+            if (!submittedById.isEmpty()) throw invalid("不能提交其它申请的采购明细");
             // 明细保留原始八位单价；流程、单据与审计统一使用汇总后舍入的金额。
             total = total.setScale(2, RoundingMode.HALF_UP);
-            Map<String, Object> before = snapshot(plan.getAmount(), rows);
+            Map<String, Object> before = snapshot(plan.getAmount(), rows, manualItemIds);
             for (ProjectPlanPurchaseItemDO update : updates) {
                 if (itemMapper.updateById(update) != 1) throw invalid("采购明细保存数量不一致，请刷新后重试");
             }
@@ -97,7 +107,7 @@ public class ProjectPurchasePricingService {
             operationLogService.createOperationLog(ProjectOperationLogCreateReqDTO.builder()
                     .objectCode(ProjectPlanApprovalServiceImpl.PROCESS_KEY).bizId(plan.getId()).projectId(plan.getProjectId())
                     .actionType("purchase_pricing").actionName("采购节点定价").operatorUserId(userId).operatorDeptId(deptId)
-                    .beforeSnapshot(before).afterSnapshot(snapshot(total, updates)).build());
+                    .beforeSnapshot(before).afterSnapshot(snapshot(total, updates, manualItemIds)).build());
             log.info("采购定价成功：申请ID={}，任务ID={}，明细数={}，总金额={}", plan.getId(), task.getId(), rows.size(), total);
         } catch (ServiceException ex) {
             log.warn("采购定价失败：{}", ex.getMessage());
@@ -141,12 +151,23 @@ public class ProjectPurchasePricingService {
                 && Objects.equals(task.getTenantId(), String.valueOf(TenantContextHolder.getTenantId()));
     }
 
-    private Map<String, Object> snapshot(BigDecimal amount, List<ProjectPlanPurchaseItemDO> rows) {
+    private Map<String, Object> snapshot(BigDecimal amount, List<ProjectPlanPurchaseItemDO> rows, Set<Long> manualItemIds) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("amount", amount);
         Map<Long, BigDecimal> prices = new LinkedHashMap<>();
-        for (ProjectPlanPurchaseItemDO row : rows) prices.put(row.getId(), row.getUnitPrice());
+        Map<Long, Map<String, String>> materialDetails = new LinkedHashMap<>();
+        for (ProjectPlanPurchaseItemDO row : rows) {
+            prices.put(row.getId(), row.getUnitPrice());
+            if (manualItemIds.contains(row.getId())) {
+                Map<String, String> fields = new LinkedHashMap<>();
+                fields.put("materialName", row.getMaterialName());
+                fields.put("specModel", row.getSpecModel());
+                fields.put("unit", row.getUnit());
+                materialDetails.put(row.getId(), fields);
+            }
+        }
         result.put("unitPrices", prices);
+        if (!materialDetails.isEmpty()) result.put("materialDetails", materialDetails);
         return result;
     }
 

@@ -60,9 +60,16 @@ public class ProjectPurchaseInboundController {
     @GetMapping("/plan-projects")
     @PreAuthorize("@ss.hasAnyPermissions('project:product-inbound:create', 'project:product-inbound:update', 'project:product-inbound:query')")
     public CommonResult<List<ProjectPurchasePlanProjectRespVO>> planProjects(@RequestParam("planApprovalId") Long planId,
-            @RequestParam(value = "ownerType", defaultValue = "PROJECT") String ownerType) {
+            @RequestParam(value = "ownerType", defaultValue = "PROJECT") String ownerType,
+            @RequestParam(value = "includeReceiptStatus", defaultValue = "false") boolean includeReceiptStatus) {
+        return success(service.planProjects(planId, ownerType, includeReceiptStatus));
+    }
+
+    @PreAuthorize("@ss.hasAnyPermissions('project:product-inbound:create', 'project:product-inbound:update', 'project:product-inbound:query')")
+    public CommonResult<List<ProjectPurchasePlanProjectRespVO>> planProjects(Long planId, String ownerType) {
         return success(service.planProjects(planId, ownerType));
     }
+
     @GetMapping("/company-source-page")
     @PreAuthorize("@ss.hasAnyPermissions('project:product-inbound:create', 'project:product-inbound:update', 'project:product-inbound:query')")
     public CommonResult<PageResult<ProjectPurchaseInboundCompanySourceRespVO>> companySourcePage(

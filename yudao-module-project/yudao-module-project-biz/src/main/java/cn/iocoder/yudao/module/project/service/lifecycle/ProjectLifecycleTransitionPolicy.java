@@ -68,6 +68,16 @@ public class ProjectLifecycleTransitionPolicy {
                 ProjectMainStatusEnum.PENDING_DISPATCH.getStatus(), ProjectMainStatusEnum.DISPATCHED.getStatus())) {
             throw exception(PROJECT_STATUS_TRANSITION_INVALID);
         }
+        if (ProjectTypeEnum.REPAIR.getType().equals(project.getProjectType())
+                && "product_inbound_reconcile".equals(reqDTO.getActionType())) {
+            String partialInbound = ProjectMainStatusEnum.PARTIAL_INBOUND.getStatus();
+            String partialOutbound = ProjectMainStatusEnum.PARTIAL_OUTBOUND.getStatus();
+            // 已有出库的维修项目补齐或冲销末批入库时，按有效入库量回算。
+            if ((partialInbound.equals(currentStatus) && partialOutbound.equals(targetStatus))
+                    || (partialOutbound.equals(currentStatus) && partialInbound.equals(targetStatus))) {
+                return;
+            }
+        }
         if (!ALLOWED_TRANSITIONS.getOrDefault(currentStatus, new HashSet<>()).contains(targetStatus)) {
             throw exception(PROJECT_STATUS_TRANSITION_INVALID);
         }

@@ -12,6 +12,7 @@ export interface ProjectWarehouseStockVO {
   unit: string
   currentStock: number | string
   availableStock: number | string
+  safeStock?: string | null
 }
 
 export const ProjectWarehouseStockApi = {

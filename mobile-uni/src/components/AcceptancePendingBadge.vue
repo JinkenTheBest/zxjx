@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 import { getAcceptancePendingTotal } from '@/api/quality'
+import { acceptanceQueryPermission } from '@/domain/acceptanceAccess'
 import { authState } from '@/stores/auth'
 
 const total = ref<number>()
@@ -9,7 +10,7 @@ const failed = ref(false)
 const authorized = computed(() => {
   if (!authState.token || !authState.ready) return false
   const permissions = authState.permissions
-  return permissions.includes('*:*:*') || (permissions.includes('project:acceptance-application:query')
+  return permissions.includes('*:*:*') || (permissions.includes(acceptanceQueryPermission)
     && permissions.includes('project:acceptance-application:process'))
 })
 const label = computed(() => failed.value ? '待检验数量暂不可用' : `待检验 ${total.value} 项`)

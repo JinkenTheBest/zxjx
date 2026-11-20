@@ -51,7 +51,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
   ProjectApprovalApi,
   approveApprovalTask,
@@ -146,7 +146,12 @@ const runAction = async (action: 'approve' | 'reject') => {
       && (error.code === TASK_NOT_EXISTS || error.code === PROCESS_INSTANCE_NOT_EXISTS
         || error.code === APPROVAL_CONCURRENT_CONFLICT)) {
       await loadContext()
-      if (sequence + 1 !== requestSequence || !approvalContext.value) return
+      if (sequence + 1 !== requestSequence) return
+      if (!approvalContext.value) {
+        // 即使任务详情未读到，也重新查询外层单据和列表的实际状态。
+        emit('completed')
+        return
+      }
       if (approvalContext.value.approvalDetail && currentTask.value?.id !== task.id) {
         reason.value = ''
         message.info('审批任务状态已更新，请查看最新进度。')
@@ -164,6 +169,8 @@ const runAction = async (action: 'approve' | 'reject') => {
 
 const handleApprove = () => void runAction('approve')
 const handleReject = () => void runAction('reject')
+
+onBeforeUnmount(() => { requestSequence += 1 })
 
 watch(
   () => props.processInstanceId,

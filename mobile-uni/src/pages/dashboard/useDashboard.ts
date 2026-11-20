@@ -1,5 +1,5 @@
 import { reactive, ref, watch } from 'vue'
-import { getDashboardSummary, getDashboardProjectStatus, getDashboardProjectRank, getDashboardReceiptTrend, getDashboardWarningList, getDashboardOverdueProjects, getDashboardCostStructure, type DashboardSummary, type DashboardProjectStatus, type DashboardProjectRank, type DashboardReceiptTrend, type DashboardWarningList, type DashboardOverdue, type DashboardCostStructure } from '@/api/dashboard'
+import { getDashboardSummary, getDashboardProjectStatus, getDashboardProjectRank, getDashboardWarningList, getDashboardOverdueProjects, getDashboardCostStructure, type DashboardSummary, type DashboardProjectStatus, type DashboardProjectRank, type DashboardWarningList, type DashboardOverdue, type DashboardCostStructure } from '@/api/dashboard'
 import { requireSession } from '@/platform/pageAccess'
 import { decidePermission } from '@/platform/permissions'
 import { getSession } from '@/platform/session'
@@ -7,15 +7,15 @@ import { authState } from '@/stores/auth'
 
 interface DashboardData {
   summary: DashboardSummary; status: DashboardProjectStatus; rank: DashboardProjectRank
-  receipt: DashboardReceiptTrend; warning: DashboardWarningList; overdue: DashboardOverdue; cost: DashboardCostStructure
+  warning: DashboardWarningList; overdue: DashboardOverdue; cost: DashboardCostStructure
 }
 export type DashboardSection = keyof DashboardData
 export interface DashboardSectionState<T = unknown> { data?: T; status: 'idle' | 'loading' | 'ready' | 'error'; error: string; updatedAt?: number }
 type DashboardStates = { [K in DashboardSection]: DashboardSectionState<DashboardData[K]> }
-const requests = { summary: getDashboardSummary, status: getDashboardProjectStatus, rank: getDashboardProjectRank, receipt: getDashboardReceiptTrend, warning: getDashboardWarningList, overdue: getDashboardOverdueProjects, cost: getDashboardCostStructure }
-const titles: Record<DashboardSection, string> = { summary: '经营概览', status: '项目分布', rank: '项目进度', receipt: '回款趋势', warning: '物料预警', overdue: '延期项目', cost: '成本构成' }
+const requests = { summary: getDashboardSummary, status: getDashboardProjectStatus, rank: getDashboardProjectRank, warning: getDashboardWarningList, overdue: getDashboardOverdueProjects, cost: getDashboardCostStructure }
+const titles: Record<DashboardSection, string> = { summary: '经营概览', status: '项目分布', rank: '项目进度', warning: '物料预警', overdue: '延期项目', cost: '成本构成' }
 const keys = Object.keys(requests) as DashboardSection[]
-const listFields: Partial<Record<DashboardSection, string>> = { status: 'statusDistributionList', rank: 'rankList', receipt: 'trendList', warning: 'warningList', overdue: 'overdueProjectList', cost: 'costTypeStructureList' }
+const listFields: Partial<Record<DashboardSection, string>> = { status: 'statusDistributionList', rank: 'rankList', warning: 'warningList', overdue: 'overdueProjectList', cost: 'costTypeStructureList' }
 const assertData = (key: DashboardSection, value: unknown): void => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('返回结构不完整')
   const record = value as Record<string, unknown>

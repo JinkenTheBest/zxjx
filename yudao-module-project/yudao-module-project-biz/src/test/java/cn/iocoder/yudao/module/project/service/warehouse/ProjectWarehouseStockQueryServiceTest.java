@@ -125,6 +125,19 @@ class ProjectWarehouseStockQueryServiceTest {
     }
 
     @Test
+    void stockPagesReturnTheSameMaterialThresholdWithoutReplacingWarehouseQuantities() throws Exception {
+        jdbc.update("update project_material set safe_stock=35.6789 where id=20");
+
+        Object firstWarehouse = stockPage(7L, 1, 10).getList().get(0);
+        Object secondWarehouse = stockPage(8L, 1, 10).getList().get(0);
+
+        assertQuantity(firstWarehouse, "SafeStock", "35.6789");
+        assertQuantity(secondWarehouse, "SafeStock", "35.6789");
+        assertQuantity(firstWarehouse, "AvailableStock", "8.5");
+        assertQuantity(secondWarehouse, "AvailableStock", "19");
+    }
+
+    @Test
     void legitimateNewWarehouseHasZeroStockAndMaterialUnitWithoutCreatingBalance() {
         Object result = stock(9L, 20L);
         assertQuantity(result, "CurrentStock", "0");

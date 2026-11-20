@@ -71,6 +71,13 @@ test('PH2-032出库API只发冻结GET参数，长ID及原始精确金额保持�
   assert.deepEqual(await api.getOutboundPage({ ...requestParams, requisitionNo: 'LL-01', projectId: OTHER, applicantDeptId: '99' }), { list: [result], total: 1 })
   assert.deepEqual(calls, [{ url: '/project/material-requisition/outbound', params: { id: R, warehouseId: W }, suppressBusinessError: true }, { url: '/project/material-requisition/outbound-page', params: { ...requestParams, requisitionNo: 'LL-01' }, suppressBusinessError: true }])
   assert.equal(result.warehouses[0].items[0].allocations[0].consumedAmount, '0.005000000000')
+
+  const blankUnit = { ...result, warehouses: [{ ...warehouse, items: [{ ...item, specModel: '', unit: '' }] }] }
+  const page = { list: [blankUnit], total: 1 }
+  const { ProjectMaterialRequisitionApi: blankUnitApi } = apiModule({ get: async ({ url }) =>
+    url.endsWith('/outbound-page') ? page : blankUnit })
+  assert.deepEqual(await blankUnitApi.getOutbound(R, W), blankUnit)
+  assert.deepEqual(await blankUnitApi.getOutboundPage(requestParams), page)
 })
 
 test('PH2-032出库API拒绝无效查询、丢精度、错单错仓与缺失金额，不用零兜底', async () => {

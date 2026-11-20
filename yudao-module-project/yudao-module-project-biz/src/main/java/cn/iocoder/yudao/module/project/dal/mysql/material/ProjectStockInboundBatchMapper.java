@@ -17,7 +17,7 @@ public interface ProjectStockInboundBatchMapper {
     @Select("SELECT d.tenant_id,d.id source_document_id,d.inbound_no source_no,d.project_id,d.inbound_date,d.total_qty,"
             + "d.status,d.confirm_user_id,d.confirm_time,0 reversed,NULL reverse_source_id,"
             + "i.id source_id,i.plan_item_id purchase_plan_item_id,i.material_id,i.warehouse_id,i.warehouse_code,"
-            + "i.warehouse_name,i.material_name,NULL spec_model,i.unit,i.qty,i.unit_price,i.amount "
+            + "i.warehouse_name,i.material_name,i.spec_model,i.unit,i.qty,i.unit_price,i.amount "
             + "FROM project_purchase_inbound d JOIN project_purchase_inbound_item i ON i.inbound_id=d.id AND i.tenant_id=d.tenant_id "
             + "WHERE d.id=#{documentId} AND d.tenant_id=#{tenantId} AND i.tenant_id=#{tenantId} AND d.deleted=0 AND i.deleted=0 FOR UPDATE")
     List<Source> lockPurchaseSources(@Param("tenantId") Long tenantId, @Param("documentId") Long documentId);

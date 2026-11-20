@@ -1,4 +1,6 @@
 import request from '@/config/axios'
+import type { ProjectOutsourcingOrderStatus } from './order'
+import type { ProjectOutsourcingReceiptItemType, ProjectOutsourcingReceiptStatus } from './receipt'
 
 export type ProjectOutsourcingDocumentStatus = 'DRAFT' | 'CONFIRMED' | 'REVERSED'
 export type ProjectOutsourcingLossResponsibility = 'COMPANY' | 'VENDOR'
@@ -29,15 +31,15 @@ export interface ProjectOutsourcingReconciliationCreateReqVO {
   orderId: string
   requestId: string
   remark: string
+  finalPayableAmount: string
   losses?: ProjectOutsourcingReconciliationLossReqVO[]
-  adjustmentAmount?: string
-  adjustmentReason?: string
 }
 
 export interface ProjectOutsourcingReconciliationUpdateReqVO {
   id: string
   requestId: string
   remark?: string
+  finalPayableAmount?: string
   losses?: ProjectOutsourcingReconciliationLossReqVO[]
   adjustmentAmount?: string
   adjustmentReason?: string
@@ -48,6 +50,48 @@ export interface ProjectOutsourcingReconciliationPageReqVO extends PageParam {
   orderId?: string
   projectId?: string
   status?: ProjectOutsourcingDocumentStatus
+}
+
+export interface ProjectOutsourcingReconciliationOrderOptionVO {
+  id: string
+  orderNo: string
+  projectId: string
+  projectName?: string
+  status: ProjectOutsourcingOrderStatus
+}
+
+export interface ProjectOutsourcingReconciliationOrderOptionsReqVO extends PageParam {
+  projectId: string
+  orderNo?: string
+}
+
+export interface ProjectOutsourcingReconciliationReceiptTraceVO {
+  id: string
+  receiptNo: string
+  status: ProjectOutsourcingReceiptStatus
+  remark?: string | null
+  createTime?: string | null
+  confirmedAt?: string | null
+  reversedAt?: string | null
+  items: {
+    id: string
+    orderItemId: string
+    itemType: ProjectOutsourcingReceiptItemType
+    quantity: string
+    unitSnapshot?: string | null
+  }[]
+}
+
+export interface ProjectOutsourcingReconciliationOrderContextVO {
+  order: ProjectOutsourcingReconciliationOrderOptionVO & {
+    vendorNameSnapshot?: string | null
+    productNameSnapshot?: string | null
+    productQtySnapshot?: string | null
+    productUnitSnapshot?: string | null
+    plannedStartDate?: string | null
+    plannedEndDate?: string | null
+  }
+  receipts: ProjectOutsourcingReconciliationReceiptTraceVO[] | null
 }
 
 export interface ProjectOutsourcingReconciliationChargeVO extends ProjectOutsourcingReconciliationChargeReqVO {
@@ -139,6 +183,8 @@ export interface ProjectOutsourcingReconciliationVO {
   vendorLossDeduction: string
   adjustmentAmount: string
   payableAmount: string
+  finalPayableAmount: string | null
+  receiptSnapshots?: ProjectOutsourcingReconciliationReceiptTraceVO[] | null
   requestId: string
   confirmedBy?: string
   confirmedByName?: string
@@ -171,10 +217,25 @@ export interface ProjectOutsourcingReconciliationPreviewVO {
   vendorLossDeduction: string
   adjustmentAmount: string
   payableAmount: string
+  finalPayableAmount: string | null
   charges: ProjectOutsourcingReconciliationChargeReqVO[]
 }
 
 export const ProjectOutsourcingReconciliationApi = {
+  getOrderOptions: (params: ProjectOutsourcingReconciliationOrderOptionsReqVO) =>
+    request.get<PageResult<ProjectOutsourcingReconciliationOrderOptionVO[]>>({
+      url: '/project/outsourcing/reconciliation/order-options',
+      params,
+      suppressBusinessError: true
+    }),
+
+  getOrderContext: (orderId: string) =>
+    request.get<ProjectOutsourcingReconciliationOrderContextVO>({
+      url: '/project/outsourcing/reconciliation/order-context',
+      params: { orderId },
+      suppressBusinessError: true
+    }),
+
   previewReconciliation: async (id: string) => {
     return await request.get<ProjectOutsourcingReconciliationPreviewVO>({
       url: '/project/outsourcing/reconciliation/preview',

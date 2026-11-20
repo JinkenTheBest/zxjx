@@ -9,11 +9,14 @@ import {
   createPlanApplication,
   getApplicationDetail,
   getMaterialOptions,
+  purchaseMaterialError,
+  purchaseMaterialFields,
   updateMaterialApplication,
   updatePlanApplication,
   type ApplicationKind,
   type MaterialOption,
-  type MaterialApplicationSave
+  type MaterialApplicationSave,
+  type PurchaseMaterialFields
 } from '@/api/applications'
 import { getProjectOptions } from '@/api/projectProcess'
 import { getUserProfile } from '@/api/auth'
@@ -33,7 +36,9 @@ import MaterialWarehousePicker from './MaterialWarehousePicker.vue'
 import { normalizeRequisitionQuantity, requisitionQuantityError, requisitionStockIssue } from '@/domain/materialRequisition'
 
 type MaterialLine = { materialId: string; warehouseId: string; warehouseName?: string; qty: string; remark: string }
-type PurchaseLine = { ownerType: 'PROJECT' | 'COMPANY'; projectId: string; materialId: string; qty: string }
+type PurchaseLine = PurchaseMaterialFields & {
+  ownerType: 'PROJECT' | 'COMPANY'; projectId: string; materialId: string; qty: string; manualMaterial: boolean
+}
 
 const kind = ref<ApplicationKind>('cost')
 const id = ref('')
@@ -43,6 +48,7 @@ const saving = ref(false)
 const error = ref('')
 const projectOptions = ref<Array<{ label: string; value: string }>>([])
 const materialOptions = ref<MaterialOption[]>([])
+const legacyPurchaseDraft = ref(false)
 const customEntries = ref<CustomFieldEntry[]>([])
 const attachmentEditor = ref<InstanceType<typeof AttachmentEditor>>()
 const applicant = reactive({ name: '', department: '' })
@@ -64,6 +70,12 @@ const definitions = {
 const title = computed(() => `${id.value ? '编辑' : '新建'}${definitions[kind.value].title}`)
 const isPlanKind = computed(() => kind.value === 'plan' || kind.value === 'purchase')
 const isPurchase = computed(() => kind.value === 'purchase')
+const isCompactPurchase = computed(() => {
+  // #ifdef H5
+  if (isPurchase.value) return true
+  // #endif
+  return false
+})
 const permission = computed(() => id.value ? definitions[kind.value].update : definitions[kind.value].create)
 const materialWarehouses = useMaterialWarehouses(() => form.materialItems,
   () => kind.value === 'material' && authState.ready
@@ -75,7 +87,9 @@ const planTypes = [
   { label: '费用', value: 'expense' }, { label: '领料', value: 'material' },
   { label: '外协', value: 'outsourcing' }
 ]
-const ownerTypes = [{ label: '项目', value: 'PROJECT' }, { label: '公司', value: 'COMPANY' }]
+const ownerTypes: Array<{ label: string; value: PurchaseLine['ownerType'] }> = [
+  { label: '项目', value: 'PROJECT' }, { label: '公司', value: 'COMPANY' }
+]
 watch(() => form.ownerType, value => { if (kind.value === 'material' && value === 'COMPANY') form.projectId = '' }, { flush: 'sync' })
 const missingProject = '申请保存：请选择项目'
 watch(() => form.projectId, value => {
@@ -101,7 +115,21 @@ const changeMaterial = (row: MaterialLine, materialId: string) => {
   row.materialId = materialId
   void materialWarehouses.refreshStock(row)
 }
-const addPurchase = () => form.purchaseItems.push({ ownerType: 'PROJECT', projectId: '', materialId: '', qty: '' })
+const addPurchase = () => {
+  const previous = isCompactPurchase.value ? form.purchaseItems[form.purchaseItems.length - 1] : undefined
+  const ownerType = previous?.ownerType === 'COMPANY' ? 'COMPANY' : 'PROJECT'
+  const projectId = previous?.ownerType === 'PROJECT'
+    && projectOptions.value.some(option => option.value === previous.projectId) ? previous.projectId : ''
+  form.purchaseItems.push({
+    ownerType, projectId, materialId: '', qty: '',
+    manualMaterial: !legacyPurchaseDraft.value, materialName: '', specModel: '', unit: ''
+  })
+}
+const changePurchaseOwner = (row: PurchaseLine, ownerType: PurchaseLine['ownerType']) => {
+  if (row.ownerType === ownerType) return
+  row.ownerType = ownerType
+  row.projectId = ''
+}
 const removeMaterial = (index: number) => { if (form.materialItems.length > 1) form.materialItems.splice(index, 1) }
 const removePurchase = (index: number) => form.purchaseItems.splice(index, 1)
 
@@ -118,7 +146,11 @@ const load = async () => {
     if (!current()) return
     if (!permission.value || decidePermission(permission.value) !== 'allowed') throw new Error('申请表单读取：当前账号没有此操作权限')
     if (id.value && kind.value === 'cost') throw new Error('费用申请编辑：移动端现有接口仅支持新建，请返回详情使用可用操作')
-    const [projects, materials, profile] = await Promise.all([getProjectOptions(), selectedKind === 'material' ? Promise.resolve([]) : getMaterialOptions(), selectedKind === 'material' ? getUserProfile() : Promise.resolve(undefined)])
+    const [projects, materials, profile] = await Promise.all([
+      getProjectOptions(),
+      selectedKind === 'material' || selectedKind === 'purchase' ? Promise.resolve([]) : getMaterialOptions(),
+      selectedKind === 'material' ? getUserProfile() : Promise.resolve(undefined)
+    ])
     if (!current()) return
     projectOptions.value = projects.map((item) => ({ label: item.name, value: item.id }))
     materialOptions.value = materials
@@ -151,9 +183,22 @@ const load = async () => {
         if (!form.materialItems.length) addMaterial()
       } else {
         form.planNo = detail.number
-        form.purchaseItems = (detail.purchaseItems || []).map((item) => ({ ownerType: item.ownerType || 'PROJECT', projectId: item.projectId || '', materialId: item.materialId || '', qty: String(item.qty || '') }))
+        form.purchaseItems = (detail.purchaseItems || []).map((item) => ({
+          ownerType: item.ownerType || 'PROJECT', projectId: item.projectId || '', materialId: item.materialId || '',
+          qty: String(item.qty ?? '').replace(/\.0{1,4}$/, ''), manualMaterial: item.manualMaterial === true,
+          ...purchaseMaterialFields(item)
+        }))
+        if (kind.value === 'purchase') {
+          legacyPurchaseDraft.value = !form.purchaseItems.some(item => item.manualMaterial)
+          if (selectedKind === 'purchase' && (legacyPurchaseDraft.value || form.purchaseItems.some(item => !item.manualMaterial))) {
+            const legacyMaterials = await getMaterialOptions()
+            if (!current()) return
+            materialOptions.value = legacyMaterials
+          }
+        }
       }
     }
+    if (isCompactPurchase.value && !form.purchaseItems.length) addPurchase()
     ready.value = true
     if (kind.value === 'material') await materialWarehouses.loadWarehouses()
   } catch (reason) {
@@ -183,7 +228,9 @@ const validate = (): string => {
     if (warehouseError) return warehouseError
   }
   if (isPlanKind.value) {
-    if (!form.planNo.trim() || form.planNo.trim().length > 64) return '计划申请保存：请填写不超过64个字符的计划名称'
+    if (!form.planNo.trim() || form.planNo.trim().length > 64) {
+      return isCompactPurchase.value ? '采购申请保存：请填写不超过64个字符的采购名称' : '计划申请保存：请填写不超过64个字符的计划名称'
+    }
     if (!form.planType) return '计划申请保存：请选择计划类型'
     if (!isPurchase.value && form.amount && decimalError(form.amount, 2)) return '计划申请保存：申请金额须为非负数且最多两位小数'
     if (form.budget && decimalError(form.budget, 2)) return '计划申请保存：预算金额须为非负数且最多两位小数'
@@ -192,7 +239,12 @@ const validate = (): string => {
       for (const [index, item] of form.purchaseItems.entries()) {
         if (item.ownerType === 'PROJECT' && !normalizeLongId(item.projectId)) return `采购申请第 ${index + 1} 行：请选择项目`
         if (item.ownerType === 'COMPANY' && item.projectId) return `采购申请第 ${index + 1} 行：公司归属不能关联项目`
-        if (!normalizeLongId(item.materialId)) return `采购申请第 ${index + 1} 行：请选择物料`
+        if (item.manualMaterial) {
+          const materialError = purchaseMaterialError(item)
+          if (materialError) return `采购申请第 ${index + 1} 行：${materialError}`
+        } else if (!normalizeLongId(item.materialId)) {
+          return `采购申请第 ${index + 1} 行：请选择物料`
+        }
         if (purchaseQuantityError(item.qty)) return `采购申请第 ${index + 1} 行：数量须为正整数且最多14位`
       }
     }
@@ -221,7 +273,10 @@ const save = async () => {
     } else {
       const data = {
         planNo: form.planNo.trim(), projectId: isPurchase.value ? undefined : form.projectId, planType: form.planType,
-        purchaseItems: isPurchase.value ? form.purchaseItems.map((item) => ({ ownerType: item.ownerType, projectId: item.ownerType === 'PROJECT' ? item.projectId : undefined, materialId: item.materialId, qty: item.qty })) : [],
+        purchaseItems: isPurchase.value ? form.purchaseItems.map(item => ({
+          ownerType: item.ownerType, projectId: item.ownerType === 'PROJECT' ? item.projectId : undefined, qty: item.qty,
+          ...(item.manualMaterial ? purchaseMaterialFields(item) : { materialId: item.materialId })
+        })) : [],
         supplier: form.supplier.trim() || undefined, amount: isPurchase.value ? undefined : form.amount || undefined,
         budget: form.budget || undefined, content: form.content.trim() || undefined, reason: form.reason.trim() || undefined,
         remark: form.remark.trim() || undefined, attachmentUrls: form.attachmentUrls, customData
@@ -256,7 +311,7 @@ onUnload(() => { disposed = true; generation++; ready.value = false; materialWar
     <BusinessState v-else-if="!ready" type="error" title="申请表单不可用" :description="error" />
     <template v-else>
       <view class="form-card zx-card">
-        <text class="form-card__title">申请归属</text>
+        <text v-if="!isCompactPurchase" class="form-card__title">申请归属</text>
         <label v-if="kind === 'material'" class="form-field"><text>领用归属 *</text><BusinessPicker v-model="form.ownerType" :options="ownerTypes" title="选择领用归属" /></label>
         <label v-if="kind === 'material' ? form.ownerType === 'PROJECT' : !isPlanKind || !isPurchase" class="form-field"><text>项目 *</text><BusinessPicker v-model="form.projectId" :options="projectOptions" /></label>
         <template v-if="kind === 'material'">
@@ -265,7 +320,10 @@ onUnload(() => { disposed = true; generation++; ready.value = false; materialWar
         </template>
         <label v-if="kind === 'cost'" class="form-field"><text>费用单号 *</text><input v-model="form.applyNo" placeholder="请输入费用单号" /></label>
         <label v-if="kind === 'material'" class="form-field"><text>领料单号 *</text><input v-model="form.requisitionNo" placeholder="请输入领料单号" /></label>
-        <label v-if="isPlanKind" class="form-field"><text>{{ isPurchase ? '采购名称' : '计划名称' }} *</text><input v-model="form.planNo" maxlength="64" :placeholder="isPurchase ? '请输入采购名称' : '请输入计划名称'" /></label>
+        <label v-if="isPlanKind" class="form-field" :class="{ 'purchase-name-field': isCompactPurchase }">
+          <text :class="{ 'form-card__title purchase-name-title': isCompactPurchase }">{{ isPurchase ? '采购名称' : '计划名称' }} *</text>
+          <input v-model="form.planNo" maxlength="64" :placeholder="isPurchase ? '请输入采购名称' : '请输入计划名称'" />
+        </label>
       </view>
 
       <view v-if="kind === 'cost'" class="form-card zx-card">
@@ -301,18 +359,40 @@ onUnload(() => { disposed = true; generation++; ready.value = false; materialWar
       </view>
 
       <view v-if="isPlanKind" class="form-card zx-card">
-        <text class="form-card__title">计划信息</text>
+        <text v-if="!isCompactPurchase" class="form-card__title">计划信息</text>
         <label v-if="!isPurchase" class="form-field"><text>计划类型 *</text><BusinessPicker v-model="form.planType" :options="planTypes" /></label>
         <template v-if="isPurchase">
-          <view class="pricing-note"><text>采购金额待采购节点定价</text><text>申请阶段只填写归属、物料和整数数量。</text></view>
-          <view class="section-head"><text class="form-card__title">采购明细</text><button class="mini-button" @click="addPurchase">＋ 添加明细</button></view>
-          <view v-for="(purchaseLine,index) in form.purchaseItems" :key="index" class="line-card">
-            <view class="line-head"><text>第 {{ index + 1 }} 项</text><button @click="removePurchase(index)">移除</button></view>
-            <label class="form-field"><text>归属 *</text><BusinessPicker v-model="purchaseLine.ownerType" :options="ownerTypes" @update:model-value="purchaseLine.projectId=''" /></label>
-            <label v-if="purchaseLine.ownerType==='PROJECT'" class="form-field"><text>项目 *</text><BusinessPicker v-model="purchaseLine.projectId" :options="projectOptions" /></label>
-            <label class="form-field"><text>物料 *</text><BusinessPicker v-model="purchaseLine.materialId" :options="materialPickerOptions" /></label>
-            <label class="form-field"><text>采购数量 *</text><input v-model="purchaseLine.qty" type="number" placeholder="请输入正整数" /></label>
+          <view v-if="!isCompactPurchase" class="pricing-note"><text>采购金额待采购节点定价</text><text>{{ legacyPurchaseDraft ? '申请阶段只填写归属、物料和整数数量。' : '填写物料名称、规格型号、单位和整数数量。' }}</text></view>
+          <view class="section-head"><text class="form-card__title">采购明细</text><button v-if="!isCompactPurchase" class="mini-button" @click="addPurchase">＋ 添加明细</button></view>
+          <view v-for="(purchaseLine,index) in form.purchaseItems" :key="index" class="line-card" :class="{ 'purchase-line--compact': isCompactPurchase }">
+            <view class="line-head purchase-line__full">
+              <text>第 {{ index + 1 }} 项</text>
+              <button v-if="!isCompactPurchase || form.purchaseItems.length > 1" @click="removePurchase(index)">移除</button>
+            </view>
+            <view v-if="isCompactPurchase" class="form-field purchase-line__full">
+              <text>采购归属 *</text>
+              <view class="purchase-owner-options" role="group" aria-label="采购归属">
+                <button v-for="option in ownerTypes" :key="option.value" :aria-pressed="purchaseLine.ownerType === option.value"
+                  :class="{ 'purchase-owner-options__active': purchaseLine.ownerType === option.value }" @click="changePurchaseOwner(purchaseLine, option.value)">
+                  {{ option.label }}
+                </button>
+              </view>
+            </view>
+            <label v-else class="form-field"><text>归属 *</text><BusinessPicker v-model="purchaseLine.ownerType" :options="ownerTypes" @update:model-value="purchaseLine.projectId=''" /></label>
+            <view v-if="isCompactPurchase && purchaseLine.ownerType==='PROJECT'" class="form-field purchase-line__full">
+              <text>项目 *</text><BusinessPicker v-model="purchaseLine.projectId" :options="projectOptions" title="选择项目" placeholder="请选择项目" />
+            </view>
+            <label v-else-if="purchaseLine.ownerType==='PROJECT'" class="form-field"><text>项目 *</text><BusinessPicker v-model="purchaseLine.projectId" :options="projectOptions" /></label>
+            <template v-if="purchaseLine.manualMaterial">
+              <label class="form-field purchase-line__full"><text>物料名称 *</text><input v-model="purchaseLine.materialName" maxlength="200" placeholder="请输入物料名称" /></label>
+              <label class="form-field purchase-line__full"><text>规格型号 *</text><input v-model="purchaseLine.specModel" maxlength="200" placeholder="请输入规格型号" /></label>
+              <label class="form-field"><text>单位 *</text><input v-model="purchaseLine.unit" maxlength="32" placeholder="请输入单位" /></label>
+            </template>
+            <label v-else class="form-field purchase-line__full"><text>物料 *</text><BusinessPicker v-model="purchaseLine.materialId" :options="materialPickerOptions" /></label>
+            <label class="form-field" :class="{ 'purchase-line__full': !purchaseLine.manualMaterial }"><text>采购数量 *</text><input v-model="purchaseLine.qty" type="number" :placeholder="isCompactPurchase ? '正整数' : '请输入正整数'" /></label>
           </view>
+          <button v-if="isCompactPurchase" class="mini-button purchase-add-button" @click="addPurchase">＋ 添加下一条</button>
+          <text v-if="isCompactPurchase" class="form-card__title purchase-extra-title">其他信息</text>
         </template>
         <label class="form-field"><text>供应商</text><input v-model="form.supplier" placeholder="可不填写" /></label>
         <label v-if="!isPurchase" class="form-field"><text>申请金额（元）</text><input v-model="form.amount" type="digit" /></label>
@@ -334,6 +414,74 @@ onUnload(() => { disposed = true; generation++; ready.value = false; materialWar
 .section-head > .mini-button {
   flex-shrink: 0;
   white-space: nowrap;
+}
+.form-field.purchase-name-field {
+  margin-top: 0;
+}
+.form-field > .purchase-name-title {
+  margin: 0;
+  color: var(--zx-color-title);
+  font-size: 30rpx;
+  font-weight: 650;
+}
+.line-card.purchase-line--compact {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.purchase-line--compact .purchase-line__full {
+  grid-column: 1 / -1;
+}
+.purchase-line--compact .form-field {
+  min-width: 0;
+  margin-top: 0;
+}
+.purchase-line--compact .form-field input {
+  box-sizing: border-box;
+}
+.purchase-owner-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12rpx;
+}
+.purchase-owner-options button,
+.mini-button.purchase-add-button {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  border: 1rpx solid var(--zx-color-border);
+  border-radius: var(--zx-radius-control);
+  background: #fff;
+  color: var(--zx-color-primary-dark);
+  font-size: 26rpx;
+  line-height: 1.4;
+}
+.purchase-owner-options button::after,
+.purchase-add-button::after {
+  border: 0;
+}
+.purchase-owner-options .purchase-owner-options__active,
+.mini-button.purchase-add-button {
+  border-color: var(--zx-color-primary);
+  background: var(--zx-color-primary-soft);
+  font-weight: 700;
+}
+.mini-button.purchase-add-button {
+  width: 100%;
+  margin-top: 18rpx;
+}
+.purchase-extra-title {
+  margin: 24rpx 0 0;
+  padding-top: 20rpx;
+  border-top: 1rpx solid var(--zx-color-border);
+}
+@media (max-width: 340px) {
+  .line-card.purchase-line--compact {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .warehouse-notice,.warehouse-stock{display:flex;align-items:flex-start;flex-direction:column;gap:14rpx}.warehouse-notice{margin-top:18rpx}.warehouse-stock{color:var(--zx-color-muted);font-size:23rpx;line-height:1.6}.warehouse-stock .mini-button,.warehouse-notice .mini-button{height:54rpx;line-height:52rpx}
 .application-form{padding-bottom:calc(42rpx + env(safe-area-inset-bottom))}.section-head,.line-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18rpx}.section-head>view{display:flex;min-width:0;flex-direction:column;gap:5rpx}.section-note{color:var(--zx-color-muted);font-size:19rpx;font-weight:500;line-height:1.45}.mini-button,.line-head button{height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid var(--zx-color-border);border-radius:13rpx;background:#fff;color:var(--zx-color-primary-dark);font-size:20rpx;line-height:56rpx}.line-card{display:flex;flex-direction:column;gap:18rpx;margin-top:18rpx;padding:22rpx;border:1rpx solid var(--zx-color-border);border-radius:20rpx;background:#f9fbfc}.line-head{align-items:center}.line-head>text{color:var(--zx-color-title);font-size:23rpx;font-weight:800}.line-head button{border:0;background:var(--zx-color-danger-soft);color:var(--zx-color-danger)}.line-head button[disabled]{opacity:.38}.pricing-note{display:flex;flex-direction:column;gap:5rpx;padding:20rpx;border-radius:16rpx;background:#fff6df}.pricing-note text:first-child{color:#9a5a00;font-size:24rpx;font-weight:850}.pricing-note text:last-child{color:#8c6b35;font-size:20rpx;line-height:1.5}

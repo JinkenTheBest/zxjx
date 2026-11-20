@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.project.controller.admin.plan.vo;
 
 import cn.iocoder.yudao.module.project.enums.ProjectApplicationActionEnum;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -96,4 +97,15 @@ public class ProjectPlanApprovalRespVO implements cn.iocoder.yudao.module.projec
     @Schema(description = "创建时间")
     private LocalDateTime createTime;
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "保留原精度的申请金额文本", example = "1200.00", accessMode = Schema.AccessMode.READ_ONLY)
+    public String getAmountText() {
+        return amount == null ? null : amount.toPlainString();
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "保留原精度的预算金额文本", example = "1500.00", accessMode = Schema.AccessMode.READ_ONLY)
+    public String getBudgetText() {
+        return budget == null ? null : budget.toPlainString();
+    }
 }

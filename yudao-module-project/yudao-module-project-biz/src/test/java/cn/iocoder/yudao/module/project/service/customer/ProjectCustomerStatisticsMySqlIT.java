@@ -11,16 +11,11 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.project.controller.admin.customer.ProjectCustomerController;
 import cn.iocoder.yudao.module.project.controller.admin.customer.vo.*;
 import cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectBaseSaveReqVO;
-import cn.iocoder.yudao.module.project.controller.admin.report.vo.ProjectReportExportReqVO;
-import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
-import cn.iocoder.yudao.module.project.dal.mysql.receipt.ProjectReceiptRecordMapper;
 import cn.iocoder.yudao.module.project.service.config.ProjectCustomIndexService;
 import cn.iocoder.yudao.module.project.service.cost.*;
-import cn.iocoder.yudao.module.project.service.dashboard.ProjectDashboardServiceImpl;
 import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogServiceImpl;
 import cn.iocoder.yudao.module.project.service.project.*;
-import cn.iocoder.yudao.module.project.service.report.ProjectReportExportServiceImpl;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.*;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -31,7 +26,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.jdbc.SqlMergeMode;
-import org.springframework.test.util.ReflectionTestUtils;
 import javax.annotation.Resource;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -62,9 +56,6 @@ class ProjectCustomerStatisticsMySqlIT extends BaseDbUnitTest {
     @Resource private ProjectCustomerController controller;
     @Resource private ProjectCustomerService customers;
     @Resource private ProjectBaseService projects;
-    @Resource private ProjectBaseMapper projectMapper;
-    @Resource private ProjectReceiptRecordMapper receiptMapper;
-    @Resource private ProjectCustomerAssociationService association;
     @Resource private ProjectCostLedgerPostingService posting;
     @Resource private ProjectCostRevisionService revisions;
     @Resource private SqlSessionFactory sqlSessionFactory;
@@ -73,20 +64,12 @@ class ProjectCustomerStatisticsMySqlIT extends BaseDbUnitTest {
     @MockBean private ProjectReferenceGuardService referenceGuardService;
     @MockBean private PermissionCommonApi permissionApi;
     private JdbcTemplate jdbc;
-    private ProjectDashboardServiceImpl dashboard;
-    private ProjectReportExportServiceImpl exports;
 
     @BeforeEach void setup() {
         jdbc = new JdbcTemplate(sqlSessionFactory.getConfiguration().getEnvironment().getDataSource());
         assertEquals("ph2_004_customer", jdbc.queryForObject("SELECT DATABASE()", String.class));
         TenantContextHolder.setTenantId(TENANT); login(707L);
         when(permissionApi.getDeptDataPermission(anyLong())).thenReturn(new DeptDataPermissionRespDTO().setAll(true));
-        dashboard = new ProjectDashboardServiceImpl();
-        ReflectionTestUtils.setField(dashboard, "projectBaseMapper", projectMapper);
-        ReflectionTestUtils.setField(dashboard, "projectReceiptRecordMapper", receiptMapper);
-        ReflectionTestUtils.setField(dashboard, "customerAssociationService", association);
-        exports = new ProjectReportExportServiceImpl();
-        ReflectionTestUtils.setField(exports, "projectDashboardService", dashboard);
     }
     @AfterEach void clear() { TenantContextHolder.clear(); SecurityContextHolder.clearContext(); }
 
@@ -108,21 +91,18 @@ class ProjectCustomerStatisticsMySqlIT extends BaseDbUnitTest {
         assertEquals(0L, controller.getCustomerProjectPage(page(empty)).getCheckedData().getTotal());
     }
 
-    @Test void currentAssignmentMovesHistoricalReceiptAndExportWithoutDuplicatingCost() {
+    @Test void currentAssignmentMovesProjectProfitWithoutDuplicatingCost() {
         Long first = customer("历史甲"); Long second = customer("历史乙"); Long project = project(first, "150");
-        post(project, "50", "history"); receipt(project, "150");
-        assertEquals(first, dashboard.getCustomerTrend().getTrendList().get(0).getCustomerId());
+        post(project, "50", "history"); receipt(project, "30");
+        money("100", controller.getCustomer(first).getCheckedData().getProfitAmount());
         projects.updateProject(request(project, second));
         assertEquals(0L, controller.getCustomer(first).getCheckedData().getProjectCount());
         money("50", controller.getCustomer(second).getCheckedData().getTotalCostAmount());
         money("100", controller.getCustomer(second).getCheckedData().getProfitAmount());
-        assertEquals(1, dashboard.getCustomerTrend().getTrendList().size());
-        assertEquals(second, dashboard.getCustomerTrend().getTrendList().get(0).getCustomerId());
-        assertEquals(LocalDate.of(2025, 1, 2), dashboard.getCustomerTrend().getTrendList().get(0).getReceiptDate());
-        ProjectReportExportReqVO export = new ProjectReportExportReqVO(); export.setReportCode("customer_trend");
-        assertEquals(second, exports.exportReport(export).getRows().get(0).getAttributes().get("customer_id"));
-        assertEquals("历史乙", exports.exportReport(export).getRows().get(0).getAttributes().get("customer_name"));
-        assertEquals(1, exports.exportReport(export).getRows().size());
+        assertEquals(0L, controller.getCustomerProjectPage(page(first)).getCheckedData().getTotal());
+        ProjectCustomerProjectRespVO moved = controller.getCustomerProjectPage(page(second)).getCheckedData().getList().get(0);
+        assertEquals(project, moved.getId());
+        money("100", moved.getProfitAmount());
     }
 
     @Test void revisionRefreshesCustomerAmountsImmediatelyAndKeepsOneProject() {
@@ -137,7 +117,7 @@ class ProjectCustomerStatisticsMySqlIT extends BaseDbUnitTest {
         money("80", controller.getCustomerProjectPage(page(customer)).getCheckedData().getList().get(0).getProfitAmount());
     }
 
-    @Test void restrictedViewerCannotSeeHiddenProjectInAnyCustomerQueryOrTrendExport() {
+    @Test void restrictedViewerCannotSeeHiddenProjectInAnyCustomerQuery() {
         Long customer = customer("可见范围"); Long visible = project(customer, "150"); Long hidden = project(customer, "999");
         post(visible, "50", "visible"); post(hidden, "1", "hidden"); receipt(visible, "150"); receipt(hidden, "999");
         jdbc.update("UPDATE project_base SET owner_user_id=708 WHERE id=?", hidden);
@@ -148,12 +128,10 @@ class ProjectCustomerStatisticsMySqlIT extends BaseDbUnitTest {
         ProjectCustomerRespVO listed = controller.getCustomerPage(new ProjectCustomerPageReqVO()).getCheckedData().getList().get(0);
         assertEquals(1L, listed.getProjectCount()); money("50", listed.getTotalCostAmount());
         assertEquals(1L, controller.getCustomerProjectPage(page(customer)).getCheckedData().getTotal());
-        money("150", dashboard.getCustomerTrend().getApprovedReceiptAmount());
-        ProjectReportExportReqVO export = new ProjectReportExportReqVO(); export.setReportCode("customer_trend");
-        assertEquals("150.00", exports.exportReport(export).getRows().get(0).getMetricValue());
+        assertEquals(visible, controller.getCustomerProjectPage(page(customer)).getCheckedData().getList().get(0).getId());
         login(709L);
         assertEquals(0L, controller.getCustomer(customer).getCheckedData().getProjectCount());
-        assertTrue(dashboard.getCustomerTrend().getTrendList().isEmpty());
+        assertEquals(0L, controller.getCustomerProjectPage(page(customer)).getCheckedData().getTotal());
     }
 
     @Test void foreignTenantAndDeletedProjectsAreExcludedAndForeignCustomerIsRejected() {
@@ -169,14 +147,13 @@ class ProjectCustomerStatisticsMySqlIT extends BaseDbUnitTest {
         assertEquals(0L, controller.getCustomerProjectPage(page(customer)).getCheckedData().getTotal());
     }
 
-    @Test void customerRenameAppearsInHistoricalTrendAndUnlinkedLegacyTextRemainsUnknown() {
+    @Test void customerRenameRetainsStatisticsAndUnlinkedLegacyTextDoesNotCount() {
         Long customer = customer("改名前"); Long project = project(customer, "150"); receipt(project, "150");
         ProjectCustomerSaveReqVO edit = new ProjectCustomerSaveReqVO(); edit.setId(customer);
         edit.setCustomerName("改名后"); edit.setCustomerDate(LocalDate.now()); customers.updateCustomer(edit);
-        assertEquals("改名后", dashboard.getCustomerTrend().getTrendList().get(0).getCustomerName());
+        assertEquals("改名后", controller.getCustomer(customer).getCheckedData().getCustomerName());
+        assertEquals(1L, controller.getCustomer(customer).getCheckedData().getProjectCount());
         jdbc.update("UPDATE project_base SET customer_id=NULL,customer_name='旧文本' WHERE id=?", project);
-        assertEquals("unknown", dashboard.getCustomerTrend().getTrendList().get(0).getCustomerName());
-        assertNull(dashboard.getCustomerTrend().getTrendList().get(0).getCustomerId());
         assertEquals(0L, controller.getCustomer(customer).getCheckedData().getProjectCount());
     }
 
@@ -189,9 +166,10 @@ class ProjectCustomerStatisticsMySqlIT extends BaseDbUnitTest {
         request.setProjectName("客户统计项目"); request.setProjectType("REPAIR"); request.setProductQty(BigDecimal.ONE);
         request.setStatus("opened"); request.setOwnerUserId(707L); return request;
     }
-    private Long project(Long customer, String received) {
-        Long id = projects.createProject(request(null, customer));
-        jdbc.update("UPDATE project_base SET received_amount=? WHERE id=?", new BigDecimal(received), id); return id;
+    private Long project(Long customer, String projectAmount) {
+        ProjectBaseSaveReqVO create = request(null, customer);
+        create.setContractAmount(new BigDecimal(projectAmount));
+        return projects.createProject(create);
     }
     private Long post(Long project, String amount, String key) {
         return posting.post(ProjectCostLedgerPostReqDTO.builder().projectId(project).sourceType("rework_labor")

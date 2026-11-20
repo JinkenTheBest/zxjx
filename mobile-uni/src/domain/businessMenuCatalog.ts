@@ -1,4 +1,5 @@
 import type { PermissionMenu } from '@/api/auth'
+import { acceptanceCreatePermission, acceptanceQueryPermission, isH5Acceptance } from './acceptanceAccess'
 
 export interface BusinessEntry {
   component: string
@@ -13,6 +14,9 @@ export interface RoutedBusinessEntry extends BusinessEntry {
   route: string
 }
 
+const acceptanceApplicationComponent = 'project/quality/acceptanceapplication/index'
+const acceptanceCreateComponent = 'project/quality/acceptanceapplication/create'
+
 export const businessMenuCatalog: BusinessEntry[] = [
   { component: 'project/dashboard/index', title: '经营驾驶舱', group: '经营', icon: 'dashboard', route: '/pages/dashboard/index', permission: 'project:dashboard:query' },
   { component: 'project/customer/index', title: '客户管理', group: '项目', icon: 'profile', route: '/pages/customers/index', permission: 'project:customer:query' },
@@ -21,7 +25,8 @@ export const businessMenuCatalog: BusinessEntry[] = [
   { component: 'project/contract/index', title: '合同管理', group: '项目', icon: 'contract', route: '/pages/contracts/index', permission: 'project:contract:query' },
   { component: 'project/costapply/index', title: '费用申请', group: '申请', icon: 'expense', route: '/pages/applications/index?kind=cost', permission: 'project:cost-apply:query' },
   { component: 'project/materialrequisition/index', title: '领料申请', group: '申请', icon: 'requisition', route: '/pages/applications/index?kind=material', permission: 'project:material-requisition:query' },
-  { component: 'project/quality/acceptanceapplication/index', title: '验收申请', group: '申请', icon: 'acceptance', route: '/pages/acceptances/index?mode=application', permission: 'project:acceptance-application:query' },
+  ...(isH5Acceptance ? [{ component: acceptanceCreateComponent, title: '发起初验', group: '申请', icon: 'acceptance', route: '/pages/acceptances/form', permission: acceptanceCreatePermission }] : []),
+  { component: acceptanceApplicationComponent, title: isH5Acceptance ? '查看验收申请' : '验收申请', group: '申请', icon: 'acceptance', route: '/pages/acceptances/index?mode=application', permission: acceptanceQueryPermission },
   { component: 'project/purchaseapproval/index', title: '采购审批', group: '申请', icon: 'plan', route: '/pages/applications/index?kind=purchase', permission: 'project:plan-approval:query' },
   { component: 'project/planapproval/index', title: '计划申请', group: '申请', icon: 'plan', route: '/pages/applications/index?kind=plan', permission: 'project:plan-approval:query' },
   { component: 'project/approval/index', title: '我的审批', group: '审批', icon: 'approval', route: '/pages/approvals/index', permission: 'project:approval:query' },
@@ -60,7 +65,7 @@ export const collectMenuComponents = (menus: PermissionMenu[]): Set<string> => {
     if (item.visible === false) return
     if (item.component) components.add(normalizeComponent(item.component))
     else if ((item.path || '').replace(/^\/+/, '').replace(/^project\//i, '').toLowerCase() === 'acceptance-application') {
-      components.add('project/quality/acceptanceapplication/index')
+      components.add(acceptanceApplicationComponent)
     }
     if (item.children) visit(item.children)
   })
@@ -71,8 +76,12 @@ export const collectMenuComponents = (menus: PermissionMenu[]): Set<string> => {
 export const availableBusinessEntries = (menus: PermissionMenu[], permissions: string[]): BusinessEntry[] => {
   const components = collectMenuComponents(menus)
   const grants = new Set(permissions)
-  return businessMenuCatalog.filter((entry) => (entry.component === 'project/dashboard/index' || components.has(entry.component))
-    && (entry.component === 'project/report/index' || grants.has('*:*:*') || grants.has(entry.permission)))
+  return businessMenuCatalog.filter((entry) => {
+    const standaloneAcceptanceEntry = isH5Acceptance
+      && (entry.component === acceptanceCreateComponent || entry.component === acceptanceApplicationComponent)
+    return (standaloneAcceptanceEntry || entry.component === 'project/dashboard/index' || components.has(entry.component))
+      && (entry.component === 'project/report/index' || grants.has('*:*:*') || grants.has(entry.permission))
+  })
 }
 
 export const canAccessProjectReports = (menus: PermissionMenu[]): boolean =>

@@ -57,13 +57,16 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
 
     @Override
     public ProjectReportQueryRespVO queryReport(ProjectReportQueryReqVO reqVO) {
+        ProjectReportReceiptClosure.requireAvailable(reqVO.getReportCode());
         ProjectListViewDefDO reportDef = validateReportDef(reqVO.getReportCode());
+        ProjectReportReceiptClosure.requireAvailable(reportDef.getViewCode());
         rejectDeferredCapabilities(reqVO);
         ProjectReportMonthRange.of(reqVO.getReportCode(), reqVO.getStartMonth(), reqVO.getEndMonth());
 
         List<ProjectListColumnDefDO> visibleColumns = projectListColumnDefMapper.selectListByViewId(reportDef.getId())
                 .stream()
                 .filter(column -> Boolean.TRUE.equals(column.getVisible()))
+                .filter(column -> !ProjectReportReceiptClosure.isClosedField(column.getFieldCode()))
                 .collect(Collectors.toList());
         if (visibleColumns.isEmpty()) {
             throw exception(REPORT_QUERY_COLUMN_EMPTY);
@@ -71,6 +74,12 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
         visibleColumns.forEach(column -> validateFieldSupported(column.getFieldCode()));
         List<String> groupBy = emptyFieldsIfNull(reqVO.getGroupBy());
         groupBy.forEach(this::validateFieldSupported);
+        if (reqVO.getFilters() != null) {
+            reqVO.getFilters().forEach(filter -> validateFieldSupported(filter.getFieldCode()));
+        }
+        if (reqVO.getSorts() != null) {
+            reqVO.getSorts().forEach(sort -> validateFieldSupported(sort.getFieldCode()));
+        }
         boolean detailReport = isDetailReport(reqVO.getReportCode());
         List<ProjectListColumnDefDO> outputColumns = groupBy.isEmpty() || detailReport ? visibleColumns
                 : resolveGroupedColumns(visibleColumns, groupBy);
@@ -107,7 +116,7 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
         ProjectReportQueryRespVO response = new ProjectReportQueryRespVO()
                 .setReportCode(reportDef.getViewCode())
                 .setReportName(reportDef.getViewName())
-                .setColumns(outputColumns.stream().map(this::toColumnRespVO).collect(Collectors.toList()))
+                .setColumns(outputColumns.stream().map(column -> toColumnRespVO(column, reqVO.getReportCode())).collect(Collectors.toList()))
                 .setRows(projectedRows)
                 .setTotal((long) projectedRows.size());
         projectReportPresentationRegistry.decorate(reqVO.getReportCode(), response, rows, !groupBy.isEmpty());
@@ -138,7 +147,6 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
         if (filters == null || filters.isEmpty()) {
             return rows;
         }
-        filters.forEach(filter -> validateFieldSupported(filter.getFieldCode()));
         return rows.stream()
                 .filter(row -> matchesAll(row, filters))
                 .collect(Collectors.toList());
@@ -157,29 +165,31 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
         Object actual = value(row, filter.getFieldCode());
         Object expected = filter.getValue();
         String operator = filter.getOperator().trim().toLowerCase(Locale.ROOT);
+        // 零项目金额的毛利率无定义，只有显式的空值等值条件可以匹配它。
+        boolean undefinedProfitRate = actual == null && "profit_rate".equals(filter.getFieldCode());
         switch (operator) {
             case "=":
             case "eq":
-                return compareValues(actual, expected) == 0;
+                return (!undefinedProfitRate || expected == null) && compareValues(actual, expected) == 0;
             case "!=":
             case "ne":
-                return compareValues(actual, expected) != 0;
+                return (!undefinedProfitRate || expected == null) && compareValues(actual, expected) != 0;
             case "contains":
                 return actual != null && expected != null && String.valueOf(actual).contains(String.valueOf(expected));
             case "between":
-                return matchesBetween(actual, expected);
+                return matchesBetween(actual, expected) && !undefinedProfitRate;
             case ">":
             case "gt":
-                return compareValues(actual, expected) > 0;
+                return !undefinedProfitRate && compareValues(actual, expected) > 0;
             case ">=":
             case "ge":
-                return compareValues(actual, expected) >= 0;
+                return !undefinedProfitRate && compareValues(actual, expected) >= 0;
             case "<":
             case "lt":
-                return compareValues(actual, expected) < 0;
+                return !undefinedProfitRate && compareValues(actual, expected) < 0;
             case "<=":
             case "le":
-                return compareValues(actual, expected) <= 0;
+                return !undefinedProfitRate && compareValues(actual, expected) <= 0;
             default:
                 throw exception(REPORT_QUERY_CONDITION_INVALID);
         }
@@ -196,7 +206,6 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
     private void applySorts(List<ProjectReportExportRowRespVO> rows, List<ProjectReportQueryReqVO.SortReqVO> sorts) {
         Comparator<ProjectReportExportRowRespVO> comparator = null;
         for (ProjectReportQueryReqVO.SortReqVO sort : sorts == null ? Collections.<ProjectReportQueryReqVO.SortReqVO>emptyList() : sorts) {
-            validateFieldSupported(sort.getFieldCode());
             Comparator<ProjectReportExportRowRespVO> current =
                     (left, right) -> compareValues(value(left, sort.getFieldCode()), value(right, sort.getFieldCode()));
             String order = sort.getOrder().trim().toLowerCase(Locale.ROOT);
@@ -297,7 +306,9 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
         Map<String, Object> values = new LinkedHashMap<>();
         columns.forEach(column -> values.put(column.getFieldCode(), value(row, column.getFieldCode())));
         if (row.getAttributes() != null) {
-            values.putAll(row.getAttributes());
+            row.getAttributes().forEach((field, attribute) -> {
+                if (!ProjectReportReceiptClosure.isClosedField(field)) values.put(field, attribute);
+            });
         }
         if (includeItemDimensions) appendItemDimension(values, row);
         return values;
@@ -311,10 +322,16 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
         if (!dimensions.contains(row.getDimension())) dimensions.add(row.getDimension());
     }
 
-    private ProjectReportQueryRespVO.ColumnRespVO toColumnRespVO(ProjectListColumnDefDO column) {
+    private ProjectReportQueryRespVO.ColumnRespVO toColumnRespVO(ProjectListColumnDefDO column, String reportCode) {
+        String title = column.getTitle();
+        if ("profit_rank".equals(ProjectReportReceiptClosure.normalizeCode(reportCode))) {
+            if ("contract_amount".equals(column.getFieldCode())) title = "项目金额";
+            if ("profit_amount".equals(column.getFieldCode())) title = "项目利润";
+            if ("profit_rate".equals(column.getFieldCode())) title = "毛利率";
+        }
         return new ProjectReportQueryRespVO.ColumnRespVO()
                 .setFieldCode(column.getFieldCode())
-                .setTitle(column.getTitle())
+                .setTitle(title)
                 .setWidth(column.getWidth())
                 .setFixed(column.getFixed())
                 .setAlign(column.getAlign())
@@ -478,17 +495,16 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
         Set<String> names = new HashSet<>();
         Collections.addAll(names,
                 "status", "progress_percent", "plan_finish_date", "project_count", "total_project_count",
-                "contract_amount", "received_amount", "total_cost_amount", "profit_amount", "profit_rate",
+                "contract_amount", "total_cost_amount", "profit_amount", "profit_rate",
                 "work_hours", "report_count", "department_name", "user_name", "material_code", "material_name",
                 "spec_model", "unit", "quantity", "requisition_count", "item_count", "cost_type", "source_type",
-                "amount", "apply_count", "ledger_count", "receipt_date", "receipt_amount", "receipt_count",
-                "total_receipt_amount", "total_receipt_count", "warning_level", "warning_reason", "current_stock",
+                "amount", "apply_count", "ledger_count", "warning_level", "warning_reason", "current_stock",
                 "available_stock", "safe_stock", "stock_gap", "overdue_days", "accepted_project_count",
                 "reworked_project_count", "rework_rate", "rework_count", "active_count", "completed_count",
                 "latest_status", "rework_cost_amount", "process_code", "process_name", "task_count",
                 "finished_task_count", "completion_rate", "customer_name", "period_start", "period_end",
-                "reconstruction_mode", "order_project_count", "order_amount", "approved_receipt_amount",
-                "approved_receipt_count", "monthly_project_cost", "project_id", "process_task_id", "target_qty", "group_reported_qty",
+                "reconstruction_mode", "order_project_count", "order_amount", "monthly_project_cost",
+                "project_id", "process_task_id", "target_qty", "group_reported_qty",
                 "task_reported_qty", "task_progress_percent", "quantity_error");
         return names;
     }

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.service.material;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectProductInboundItemDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
@@ -14,6 +15,7 @@ import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceProgressEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceResultEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
+import cn.iocoder.yudao.module.project.enums.ProjectTypeEnum;
 import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleService;
 import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleTransitionReqDTO;
 import org.junit.jupiter.api.Test;
@@ -34,6 +36,7 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_N
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_STATUS_PRECONDITION_FAILED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
@@ -95,6 +98,32 @@ class ProjectFulfillmentProgressServiceImplTest extends BaseMockitoUnitTest {
         assertServiceException(() -> projectFulfillmentProgressService.validateInboundReady(100L, Arrays.asList(
                         inboundItem(10L, "30.0000"), inboundItem(10L, "30.0000"))),
                 PRODUCT_INBOUND_ACCEPTANCE_QUANTITY_NOT_ENOUGH);
+    }
+
+    @Test
+    void testValidateInboundReady_repairReworkingAllowsOnlyRemainingQualifiedQuantity() {
+        stubProject(ProjectMainStatusEnum.REWORKING, ProjectAcceptanceProgressEnum.PARTIAL, "10.0000",
+                ProjectTypeEnum.REPAIR);
+        when(projectAcceptanceRecordMapper.selectByIdForUpdate(10L))
+                .thenReturn(acceptance(10L, 100L, ProjectAcceptanceResultEnum.MIXED, "4.0000"));
+        when(projectProductInboundItemMapper.sumConfirmedQtyByAcceptanceRecordIdForUpdate(10L))
+                .thenReturn(new BigDecimal("1.0000"));
+
+        projectFulfillmentProgressService.validateInboundReady(100L,
+                Collections.singletonList(inboundItem(10L, "3.0000")));
+        assertServiceException(() -> projectFulfillmentProgressService.validateInboundReady(100L,
+                        Collections.singletonList(inboundItem(10L, "3.0001"))),
+                PRODUCT_INBOUND_ACCEPTANCE_QUANTITY_NOT_ENOUGH);
+    }
+
+    @Test
+    void testValidateInboundReady_processingReworkingStillRejected() {
+        stubProject(ProjectMainStatusEnum.REWORKING, ProjectAcceptanceProgressEnum.PARTIAL, "10.0000");
+
+        assertServiceException(() -> projectFulfillmentProgressService.validateInboundReady(100L,
+                        Collections.singletonList(inboundItem(10L, "1.0000"))),
+                PROJECT_STATUS_PRECONDITION_FAILED);
+        verifyNoInteractions(projectAcceptanceRecordMapper, projectProductInboundItemMapper);
     }
 
     @Test
@@ -214,6 +243,51 @@ class ProjectFulfillmentProgressServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void testReconcile_repairInboundReversalCannotUndercutAlreadyShippedQuantity() {
+        stubProject(ProjectMainStatusEnum.PENDING_ACCEPTANCE, ProjectAcceptanceProgressEnum.PARTIAL,
+                "10.0000", ProjectTypeEnum.REPAIR);
+        when(projectProductInboundMapper.sumConfirmedQtyByProjectIdForUpdate(100L))
+                .thenReturn(new BigDecimal("3.0000"));
+        when(projectProductOutboundMapper.sumConfirmedQtyByProjectIdForUpdate(100L))
+                .thenReturn(new BigDecimal("4.0000"));
+
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> projectFulfillmentProgressService.reconcileAfterInbound(100L, 30L));
+
+        assertEquals(PROJECT_STATUS_PRECONDITION_FAILED.getCode(), error.getCode());
+        verifyNoInteractions(projectLifecycleService);
+    }
+
+    @Test
+    void testReconcile_repairInboundReversalKeepsEnoughStockForEarlierShipment() {
+        stubProject(ProjectMainStatusEnum.PARTIAL_OUTBOUND, ProjectAcceptanceProgressEnum.COMPLETED,
+                "10.0000", ProjectTypeEnum.REPAIR);
+        when(projectProductInboundMapper.sumConfirmedQtyByProjectIdForUpdate(100L))
+                .thenReturn(new BigDecimal("4.0000"));
+        when(projectProductOutboundMapper.sumConfirmedQtyByProjectIdForUpdate(100L))
+                .thenReturn(new BigDecimal("4.0000"));
+
+        projectFulfillmentProgressService.reconcileAfterInbound(100L, 30L);
+
+        assertLifecycleTransition(ProjectMainStatusEnum.PARTIAL_INBOUND,
+                "product_inbound_reconcile", "成品入库状态回算");
+    }
+
+    @Test
+    void testReconcile_repairInboundUsesLockedReworkStateInsteadOfTransactionSnapshot() {
+        stubProject(ProjectMainStatusEnum.REWORKING, ProjectAcceptanceProgressEnum.PARTIAL,
+                "10.0000", ProjectTypeEnum.REPAIR);
+        when(projectProductInboundMapper.sumConfirmedQtyByProjectIdForUpdate(100L))
+                .thenReturn(new BigDecimal("4.0000"));
+        when(projectProductOutboundMapper.sumConfirmedQtyByProjectIdForUpdate(100L))
+                .thenReturn(new BigDecimal("2.0000"));
+
+        projectFulfillmentProgressService.reconcileAfterInbound(100L, 30L);
+
+        verifyNoInteractions(projectReworkRecordMapper, projectLifecycleService);
+    }
+
+    @Test
     void testReconcile_outboundConfirmationAndReversal() {
         stubReconcile(ProjectMainStatusEnum.PENDING_OUTBOUND, ProjectAcceptanceProgressEnum.COMPLETED,
                 "100.0000", "100.0000", "40.0000");
@@ -261,8 +335,37 @@ class ProjectFulfillmentProgressServiceImplTest extends BaseMockitoUnitTest {
     void testValidateOutboundReady_rejectsBeforeOutboundStage() {
         stubProject(ProjectMainStatusEnum.PARTIAL_INBOUND, ProjectAcceptanceProgressEnum.COMPLETED, "100.0000");
 
-        assertServiceException(() -> projectFulfillmentProgressService.validateOutboundReady(100L),
-                PROJECT_STATUS_PRECONDITION_FAILED);
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> projectFulfillmentProgressService.validateOutboundReady(100L));
+        assertEquals(PROJECT_STATUS_PRECONDITION_FAILED.getCode(), error.getCode());
+        assertEquals("当前项目状态为“部分入库”，仅“待发货”或“部分发货”状态可确认出库，请先完成验收和成品入库",
+                error.getMessage());
+    }
+
+    @Test
+    void testValidateOutboundReady_repairAllowsShipmentAtEachPartialStage() {
+        for (ProjectMainStatusEnum status : Arrays.asList(ProjectMainStatusEnum.PENDING_ACCEPTANCE,
+                ProjectMainStatusEnum.REWORKING, ProjectMainStatusEnum.PARTIAL_INBOUND)) {
+            stubProject(status, ProjectAcceptanceProgressEnum.PARTIAL, "10.0000", ProjectTypeEnum.REPAIR);
+
+            projectFulfillmentProgressService.validateOutboundReady(100L);
+        }
+    }
+
+    @Test
+    void testValidateOutboundQuantity_repairReservesOnlyNetConfirmedInboundQuantity() {
+        stubProject(ProjectMainStatusEnum.REWORKING, ProjectAcceptanceProgressEnum.PARTIAL, "10.0000",
+                ProjectTypeEnum.REPAIR);
+        when(projectProductInboundMapper.sumConfirmedQtyByProjectIdForUpdate(100L))
+                .thenReturn(new BigDecimal("4.0000"));
+        when(projectProductOutboundMapper.sumConfirmedQtyByProjectIdForUpdate(100L))
+                .thenReturn(new BigDecimal("1.0000"));
+
+        projectFulfillmentProgressService.validateOutboundQuantity(100L, new BigDecimal("3.0000"));
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> projectFulfillmentProgressService.validateOutboundQuantity(100L, new BigDecimal("3.0001")));
+        assertEquals(PROJECT_STATUS_PRECONDITION_FAILED.getCode(), error.getCode());
+        assertTrue(error.getMessage().contains("超过剩余可出库数量3"));
     }
 
     @Test
@@ -305,8 +408,14 @@ class ProjectFulfillmentProgressServiceImplTest extends BaseMockitoUnitTest {
 
     private void stubProject(ProjectMainStatusEnum status, ProjectAcceptanceProgressEnum acceptanceProgress,
             String productQty) {
+        stubProject(status, acceptanceProgress, productQty, ProjectTypeEnum.PROCESS);
+    }
+
+    private void stubProject(ProjectMainStatusEnum status, ProjectAcceptanceProgressEnum acceptanceProgress,
+            String productQty, ProjectTypeEnum projectType) {
         when(projectBaseMapper.selectByIdForUpdate(eq(100L))).thenReturn(ProjectBaseDO.builder()
                 .id(100L)
+                .projectType(projectType.getType())
                 .status(status.getStatus())
                 .acceptanceStatus(acceptanceProgress.getProgress())
                 .productQty(new BigDecimal(productQty))

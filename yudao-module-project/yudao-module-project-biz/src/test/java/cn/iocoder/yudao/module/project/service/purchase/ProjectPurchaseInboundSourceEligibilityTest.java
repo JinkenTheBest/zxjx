@@ -4,8 +4,10 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.project.controller.admin.plan.vo.ProjectPlanApprovalPageReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.ProjectPurchaseInboundCompanySourcePageReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.plan.ProjectPlanApprovalDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.purchase.ProjectPurchaseInboundDO;
 import cn.iocoder.yudao.module.project.dal.mysql.plan.ProjectPlanApprovalMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.purchase.ProjectPurchaseInboundCompanySourceMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.purchase.ProjectPurchaseInboundMapper;
 import cn.iocoder.yudao.module.project.service.plan.ProjectPlanApprovalServiceImpl;
 import cn.iocoder.yudao.module.project.service.plan.dto.ProjectPlanApprovalPageDTO;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
@@ -30,6 +32,10 @@ import org.mockito.ArgumentCaptor;
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -38,6 +44,7 @@ public class ProjectPurchaseInboundSourceEligibilityTest {
     private JdbcTemplate jdbc;
     private ProjectPlanApprovalMapper projects;
     private ProjectPurchaseInboundCompanySourceMapper companies;
+    private ProjectPurchaseInboundMapper inboundHeaders;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -45,12 +52,13 @@ public class ProjectPurchaseInboundSourceEligibilityTest {
         source.setURL("jdbc:h2:mem:purchase_source_" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
         jdbc = new JdbcTemplate(source);
         jdbc.execute("CREATE ALIAS IF NOT EXISTS HEX FOR \"" + getClass().getName() + ".hex\"");
-        jdbc.execute("CREATE TABLE project_plan_approval (id BIGINT PRIMARY KEY, plan_no VARCHAR(100), project_id BIGINT, source_id BIGINT, plan_type VARCHAR(30), supplier VARCHAR(100), amount DECIMAL(18,2), budget DECIMAL(18,2), status VARCHAR(30), process_instance_id VARCHAR(100), applicant_user_id BIGINT, applicant_dept_id BIGINT, submit_time TIMESTAMP, approve_time TIMESTAMP, content VARCHAR(1000), reason VARCHAR(1000), attachment_urls VARCHAR(1000), custom_data VARCHAR(1000), remark VARCHAR(1000), first_node_completed_at TIMESTAMP, first_node_task_id VARCHAR(100), first_node_definition_key VARCHAR(100), creator VARCHAR(64), updater VARCHAR(64), create_time TIMESTAMP, update_time TIMESTAMP, deleted INT DEFAULT 0, tenant_id BIGINT)");
-        jdbc.execute("CREATE TABLE project_plan_purchase_item (id BIGINT PRIMARY KEY, plan_approval_id BIGINT, owner_type VARCHAR(20), project_id BIGINT, qty DECIMAL(18,4), deleted INT DEFAULT 0, tenant_id BIGINT)");
+        jdbc.execute("CREATE TABLE project_plan_approval (id BIGINT PRIMARY KEY, plan_no VARCHAR(100), project_id BIGINT, source_id BIGINT, plan_type VARCHAR(30), manual_material_purchase BIT, supplier VARCHAR(100), amount DECIMAL(18,2), budget DECIMAL(18,2), status VARCHAR(30), process_instance_id VARCHAR(100), applicant_user_id BIGINT, applicant_dept_id BIGINT, submit_time TIMESTAMP, approve_time TIMESTAMP, content VARCHAR(1000), reason VARCHAR(1000), attachment_urls VARCHAR(1000), custom_data VARCHAR(1000), remark VARCHAR(1000), first_node_completed_at TIMESTAMP, first_node_task_id VARCHAR(100), first_node_definition_key VARCHAR(100), creator VARCHAR(64), updater VARCHAR(64), create_time TIMESTAMP, update_time TIMESTAMP, deleted INT DEFAULT 0, tenant_id BIGINT)");
+        jdbc.execute("CREATE TABLE project_plan_purchase_item (id BIGINT PRIMARY KEY, plan_approval_id BIGINT, owner_type VARCHAR(20), project_id BIGINT, manual_material BIT, spec_model VARCHAR(200), qty DECIMAL(18,4), deleted INT DEFAULT 0, tenant_id BIGINT)");
         jdbc.execute("CREATE TABLE project_purchase_inbound (id BIGINT PRIMARY KEY, plan_approval_id BIGINT, project_id BIGINT, status VARCHAR(20), deleted INT DEFAULT 0, tenant_id BIGINT)");
-        jdbc.execute("CREATE TABLE project_purchase_inbound_item (id BIGINT PRIMARY KEY, inbound_id BIGINT, plan_item_id BIGINT, warehouse_id BIGINT, qty DECIMAL(18,4), deleted INT DEFAULT 0, tenant_id BIGINT)");
+        jdbc.execute("CREATE TABLE project_purchase_inbound_item (id BIGINT PRIMARY KEY, inbound_id BIGINT, plan_item_id BIGINT, warehouse_id BIGINT, spec_model VARCHAR(200), qty DECIMAL(18,4), deleted INT DEFAULT 0, tenant_id BIGINT)");
         MybatisConfiguration config = new MybatisConfiguration();
         config.addMapper(ProjectPlanApprovalMapper.class); config.addMapper(ProjectPurchaseInboundCompanySourceMapper.class);
+        config.addMapper(ProjectPurchaseInboundMapper.class);
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
         interceptor.addInnerInterceptor(new TenantLineInnerInterceptor(new TenantLineHandler() {
             public Expression getTenantId() { return new LongValue(1L); }
@@ -60,6 +68,23 @@ public class ProjectPurchaseInboundSourceEligibilityTest {
         factory.setDataSource(source); factory.setConfiguration(config); factory.setPlugins(interceptor);
         SqlSessionTemplate session = new SqlSessionTemplate(factory.getObject());
         projects = session.getMapper(ProjectPlanApprovalMapper.class); companies = session.getMapper(ProjectPurchaseInboundCompanySourceMapper.class);
+        inboundHeaders = session.getMapper(ProjectPurchaseInboundMapper.class);
+    }
+
+    @Test
+    void receiptStatusQueryUsesOnlyConfirmedHeadersFromRequestedPlanProjectsAndTenant() {
+        jdbc.update("INSERT INTO project_purchase_inbound VALUES "
+                + "(101,1,10,'confirmed',0,1),(102,1,20,'confirmed',0,1),"
+                + "(103,1,30,'confirmed',0,1),(104,1,10,'reversed',0,1),"
+                + "(105,1,10,'draft',0,1),(106,1,10,'confirmed',1,1),"
+                + "(107,1,10,'confirmed',0,2),(108,2,10,'confirmed',0,1),"
+                + "(109,1,NULL,'confirmed',0,1)");
+
+        List<Long> ids = inboundHeaders.selectConfirmedByPlanProjects(1L, Arrays.asList(10L, 20L)).stream()
+                .map(ProjectPurchaseInboundDO::getId).sorted().collect(Collectors.toList());
+
+        assertEquals(Arrays.asList(101L, 102L), ids);
+        assertTrue(inboundHeaders.selectConfirmedByPlanProjects(1L, Collections.emptyList()).isEmpty());
     }
 
     @Test

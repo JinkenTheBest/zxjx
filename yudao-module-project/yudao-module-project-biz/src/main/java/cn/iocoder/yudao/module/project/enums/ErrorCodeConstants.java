@@ -47,10 +47,11 @@ public interface ErrorCodeConstants {
     ErrorCode PROCESS_TASK_STATUS_INVALID = new ErrorCode(1_050_100_202, "项目工序状态不正确");
     ErrorCode PROJECT_PRODUCT_QUANTITY_INVALID = new ErrorCode(1_050_100_203, "产品数量必须大于零");
     ErrorCode PROJECT_PRODUCT_QUANTITY_CHANGE_FORBIDDEN =
-            new ErrorCode(1_050_100_204, "项目已有验收或入库记录，禁止修改产品数量");
+            new ErrorCode(1_050_100_204, "项目保存失败：产品数量在创建后不可修改");
     ErrorCode PROJECT_CONTRACT_AMOUNT_INVALID = new ErrorCode(1_050_100_205, "合同金额不能小于 0，最多 16 位整数和 2 位小数");
     ErrorCode PROJECT_TYPE_INVALID = new ErrorCode(1_050_100_206, "项目类型不正确");
     ErrorCode PROJECT_DATE_ORDER_INVALID = new ErrorCode(1_050_100_207, "项目保存失败：计划完工日期不能早于开工日期");
+    ErrorCode PROJECT_TYPE_CHANGE_FORBIDDEN = new ErrorCode(1_050_100_208, "项目保存失败：项目类型在创建后不可修改");
     ErrorCode PROCESS_HANDOVER_REVIEW_NOT_EXISTS = new ErrorCode(1_050_100_210, "工序交接审核记录不存在");
     ErrorCode PROCESS_HANDOVER_NEXT_OWNER_MISSING = new ErrorCode(1_050_100_211, "下一工序负责人缺失");
     ErrorCode PROCESS_HANDOVER_TASK_NOT_ADJACENT = new ErrorCode(1_050_100_212, "交接任务不是相邻工序");

@@ -1,3 +1,5 @@
+import { normalizeReportCode } from './reportCatalog.mjs'
+
 /**
  * @typedef {import('../../../api/project/report').ProjectReportQueryReqVO} ProjectReportQueryReqVO
  * @typedef {import('../../../api/project/report').ProjectReportFilterReqVO} ProjectReportFilterReqVO
@@ -20,7 +22,6 @@ export const REPORT_FIELD_CODES = [
   'plan_finish_date',
   'project_count',
   'contract_amount',
-  'received_amount',
   'total_cost_amount',
   'profit_amount',
   'profit_rate',
@@ -58,13 +59,12 @@ export const REPORT_FIELD_CODES = [
   'task_count',
   'finished_task_count',
   'completion_rate',
-  'receipt_amount',
-  'receipt_count',
   'customer_name'
 ]
 
 const FILTER_OPERATORS = new Set(['=', 'eq', '!=', 'ne', 'contains', 'between', '>', 'gt', '>=', 'ge', '<', 'lt', '<=', 'le'])
 const SORT_ORDERS = new Set(['asc', 'desc'])
+const CLOSED_REPORT_CODES = new Set(['receipt-trend', 'customer-trend'])
 
 const isBlank = (value) => value === undefined || value === null || String(value).trim() === ''
 
@@ -124,6 +124,7 @@ const normalizeSort = (sort) => {
 export const buildReportQueryRequest = ({ reportCode, filters = [], groupBy = [], sorts = [], asOfDate, startMonth, endMonth, projectId }) => {
   const normalizedReportCode = String(reportCode ?? '').trim()
   if (!normalizedReportCode) throw new Error('请选择报表')
+  if (CLOSED_REPORT_CODES.has(normalizeReportCode(normalizedReportCode))) throw new Error('该回款报表已关闭')
 
   const normalizedFilters = filters.map(normalizeFilter).filter((filter) => filter !== undefined)
   const normalizedGroupBy = [...new Set(groupBy.map((field) => String(field).trim()).filter(Boolean))]

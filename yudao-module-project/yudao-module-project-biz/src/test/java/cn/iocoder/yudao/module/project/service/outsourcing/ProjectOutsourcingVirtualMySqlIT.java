@@ -54,6 +54,7 @@ import static org.mockito.Mockito.*;
     ProjectOperationLogServiceImpl.class, ProjectDataPermissionConfiguration.class,
     ProjectOutsourcingReconciliationServiceImpl.class, ProjectOutsourcingReconciliationDedupCoordinator.class,
     ProjectOutsourcingReconciliationPolicy.class, ProjectOutsourcingReconciliationSnapshotAssembler.class,
+    ProjectOutsourcingReconciliationReceiptSnapshotService.class,
     ProjectOutsourcingRepairSettlementPlanner.class, ProjectOutsourcingSettlementCalculator.class,
     ProjectOutsourcingReconciliationLedgerCoordinator.class, ProjectOutsourcingAllocationServiceImpl.class,
     ProjectCostLedgerPostingServiceImpl.class,
@@ -195,7 +196,8 @@ class ProjectOutsourcingVirtualMySqlIT extends BaseDbUnitTest {
     private Long reconciliation() {
         return reconciliations.createReconciliation(ProjectOutsourcingReconciliationCreateDTO.builder()
                 .orderId(orderId).reconciliationNo("C-"+UUID.randomUUID()).requestId(UUID.randomUUID().toString())
-                .remark("维修对账").losses(Collections.emptyList()).adjustmentAmount(BigDecimal.ZERO).build(),39L);
+                .remark("维修对账").losses(Collections.emptyList())
+                .finalPayableAmount(new BigDecimal("300.00")).build(),39L);
     }
     @Test void virtualReversalUsesConfirmationOrderRatherThanCreationOrStockLedgerOrder() {
         Long first = issue("2"); Long second = issue("2");

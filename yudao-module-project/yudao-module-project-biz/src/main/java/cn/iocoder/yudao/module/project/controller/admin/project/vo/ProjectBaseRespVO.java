@@ -69,9 +69,6 @@ public class ProjectBaseRespVO {
     @Schema(description = "合同金额", example = "120000.00")
     private BigDecimal contractAmount;
 
-    @Schema(description = "已收金额", example = "30000.00")
-    private BigDecimal receivedAmount;
-
     @Schema(description = "总成本", example = "65000.00")
     private BigDecimal totalCostAmount;
 

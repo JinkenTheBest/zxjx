@@ -3,7 +3,9 @@ package cn.iocoder.yudao.module.project.framework.datapermission;
 import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
 import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.datapermission.config.YudaoDataPermissionAutoConfiguration;
+import cn.iocoder.yudao.framework.datapermission.config.YudaoDeptDataPermissionAutoConfiguration;
 import cn.iocoder.yudao.framework.datapermission.core.db.DataPermissionRuleHandler;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.security.core.LoginUser;
@@ -12,6 +14,7 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingIssueMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingOrderMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingReceiptItemMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingReceiptMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingReconciliationMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingVendorMapper;
@@ -34,8 +37,10 @@ import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.jdbc.SqlMergeMode;
 
 import javax.annotation.Resource;
+import java.math.BigDecimal;
 import java.util.Collections;
 
+import static cn.iocoder.yudao.module.project.service.outsourcing.policy.ProjectOutsourcingReconciliationPolicy.DRAFTABLE_ORDER_STATUSES;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -44,7 +49,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
-@Import({ProjectDataPermissionConfiguration.class, YudaoDataPermissionAutoConfiguration.class})
+@Import({ProjectDataPermissionConfiguration.class, YudaoDataPermissionAutoConfiguration.class,
+        YudaoDeptDataPermissionAutoConfiguration.class})
 @MapperScan(basePackageClasses = {ProjectOutsourcingOrderMapper.class, ProjectBaseMapper.class})
 @TestPropertySource(properties = {
         "spring.datasource.url=jdbc:h2:mem:outsourcing_permission_mybatis;MODE=MySQL;"
@@ -82,6 +88,8 @@ class ProjectOutsourcingDataPermissionMyBatisTest extends BaseDbUnitTest {
     @Resource
     private ProjectOutsourcingReceiptMapper receiptMapper;
     @Resource
+    private ProjectOutsourcingReceiptItemMapper receiptItemMapper;
+    @Resource
     private ProjectOutsourcingReconciliationMapper reconciliationMapper;
     @Resource
     private ProjectOutsourcingVendorMapper vendorMapper;
@@ -101,6 +109,7 @@ class ProjectOutsourcingDataPermissionMyBatisTest extends BaseDbUnitTest {
         jdbcTemplate = new JdbcTemplate(sqlSessionFactory.getConfiguration().getEnvironment().getDataSource());
         createSchema();
         jdbcTemplate.update("DELETE FROM project_outsourcing_vendor");
+        jdbcTemplate.update("DELETE FROM project_outsourcing_receipt_item");
         jdbcTemplate.update("INSERT INTO project_base "
                         + "(id, project_code, project_name, owner_user_id, owner_dept_id, tenant_id) "
                         + "VALUES (?, ?, ?, ?, ?, ?)",
@@ -172,6 +181,7 @@ class ProjectOutsourcingDataPermissionMyBatisTest extends BaseDbUnitTest {
     private void createSchema() {
         jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS project_base ("
                 + "id BIGINT PRIMARY KEY, project_code VARCHAR(64), project_name VARCHAR(200), "
+                + "status VARCHAR(32), acceptance_status VARCHAR(32), product_qty DECIMAL(18,4), project_type VARCHAR(32), "
                 + "owner_user_id BIGINT, owner_dept_id BIGINT, deleted TINYINT DEFAULT 0, tenant_id BIGINT)");
         jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS project_outsourcing_vendor ("
                 + "id BIGINT PRIMARY KEY, vendor_code VARCHAR(64), vendor_name VARCHAR(200), "
@@ -182,18 +192,24 @@ class ProjectOutsourcingDataPermissionMyBatisTest extends BaseDbUnitTest {
         jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS project_outsourcing_order ("
                 + "id BIGINT PRIMARY KEY, order_no VARCHAR(64), project_id BIGINT, plan_approval_id BIGINT, "
                 + "vendor_id BIGINT, vendor_code_snapshot VARCHAR(64), vendor_name_snapshot VARCHAR(200), "
+                + "virtual_flow BOOLEAN, product_name_snapshot VARCHAR(200), product_qty_snapshot DECIMAL(18,4), "
+                + "product_unit_snapshot VARCHAR(32), "
                 + "order_type VARCHAR(32), currency VARCHAR(8), planned_start_date DATE, planned_end_date DATE, "
                 + "status VARCHAR(32), released_by BIGINT, released_at DATETIME, reconciliation_time DATETIME, "
                 + "cancel_reason VARCHAR(500), remark VARCHAR(500), creator VARCHAR(64), create_time DATETIME, "
                 + "updater VARCHAR(64), update_time DATETIME, deleted TINYINT DEFAULT 0, tenant_id BIGINT)");
         createSimpleHeaderTable("project_outsourcing_issue", "issue_no");
         createSimpleHeaderTable("project_outsourcing_receipt", "receipt_no");
+        jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS project_outsourcing_receipt_item ("
+                + "id BIGINT PRIMARY KEY, receipt_id BIGINT, order_item_id BIGINT, item_type VARCHAR(32), "
+                + "quantity DECIMAL(18,4), unit_snapshot VARCHAR(32), deleted TINYINT DEFAULT 0, tenant_id BIGINT)");
         jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS project_outsourcing_reconciliation ("
                 + "id BIGINT PRIMARY KEY, reconciliation_no VARCHAR(64), order_id BIGINT, project_id BIGINT, "
                 + "status VARCHAR(32), active_slot TINYINT, service_gross_amount DECIMAL(18,2), "
                 + "service_net_amount DECIMAL(18,2), service_tax_amount DECIMAL(18,2), "
                 + "company_loss_cost DECIMAL(18,2), vendor_loss_deduction DECIMAL(18,2), "
                 + "adjustment_amount DECIMAL(18,2), payable_amount DECIMAL(18,2), request_id VARCHAR(100), "
+                + "final_payable_amount DECIMAL(18,2), receipt_snapshot_json JSON, "
                 + "confirmed_by BIGINT, confirmed_at DATETIME, reverse_request_id VARCHAR(100), "
                 + "reversed_by BIGINT, reversed_at DATETIME, reverse_reason VARCHAR(500), remark VARCHAR(500), "
                 + "creator VARCHAR(64), create_time DATETIME, updater VARCHAR(64), update_time DATETIME, "
@@ -207,6 +223,49 @@ class ProjectOutsourcingDataPermissionMyBatisTest extends BaseDbUnitTest {
                 + "reverse_request_id VARCHAR(100), reversed_by BIGINT, reversed_at DATETIME, "
                 + "reverse_reason VARCHAR(500), remark VARCHAR(500), creator VARCHAR(64), create_time DATETIME, "
                 + "updater VARCHAR(64), update_time DATETIME, deleted TINYINT DEFAULT 0, tenant_id BIGINT)");
+    }
+
+    @Test
+    void testReconciliationCandidatesAndReceiptsPreserveProjectAndTenantScope() {
+        insertOrder(1103L, VISIBLE_PROJECT_ID, "OUT-DP-OTHER-TENANT");
+        jdbcTemplate.update("UPDATE project_outsourcing_order SET order_type = 'REPAIR', "
+                + "virtual_flow = TRUE, status = 'PARTIALLY_RECEIVED'");
+        jdbcTemplate.update("UPDATE project_outsourcing_order SET tenant_id = ? WHERE id = ?",
+                OTHER_TENANT_ID, 1103L);
+        jdbcTemplate.update("UPDATE project_outsourcing_receipt SET status = 'CONFIRMED'");
+        insertHeader("project_outsourcing_receipt", "receipt_no", 1303L, VISIBLE_PROJECT_ID, "REC-DP-DRAFT");
+        insertHeader("project_outsourcing_receipt", "receipt_no", 1304L, VISIBLE_PROJECT_ID, "REC-DP-OTHER-TENANT");
+        jdbcTemplate.update("UPDATE project_outsourcing_receipt SET tenant_id = ?, status = 'CONFIRMED' WHERE id = ?",
+                OTHER_TENANT_ID, 1304L);
+        jdbcTemplate.update("INSERT INTO project_outsourcing_receipt_item "
+                        + "(id, receipt_id, order_item_id, item_type, quantity, unit_snapshot, tenant_id) "
+                        + "VALUES (2001, 1301, 3001, 'REPAIRED_RETURN', 2.5000, '件', 1), "
+                        + "(2002, 1301, 3001, 'REPAIRED_RETURN', 9.0000, '件', 2)");
+        DeptDataPermissionRespDTO permission = new DeptDataPermissionRespDTO().setAll(false)
+                .setDeptIds(Collections.singleton(VISIBLE_DEPT_ID)).setSelf(false);
+        when(permissionApi.getDeptDataPermission(LOGIN_USER_ID)).thenReturn(permission);
+        LoginUser loginUser = new LoginUser().setId(LOGIN_USER_ID).setUserType(UserTypeEnum.ADMIN.getValue());
+        PageParam page = new PageParam().setPageNo(1).setPageSize(10);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(loginUser);
+            security.when(SecurityFrameworkUtils::skipPermissionCheck).thenReturn(false);
+            assertEquals(1L, orderMapper.selectReconciliationOrderOptions(
+                    VISIBLE_PROJECT_ID, "OUT-DP", page, DRAFTABLE_ORDER_STATUSES).getTotal());
+            assertEquals(0L, orderMapper.selectReconciliationOrderOptions(
+                    HIDDEN_PROJECT_ID, "OUT-DP", page, DRAFTABLE_ORDER_STATUSES).getTotal());
+            assertNull(orderMapper.selectVisibleReconciliationOrder(1102L));
+            assertNull(orderMapper.selectVisibleReconciliationOrder(1103L));
+
+            assertEquals(1301L, receiptMapper.selectVisibleConfirmedForReconciliation(
+                    VISIBLE_PROJECT_ID, 1101L).get(0).getId());
+            assertTrue(receiptMapper.selectVisibleConfirmedForReconciliation(HIDDEN_PROJECT_ID, 1101L).isEmpty());
+            assertEquals(1, receiptMapper.selectConfirmedForReconciliationForUpdate(VISIBLE_PROJECT_ID, 1101L).size());
+            assertEquals(new BigDecimal("2.5000"), receiptItemMapper.selectReconciliationTraceItems(
+                    Collections.singletonList(1301L), true).get(0).getQuantity());
+            assertEquals(1, receiptItemMapper.selectReconciliationTraceItems(
+                    Collections.singletonList(1301L), false).size());
+        }
     }
 
     @Test

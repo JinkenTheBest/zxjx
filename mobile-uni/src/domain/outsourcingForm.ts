@@ -2,7 +2,7 @@ import type { OutsourcingRow, OutsourcingType } from '@/api/outsourcing'
 import { normalizeLongId } from './longId'
 import { formatDate } from './businessDisplay'
 
-export const emptyOutsourcingForm = () => ({ vendorCode: '', vendorName: '', contactName: '', contactPhone: '', taxNumber: '', defaultTaxRate: '0', orderNo: '', projectId: '', planApprovalId: '', vendorId: '', plannedStartDate: '', plannedEndDate: '', issueNo: '', orderId: '', receiptNo: '', reconciliationNo: '', remark: '', adjustmentAmount: '0.00', adjustmentReason: '' })
+export const emptyOutsourcingForm = () => ({ vendorCode: '', vendorName: '', contactName: '', contactPhone: '', taxNumber: '', defaultTaxRate: '0', orderNo: '', projectId: '', planApprovalId: '', vendorId: '', plannedStartDate: '', plannedEndDate: '', issueNo: '', orderId: '', receiptNo: '', reconciliationNo: '', remark: '', finalPayableAmount: '', adjustmentAmount: '0.00', adjustmentReason: '' })
 export interface RepairLine { orderItemId: string; outputItemId: string; quantity: string; servicePrice: string; taxRate: string; issueQty: string; repairedQty: string; unrepairedQty: string }
 export const emptyRepairLine = (): RepairLine => ({ orderItemId: '', outputItemId: '', quantity: '', servicePrice: '', taxRate: '0', issueQty: '', repairedQty: '', unrepairedQty: '' })
 export type OutsourcingForm = ReturnType<typeof emptyOutsourcingForm>
@@ -44,12 +44,12 @@ export function repairLinesFromOrder(order: OutsourcingRow, document?: Outsourci
       line = { ...line, issueQty: '', repairedQty: '', unrepairedQty: '' }
       lines.push(line)
     }
-    line[field] = String(item.quantity ?? '')
+    line[field] = String((field === 'issueQty' ? item.quantityText ?? item.quantity : item.quantity) ?? '')
   }
   return lines
 }
 
-export function buildOutsourcingPayload(type: OutsourcingType, form: OutsourcingForm, lines: RepairLine[], requestId: string, productQty?: string, editing = false): Record<string, unknown> {
+export function buildOutsourcingPayload(type: OutsourcingType, form: OutsourcingForm, lines: RepairLine[], requestId: string, productQty?: string, editing = false, legacyReconciliation = false): Record<string, unknown> {
   const remark = type === 'receipt' ? text(form.remark, '返回备注') : form.remark.trim()
   if (type === 'vendor') return { vendorCode: text(form.vendorCode, '供应商编码'), name: text(form.vendorName, '供应商名称'), contactName: form.contactName.trim(), contactPhone: form.contactPhone.trim(), taxNumber: form.taxNumber.trim(), defaultTaxRate: rate(form.defaultTaxRate), remark }
   if (type === 'order') {
@@ -75,9 +75,17 @@ export function buildOutsourcingPayload(type: OutsourcingType, form: Outsourcing
   }
   const common = { orderId: id(form.orderId, '外协订单'), requestId, remark }
   if (type === 'reconciliation') {
+    const draft = { ...common, reconciliationNo: text(form.reconciliationNo, '对账单号'), remark: editing ? remark : text(remark, '对账备注') }
+    if (!legacyReconciliation) {
+      const finalPayableAmount = text(form.finalPayableAmount, '最终含税应付总额')
+      if (!/^\d+(?:\.\d{1,2})?$/.test(finalPayableAmount)) throw new Error('外协保存：最终含税应付总额须为非负金额，最多2位小数')
+      const integer = finalPayableAmount.split('.')[0].replace(/^0+/, '')
+      if (integer.length > 16) throw new Error('外协保存：最终含税应付总额的整数部分最多16位')
+      return { ...draft, finalPayableAmount }
+    }
     const adjustmentAmount = form.adjustmentAmount.trim() || '0.00'
     const amount = decimal(adjustmentAmount, 2, true)
-    return { ...common, reconciliationNo: text(form.reconciliationNo, '对账单号'), remark: editing ? remark : text(remark, '对账备注'), adjustmentAmount, adjustmentReason: amount !== 0n ? text(form.adjustmentReason, '调整原因') : form.adjustmentReason.trim() }
+    return { ...draft, adjustmentAmount, adjustmentReason: amount !== 0n ? text(form.adjustmentReason, '调整原因') : form.adjustmentReason.trim() }
   }
   const items: Array<Record<string, string>> = []
   const totals = new Map<string, bigint>()

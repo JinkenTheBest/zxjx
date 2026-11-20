@@ -27,6 +27,7 @@ public class ProjectOutsourcingReconciliationDetailDTO {
     private List<ProjectOutsourcingReconciliationChargeDO> charges;
     private List<ProjectOutsourcingReconciliationLossDO> losses;
     private List<ProjectOutsourcingReconciliationCancelSnapshotDO> cancelSnapshots;
+    private List<ProjectOutsourcingReconciliationReceiptSnapshotDTO> receiptSnapshots;
     private List<InputQuantityFact> inputQuantityFacts;
     private List<ProjectOutsourcingVirtualOutflowAllocationDO> lossAllocations;
     private List<ProjectStockLedgerDO> stockLedgers;

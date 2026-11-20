@@ -6,10 +6,12 @@ import cn.iocoder.yudao.framework.excel.core.handler.ColumnWidthMatchStyleStrate
 import cn.iocoder.yudao.module.project.controller.admin.report.vo.ProjectReportExportReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.report.vo.ProjectReportQueryReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.report.vo.ProjectReportQueryRespVO;
+import cn.iocoder.yudao.module.project.service.report.presentation.ProjectReportPresentationRegistry;
 import org.springframework.stereotype.Component;
 
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -132,6 +134,10 @@ public class ProjectReportExcelWriter {
 
     private Object displayValue(String reportCode, Map<String, Object> row, String field) {
         Object value = row.get(field);
+        if ("profit_rate".equals(field) && row.containsKey(field)
+                && "profit_rank".equals(ProjectReportReceiptClosure.normalizeCode(reportCode))) {
+            return ProjectReportPresentationRegistry.formatProfitRate(value == null ? null : new BigDecimal(String.valueOf(value)));
+        }
         if (value == null) return null;
         String dimension = String.valueOf(row.get("dimension"));
         String code = reportCode == null ? "" : reportCode.replace('-', '_');

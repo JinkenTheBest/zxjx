@@ -119,7 +119,17 @@
           <section class="inbound-detail__section"><header><Icon icon="ep:collection-tag" /><h3>自定义字段</h3></header><CustomFieldsEditor :model-value="detail.customData || {}" readonly /></section>
         </template>
       </div>
-      <template #footer><StockDocumentPrintButton v-if="detail" title="验收入库单" :document-no="detail.inboundNo" :status="getStatusMeta(detail.status).label" :disabled="detailLoading || Boolean(detailErrorMessage)" :items="detail.items || []" :remark="detail.remark" :confirmed-by="detail.confirmUserName" :confirmed-at="displayDateTime(detail.confirmTime)" :fields="[{ label: '项目', value: detail.projectName }, { label: '送货单位', value: detail.deliveryUnit }, { label: '入库日期', value: displayDate(detail.inboundDate) }, { label: '创建时间', value: displayDateTime(detail.createTime) }]" /><el-button v-if="detail?.status === 'draft' && canUpdate" type="primary" @click="openEdit(detail.id); detailDrawerVisible = false">编辑草稿</el-button></template>
+      <template #footer>
+        <el-button v-if="detail && printCustomerState === 'failed'" text @click="loadDetailPrintCustomer">客户名称加载失败，点击重试</el-button>
+        <StockDocumentPrintButton v-if="detail" title="验收入库单" :document-no="detail.inboundNo" :status="getStatusMeta(detail.status).label" :disabled="detailLoading || Boolean(detailErrorMessage) || printCustomerState === 'loading'" :items="detail.items || []" :remark="detail.remark" :confirmed-by="detail.confirmUserName" :confirmed-at="displayDateTime(detail.confirmTime)" :fields="[
+          { label: '项目', value: detail.projectName },
+          { label: '客户', value: printCustomerName },
+          { label: '送货单位', value: detail.deliveryUnit },
+          { label: '入库日期', value: displayDate(detail.inboundDate) },
+          { label: '创建时间', value: displayDateTime(detail.createTime) }
+        ]" />
+        <el-button v-if="detail?.status === 'draft' && canUpdate" type="primary" @click="openEdit(detail.id); detailDrawerVisible = false">编辑草稿</el-button>
+      </template>
     </el-drawer>
 
     <Dialog v-model="formDialogVisible" class="inbound-form-dialog" :title="formMode === 'create' ? '新增验收入库单' : '编辑验收入库草稿'" width="min(1180px, calc(100vw - 32px))" :close-on-click-modal="!formSubmitting" :close-on-press-escape="!formSubmitting" :before-close="beforeFormClose" @closed="resetFormState">
@@ -190,6 +200,7 @@
 
 <script lang="ts" setup>
 import StockDocumentPrintButton from '@/views/project/shared/StockDocumentPrintButton.vue'
+import { useInboundPrintCustomer } from './inboundPrintCustomer'
 import PurchaseInboundForm from './PurchaseInboundForm.vue'
 import PurchaseInboundDetail from './PurchaseInboundDetail.vue'
 import InboundReversalDialog from './InboundReversalDialog.vue'
@@ -356,6 +367,10 @@ const detailLoading = ref(false)
 const detailErrorMessage = ref('')
 const detailId = ref<string>()
 const detail = ref<InboundRow>()
+const { printCustomerName, printCustomerState, loadPrintCustomer, clearPrintCustomer } = useInboundPrintCustomer()
+const loadDetailPrintCustomer = () => {
+  if (detail.value) void loadPrintCustomer(detail.value.projectId)
+}
 const runLatestDetailRequest = createLatestRequest()
 const loadDetail = async (id: string) => {
   const isCurrentDetail = () => detailDrawerVisible.value && detailId.value === id
@@ -365,15 +380,19 @@ const loadDetail = async (id: string) => {
       for (const item of data.items) { formatBatchQuantity(item.qty); displayInboundPrice(item.unitPrice); displayInboundAmount(item.amount) }
       return data
     }, args: [id],
-    onStart: () => { detail.value = undefined; detailLoading.value = true; detailErrorMessage.value = '' },
-    onSuccess: (data: InboundRow) => { if (isCurrentDetail()) detail.value = data },
+    onStart: () => { clearPrintCustomer(); detail.value = undefined; detailLoading.value = true; detailErrorMessage.value = '' },
+    onSuccess: (data: InboundRow) => {
+      if (!isCurrentDetail()) return
+      detail.value = data
+      loadDetailPrintCustomer()
+    },
     onError: (cause: unknown) => { if (isCurrentDetail()) { console.error('验收入库详情加载失败', cause); detailErrorMessage.value = '验收入库详情加载失败：无法读取完整明细，请重试。' } },
     onFinish: () => { if (isCurrentDetail()) detailLoading.value = false }
   })
 }
 const openDetail = async (id: string) => { if (detailId.value !== id) detail.value = undefined; detailId.value = id; detailDrawerVisible.value = true; await loadDetail(id) }
 const retryDetail = () => { if (detailId.value) void loadDetail(detailId.value) }
-const clearDetail = () => { detailId.value = undefined; detail.value = undefined; detailErrorMessage.value = ''; detailLoading.value = false }
+const clearDetail = () => { clearPrintCustomer(); detailId.value = undefined; detail.value = undefined; detailErrorMessage.value = ''; detailLoading.value = false }
 
 const warehouses = ref<ProjectWarehouseVO[]>([])
 const warehousesLoading = ref(false)

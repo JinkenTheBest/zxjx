@@ -13,7 +13,6 @@ import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDash
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProgressRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProjectRankRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProjectStatusRespVO;
-import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardReceiptTrendRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardSummaryRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardWarningListRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardWorkHoursRespVO;
@@ -25,7 +24,6 @@ import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRe
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRequisitionItemDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTaskDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
-import cn.iocoder.yudao.module.project.dal.dataobject.receipt.ProjectReceiptRecordDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.report.ProjectWorkReportDO;
 import cn.iocoder.yudao.module.project.dal.mysql.ai.ProjectAiAnalysisResultMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostApplyMapper;
@@ -35,13 +33,13 @@ import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialRequisi
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialRequisitionMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTaskMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
-import cn.iocoder.yudao.module.project.dal.mysql.receipt.ProjectReceiptRecordMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.report.ProjectWorkReportMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectApprovalStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
 import cn.iocoder.yudao.module.project.enums.ProjectProcessStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectWorkReportStatusEnum;
 import cn.iocoder.yudao.module.project.service.approval.ProjectApprovalCenterService;
+import cn.iocoder.yudao.module.project.service.project.ProjectAcceptanceProgressQuery;
 import cn.iocoder.yudao.module.project.service.report.ProjectWorkReportQuantityService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -58,6 +56,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -90,7 +90,7 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private ProjectAiAnalysisResultMapper projectAiAnalysisResultMapper;
     @Mock
-    private ProjectReceiptRecordMapper projectReceiptRecordMapper;
+    private ProjectAcceptanceProgressQuery projectAcceptanceProgressQuery;
     @Mock
     private ProjectApprovalCenterService projectApprovalCenterService;
 
@@ -103,8 +103,10 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
                         "60.00", "0.6000", "50.0000", today.minusDays(1)),
                 project(ProjectProcessStatusEnum.FINISHED.getStatus(), "200.00", "80.00", "90.00",
                         "110.00", "0.5500", "100.0000", today.minusDays(2)),
-                project("draft", null, null, null, null, null, null, today.plusDays(3))
+                project("draft", "0.00", "0.00", "20.00", null, null, null, today.plusDays(3))
         ));
+        when(projectAcceptanceProgressQuery.calculate(any(), any(), eq(BigDecimal.ZERO)))
+                .thenReturn(decimal("50.0000"), decimal("100.0000"), BigDecimal.ZERO);
         when(projectProcessTaskMapper.selectListForDashboardSummary()).thenReturn(Arrays.asList(
                 processTask(ProjectProcessStatusEnum.PENDING.getStatus()),
                 processTask(ProjectProcessStatusEnum.IN_PROGRESS.getStatus()),
@@ -126,11 +128,9 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(7L, result.getTodoApprovalCount());
         assertEquals(4L, result.getTodayWorkReportCount());
         assertBigDecimal("300.00", result.getTotalContractAmount());
-        assertBigDecimal("110.00", result.getTotalReceivedAmount());
-        assertBigDecimal("190.00", result.getUnreceivedAmount());
-        assertBigDecimal("130.00", result.getTotalCostAmount());
-        assertBigDecimal("170.00", result.getTotalProfitAmount());
-        assertBigDecimal("0.3833", result.getAverageProfitRate());
+        assertBigDecimal("150.00", result.getTotalCostAmount());
+        assertBigDecimal("150.00", result.getTotalProfitAmount());
+        assertBigDecimal("0.5000", result.getAverageProfitRate());
         assertBigDecimal("50.0000", result.getAverageProgressPercent());
 
         ArgumentCaptor<ProjectApprovalTaskPageReqVO> reqCaptor =
@@ -162,12 +162,23 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(0L, result.getTodoApprovalCount());
         assertEquals(0L, result.getTodayWorkReportCount());
         assertBigDecimal("0", result.getTotalContractAmount());
-        assertBigDecimal("0", result.getTotalReceivedAmount());
-        assertBigDecimal("0", result.getUnreceivedAmount());
         assertBigDecimal("0", result.getTotalCostAmount());
         assertBigDecimal("0", result.getTotalProfitAmount());
-        assertBigDecimal("0.0000", result.getAverageProfitRate());
+        assertNull(result.getAverageProfitRate());
         assertBigDecimal("0.0000", result.getAverageProgressPercent());
+    }
+
+    @Test
+    void testGetSummary_zeroProjectAmountStillShowsLoss() {
+        when(projectBaseMapper.selectListForDashboardSummary()).thenReturn(Collections.singletonList(
+                project("draft", "0.00", "30.00", "20.00", null, null, null, null)));
+
+        ProjectDashboardSummaryRespVO result = projectDashboardService.getSummary(10L);
+
+        assertBigDecimal("0.00", result.getTotalContractAmount());
+        assertBigDecimal("20.00", result.getTotalCostAmount());
+        assertBigDecimal("-20.00", result.getTotalProfitAmount());
+        assertNull(result.getAverageProfitRate());
     }
 
     @Test
@@ -280,48 +291,27 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
         when(projectBaseMapper.selectListForDashboardSummary()).thenReturn(Arrays.asList(
                 projectFinance(1L, "PJ-001", "Pump Station Repair", "100.00", "30.00", "40.00", "60.00", "0.6000"),
                 projectFinance(2L, "PJ-002", "Hydraulic Support Repair", "200.00", "80.00", "90.00", "110.00", "0.5500"),
-                projectFinance(3L, "PJ-003", "Conveyor Emergency Repair", "50.00", "10.00", "60.00", "-10.00", "-0.2000")
+                projectFinance(3L, "PJ-003", "Conveyor Emergency Repair", "50.00", "10.00", "60.00", "-10.00", "-0.2000"),
+                projectFinance(4L, "PJ-004", "Valve Repair", "0.00", "5.00", "30.00", "-25.00", "-5.0000")
         ));
 
         ProjectDashboardProfitRankRespVO result = projectDashboardService.getProfitRank();
 
-        assertEquals(3, result.getRankList().size());
+        assertEquals(4, result.getRankList().size());
         ProjectDashboardProfitRankRespVO.ProfitRankItemRespVO first = result.getRankList().get(0);
         assertEquals(2L, first.getProjectId());
         assertEquals("PJ-002", first.getProjectCode());
         assertBigDecimal("200.00", first.getContractAmount());
-        assertBigDecimal("80.00", first.getReceivedAmount());
         assertBigDecimal("90.00", first.getTotalCostAmount());
         assertBigDecimal("110.00", first.getProfitAmount());
         assertBigDecimal("0.5500", first.getProfitRate());
         assertEquals(1L, result.getRankList().get(1).getProjectId());
         assertEquals(3L, result.getRankList().get(2).getProjectId());
+        assertBigDecimal("-10.00", result.getRankList().get(2).getProfitAmount());
+        assertBigDecimal("-0.2000", result.getRankList().get(2).getProfitRate());
+        assertBigDecimal("-30.00", result.getRankList().get(3).getProfitAmount());
+        assertNull(result.getRankList().get(3).getProfitRate());
         verify(projectBaseMapper).selectListForDashboardSummary();
-    }
-
-    @Test
-    void testGetReceiptTrend_buildsApprovedReceiptTrend() {
-        when(projectReceiptRecordMapper.selectListForDashboardReceiptTrend(
-                eq(ProjectApprovalStatusEnum.APPROVED.getStatus()))).thenReturn(Arrays.asList(
-                        receiptRecord(LocalDate.of(2026, 7, 2), "50.00"),
-                        receiptRecord(LocalDate.of(2026, 7, 1), "30.00"),
-                        receiptRecord(LocalDate.of(2026, 7, 1), "70.00"),
-                        receiptRecord(null, "999.00")
-                ));
-
-        ProjectDashboardReceiptTrendRespVO result = projectDashboardService.getReceiptTrend();
-
-        assertBigDecimal("150.00", result.getTotalReceiptAmount());
-        assertEquals(3L, result.getTotalReceiptCount());
-        assertEquals(2, result.getTrendList().size());
-        assertEquals(LocalDate.of(2026, 7, 1), result.getTrendList().get(0).getReceiptDate());
-        assertBigDecimal("100.00", result.getTrendList().get(0).getReceiptAmount());
-        assertEquals(2L, result.getTrendList().get(0).getReceiptCount());
-        assertEquals(LocalDate.of(2026, 7, 2), result.getTrendList().get(1).getReceiptDate());
-        assertBigDecimal("50.00", result.getTrendList().get(1).getReceiptAmount());
-        assertEquals(1L, result.getTrendList().get(1).getReceiptCount());
-        verify(projectReceiptRecordMapper).selectListForDashboardReceiptTrend(
-                eq(ProjectApprovalStatusEnum.APPROVED.getStatus()));
     }
 
     @Test
@@ -813,14 +803,6 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
                 .totalCostAmount(decimal(totalCostAmount))
                 .profitAmount(decimal(profitAmount))
                 .profitRate(decimal(profitRate))
-                .build();
-    }
-
-    private ProjectReceiptRecordDO receiptRecord(LocalDate receiptDate, String receiptAmount) {
-        return ProjectReceiptRecordDO.builder()
-                .receiptDate(receiptDate)
-                .receiptAmount(decimal(receiptAmount))
-                .approvalStatus(ProjectApprovalStatusEnum.APPROVED.getStatus())
                 .build();
     }
 

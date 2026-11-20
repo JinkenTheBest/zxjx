@@ -46,6 +46,7 @@ import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import lombok.extern.slf4j.Slf4j;
 import org.flowable.bpmn.constants.BpmnXMLConstants;
 import org.flowable.bpmn.model.*;
+import org.flowable.common.engine.api.FlowableObjectNotFoundException;
 import org.flowable.engine.HistoryService;
 import org.flowable.engine.RuntimeService;
 import org.flowable.engine.history.HistoricActivityInstance;
@@ -168,17 +169,24 @@ public class BpmProcessInstanceServiceImpl implements BpmProcessInstanceService 
 
     @Override
     public BpmApprovalDetailRespVO getApprovalDetail(Long loginUserId, BpmApprovalDetailReqVO reqVO) {
-        // 1.1 从 reqVO 中，读取公共变量
-        Long startUserId = loginUserId; // 流程发起人
-        HistoricProcessInstance historicProcessInstance = null; // 流程实例
-        Integer processInstanceStatus = BpmProcessInstanceStatusEnum.NOT_START.getStatus(); // 流程状态
-        Map<String, Object> processVariables = new HashMap<>(); // 流程变量
-        // 1.2 如果是流程已发起的场景，则使用流程实例的数据
+        HistoricProcessInstance historicProcessInstance = null;
         if (reqVO.getProcessInstanceId() != null) {
             historicProcessInstance = getHistoricProcessInstance(reqVO.getProcessInstanceId());
             if (historicProcessInstance == null) {
                 throw exception(ErrorCodeConstants.PROCESS_INSTANCE_NOT_EXISTS);
             }
+        }
+        return buildApprovalDetailFromHistory(loginUserId, reqVO, historicProcessInstance);
+    }
+
+    private BpmApprovalDetailRespVO buildApprovalDetailFromHistory(Long loginUserId, BpmApprovalDetailReqVO reqVO,
+                                                                   HistoricProcessInstance historicProcessInstance) {
+        // 1.1 从 reqVO 中，读取公共变量
+        Long startUserId = loginUserId; // 流程发起人
+        Integer processInstanceStatus = BpmProcessInstanceStatusEnum.NOT_START.getStatus(); // 流程状态
+        Map<String, Object> processVariables = new HashMap<>(); // 流程变量
+        // 1.2 如果是流程已发起的场景，则使用流程实例的数据
+        if (historicProcessInstance != null) {
             startUserId = Long.valueOf(historicProcessInstance.getStartUserId());
             processInstanceStatus = FlowableUtils.getProcessInstanceStatus(historicProcessInstance);
             // 合并 DB 和前端传递的流量变量，以前端的为主
@@ -228,7 +236,22 @@ public class BpmProcessInstanceServiceImpl implements BpmProcessInstanceService 
         // 3.2 获取由于退回操作，需要预测的节点。从流程变量中获取，回退操作会设置这些变量
         Set<String> needSimulateTaskDefKeysByReturn = new HashSet<>();
         if (StrUtil.isNotEmpty(reqVO.getProcessInstanceId())) {
-            Object needSimulateTaskIds = runtimeService.getVariable(reqVO.getProcessInstanceId(), BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_NEED_SIMULATE_TASK_IDS);
+            Object needSimulateTaskIds;
+            try {
+                needSimulateTaskIds = runtimeService.getVariable(reqVO.getProcessInstanceId(),
+                        BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_NEED_SIMULATE_TASK_IDS);
+            } catch (FlowableObjectNotFoundException e) {
+                if (e.getObjectClass() != Execution.class) {
+                    throw e;
+                }
+                // 查询历史后流程可能刚结束，运行执行实例已被删除。仅用已确认结束的最新历史重建详情。
+                HistoricProcessInstance finished = getHistoricProcessInstance(reqVO.getProcessInstanceId());
+                if (finished == null || finished.getEndTime() == null
+                        || !BpmProcessInstanceStatusEnum.isProcessEndStatus(FlowableUtils.getProcessInstanceStatus(finished))) {
+                    throw e;
+                }
+                return buildApprovalDetailFromHistory(loginUserId, reqVO, finished);
+            }
             needSimulateTaskDefKeysByReturn.addAll(Convert.toSet(String.class, needSimulateTaskIds));
         }
         // 移除运行中的节点，运行中的节点无需预测

@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.purchase.*;
 import cn.iocoder.yudao.module.project.dal.mysql.warehouse.ProjectWarehouseMapper;
 import cn.iocoder.yudao.module.project.service.material.ProjectStockAdjustReqDTO;
+import cn.iocoder.yudao.module.project.service.material.ProjectInitializationMaterialService;
 import cn.iocoder.yudao.module.project.service.material.ProjectStockBalanceService;
 import cn.iocoder.yudao.module.project.service.material.ProjectStockInboundBatchService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
@@ -46,6 +47,7 @@ class ProjectPurchaseInboundWarehouseTest extends BaseMockitoUnitTest {
     @Mock private ProjectPurchaseInboundCompanySourceService companySourceService;
     @Mock private ProjectPlanPurchaseItemMapper planItemMapper;
     @Mock private ProjectMaterialMapper materialMapper;
+    @Mock private ProjectInitializationMaterialService materialIdentityService;
     @Mock private ProjectBaseMapper projectMapper;
     @Mock private ProjectStockBalanceService stockService;
     @Mock private ProjectStockInboundBatchService inboundBatchService;
@@ -113,6 +115,76 @@ class ProjectPurchaseInboundWarehouseTest extends BaseMockitoUnitTest {
         assertEquals(new BigDecimal("1.50"), savedItems.get(0).getUnitPrice());
         assertEquals(new BigDecimal("6.75"), savedItems.get(1).getAmount());
         verifyNoInteractions(stockService);
+    }
+
+    @Test void manualMaterialDraftRequiresNoArchiveAndConfirmBindsReceiptBeforeStock() {
+        ProjectPurchaseInboundSaveReqVO req = manualMaterialRequest();
+        ProjectMaterialDO matched = ProjectMaterialDO.builder().id(27L).materialName("轴承")
+                .specModel("6205").unit("套").status(0).build();
+        when(materialIdentityService.resolveForPurchase("轴承", "6205", "套", 166L, 186L))
+                .thenReturn(matched);
+        when(materialMapper.selectByIdForUpdate(27L)).thenReturn(matched);
+        when(itemMapper.updateById(any(ProjectPurchaseInboundItemDO.class))).thenReturn(1);
+
+        assertEquals(500L, service.create(req, 186L));
+        assertNull(savedItems.get(0).getMaterialId());
+        assertEquals("6205", service.get(500L).getItems().get(0).getSpecModel());
+        assertEquals("6205", service.planItems(100L, 10L, "PROJECT").get(0).getSpecModel());
+        verifyNoInteractions(materialIdentityService, stockService);
+
+        service.confirm(500L, 186L);
+        service.confirm(500L, 186L);
+
+        InOrder order = inOrder(materialIdentityService, itemMapper, materialMapper, stockService, inboundBatchService);
+        order.verify(materialIdentityService).resolveForPurchase("轴承", "6205", "套", 166L, 186L);
+        order.verify(itemMapper).updateById(argThat((ProjectPurchaseInboundItemDO item) -> item.getId().equals(savedItems.get(0).getId())
+                && item.getMaterialId().equals(27L)));
+        order.verify(materialMapper).selectByIdForUpdate(27L);
+        order.verify(stockService).increaseStock(argThat(stock -> stock.getMaterialId().equals(27L)
+                && stock.getQty().compareTo(new BigDecimal("2")) == 0));
+        order.verify(inboundBatchService).createForNewlyConfirmedInbound("project_purchase_inbound", 500L, 11L);
+        order.verify(inboundBatchService).requireExistingForInbound("project_purchase_inbound", 500L, 11L);
+        assertNull(approved.get(0).getMaterialId());
+        verify(planItemMapper, never()).updateById(any(ProjectPlanPurchaseItemDO.class));
+        verifyNoMoreInteractions(materialIdentityService, stockService);
+    }
+
+    @Test void confirmRejectsCatalogIdentityChangedBeforeLockBeforePosting() {
+        service.create(manualMaterialRequest(), 186L);
+        when(materialIdentityService.resolveForPurchase("轴承", "6205", "套", 166L, 186L))
+                .thenReturn(ProjectMaterialDO.builder().id(27L).status(0).build());
+        when(itemMapper.updateById(any(ProjectPurchaseInboundItemDO.class))).thenReturn(1);
+        when(materialMapper.selectByIdForUpdate(27L)).thenReturn(ProjectMaterialDO.builder().id(27L)
+                .materialName("轴承").specModel("6205").unit("箱").status(0).build());
+
+        ServiceException error = assertThrows(ServiceException.class, () -> service.confirm(500L, 186L));
+
+        assertTrue(error.getMessage().contains("档案名称、规格或单位已变化"));
+        verifyNoInteractions(stockService, inboundBatchService);
+    }
+
+    @Test void manualMaterialChangedSnapshotIsRejectedBeforeCatalogOrStockWrites() {
+        service.create(manualMaterialRequest(), 186L);
+        savedItems.get(0).setSpecModel("并非获批规格");
+
+        ServiceException error = assertThrows(ServiceException.class, () -> service.confirm(500L, 186L));
+
+        assertTrue(error.getMessage().contains("批准内容不一致"));
+        verifyNoInteractions(materialIdentityService, stockService, inboundBatchService);
+        verify(planItemMapper, never()).updateById(any(ProjectPlanPurchaseItemDO.class));
+        verify(itemMapper, never()).updateById(any(ProjectPurchaseInboundItemDO.class));
+    }
+
+    private ProjectPurchaseInboundSaveReqVO manualMaterialRequest() {
+        ProjectPlanPurchaseItemDO source = approved.get(0);
+        source.setManualMaterial(true);
+        source.setMaterialId(null);
+        source.setMaterialName("轴承");
+        source.setSpecModel("6205");
+        source.setUnit("套");
+        ProjectPurchaseInboundSaveReqVO req = request();
+        req.setItems(Collections.singletonList(req.getItems().get(0)));
+        return req;
     }
 
     @Test void updateKeepsCurrentWarehouseAndReadsBackFreshCatalogName() {
@@ -277,9 +349,9 @@ class ProjectPurchaseInboundWarehouseTest extends BaseMockitoUnitTest {
         assertEquals(id, service.get(500L).getItems().get(0).getWarehouseId());
     }
 
-    @ParameterizedTest @CsvSource({"PROJECT,1.234", "PROJECT,0.001", "PROJECT,99999999999999999.99",
-            "COMPANY,1.234", "COMPANY,0.001", "COMPANY,99999999999999999.99"})
-    void approvedPriceMustKeepOriginalPurchaseTwoDecimalContract(String owner, String price) {
+    @ParameterizedTest @CsvSource({"PROJECT,1.123456789", "PROJECT,0.000000001", "PROJECT,99999999999999999.99",
+            "COMPANY,1.123456789", "COMPANY,0.000000001", "COMPANY,99999999999999999.99"})
+    void approvedPriceRejectsPrecisionOutsideExistingEightDecimalContract(String owner, String price) {
         ProjectPurchaseInboundSaveReqVO req = ownedRequest(owner);
         approved.get(0).setUnitPrice(new BigDecimal(price));
         assertTrue(assertThrows(ServiceException.class, () -> service.create(req, 186L))

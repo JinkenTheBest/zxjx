@@ -51,7 +51,7 @@ public class ProjectBaseController {
     @PostMapping("/create")
     @Operation(summary = "Create project base archive")
     @PreAuthorize("@ss.hasPermission('project:base:create')")
-    public CommonResult<Long> createProject(@Valid @RequestBody ProjectBaseSaveReqVO createReqVO) {
+    public CommonResult<Long> createProject(@Validated(ProjectBaseSaveReqVO.Create.class) @RequestBody ProjectBaseSaveReqVO createReqVO) {
         return success(projectBaseService.createProject(createReqVO));
     }
 

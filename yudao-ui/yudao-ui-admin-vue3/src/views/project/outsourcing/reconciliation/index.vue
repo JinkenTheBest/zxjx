@@ -7,7 +7,7 @@
           <span aria-hidden="true"><Icon icon="ep:document-checked" :size="25" /></span>
           <div>
             <h1>外协对账</h1>
-            <small>按修好返回数量核算服务费用，确认后冻结结算事实，冲销保留完整记录。</small>
+            <small>按整单最终含税应付金额结算，确认后冻结收货及返回明细。</small>
           </div>
         </div>
       </div>
@@ -109,8 +109,8 @@
         <el-table-column label="外协单号" prop="orderNo" min-width="170" :formatter="(row) => row.orderNo || '单号不可用'" show-overflow-tooltip />
         <el-table-column align="right" label="服务含税" prop="serviceGrossAmount" width="120" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
         <el-table-column align="right" label="供应商扣款" prop="vendorLossDeduction" width="120" />
-        <el-table-column align="right" label="调整金额" prop="adjustmentAmount" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
-        <el-table-column align="right" label="应付金额" prop="payableAmount" width="120" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
+        <el-table-column align="right" label="历史调整金额" width="120" :formatter="(row) => row.finalPayableAmount == null ? formatDecimalDisplay(row.adjustmentAmount) : '—'" />
+        <el-table-column align="right" label="应付金额" width="120" :formatter="(row) => formatDecimalDisplay(row.finalPayableAmount ?? row.payableAmount)" />
         <el-table-column align="center" label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="getStatusMeta(row.status).type" effect="plain">
@@ -197,7 +197,7 @@
           <span>{{ formMode === 'create' ? 'NEW RECONCILIATION' : 'RECONCILIATION UPDATE' }}</span>
           <strong>{{ formMode === 'create' ? '建立外协对账草稿' : '更新外协对账草稿' }}</strong>
         </div>
-        <p>服务费按已确认修好返回数量计算；保留现有调整项，保存失败会保留当前内容。</p>
+        <p>{{ formData.finalPayableAmount == null ? '此存量草稿沿用原费用与差额调整。' : '核对订单的已确认收货，录入整单最终含税应付金额。' }}</p>
       </div>
       <el-alert
         v-if="formErrorMessage"
@@ -212,7 +212,7 @@
       </div>
       <el-form ref="formRef" class="outsourcing-form" :model="formData" :rules="formRules" label-position="top">
         <section class="outsourcing-form__section">
-          <header><span>01</span><div><h3>对账基础信息</h3><p>关联外协订单并记录本次结算调整。</p></div></header>
+          <header><span>01</span><div><h3>对账基础信息</h3><p>关联项目和外协订单。</p></div></header>
         <el-row :gutter="16">
           <el-col :span="12">
             <el-form-item label="对账单号" prop="reconciliationNo">
@@ -224,21 +224,41 @@
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="外协订单" prop="orderId">
-              <ProjectOutsourcingOrderSelect writable-only
-                :model-value="formData.orderId"
-                :disabled="formMode === 'update'"
+            <el-form-item label="项目" prop="projectId">
+              <el-input v-if="formMode === 'update'" :model-value="formData.projectName" disabled />
+              <ProjectSelect
+                v-else
+                :model-value="formData.projectId"
                 class="!w-100%"
-                @update:model-value="handleOrderChange"
+                @update:model-value="handleProjectChange"
               />
             </el-form-item>
           </el-col>
           <el-col :span="12">
+            <el-form-item label="外协订单" prop="orderId">
+              <el-input v-if="formMode === 'update'" :model-value="formData.orderNo" disabled />
+              <ReconciliationOrderSelect
+                v-else-if="formData.projectId"
+                :key="formData.projectId"
+                :project-id="formData.projectId"
+                :model-value="formData.orderId"
+                class="!w-100%"
+                @update:model-value="handleOrderChange"
+              />
+              <el-select v-else class="!w-100%" placeholder="请先选择项目" disabled />
+            </el-form-item>
+          </el-col>
+          <el-col v-if="formData.finalPayableAmount !== null" :span="12">
+            <el-form-item label="最终含税应付金额（元）" prop="finalPayableAmount">
+              <el-input v-model="formData.finalPayableAmount" inputmode="decimal" placeholder="请输入整单最终含税应付金额" />
+            </el-form-item>
+          </el-col>
+          <el-col v-if="formData.finalPayableAmount === null" :span="12">
             <el-form-item label="调整金额">
               <el-input v-model="formData.adjustmentAmount" placeholder="0.00" />
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col v-if="formData.finalPayableAmount === null" :span="12">
             <el-form-item label="调整原因" prop="adjustmentReason">
               <el-input v-model="formData.adjustmentReason" placeholder="存在非零调整时必填" />
             </el-form-item>
@@ -249,7 +269,10 @@
         </el-form-item>
         </section>
 
-        <el-alert title="服务费按修好数量计算；发出数量须等于修好与未修好返回合计，不登记损耗。" type="info" :closable="false" />
+        <section v-if="formVisible && formData.orderId" class="outsourcing-form__section">
+          <ReconciliationOrderContext :key="formData.orderId" :order-id="formData.orderId" />
+        </section>
+        <el-alert title="发出数量须等于修好与未修好返回合计，不登记损耗。" type="info" :closable="false" />
       </el-form>
     </div>
     <template #footer>
@@ -279,7 +302,7 @@
         <ReconciliationPreview v-if="detailVisible && detail.virtualFlow && detail.status === 'DRAFT'" :key="detail.id" :reconciliation-id="detail.id" />
         <div class="outsourcing-detail__summary">
           <article><span>当前状态</span><strong>{{ getStatusMeta(detail.status).label }}</strong><small>对账业务状态</small></article>
-          <article><span>入账应付金额</span><strong>{{ detail.status === 'DRAFT' ? '待确认入账' : formatDecimalDisplay(detail.payableAmount) }}</strong><small>按修好数量计费，含既有调整</small></article>
+          <article><span>入账应付金额</span><strong>{{ detail.status === 'DRAFT' ? '待确认入账' : formatDecimalDisplay(detail.finalPayableAmount ?? detail.payableAmount) }}</strong><small>{{ detail.finalPayableAmount == null ? '按原结算规则计费' : '按整单最终含税应付金额结算' }}</small></article>
           <article><span>服务含税</span><strong>{{ formatDecimalDisplay(detail.serviceGrossAmount) }}</strong></article>
         </div>
         <section class="outsourcing-detail__section">
@@ -302,10 +325,14 @@
           <el-descriptions-item v-if="!detail.virtualFlow" label="供应商损耗扣款">{{
             detail.vendorLossDeduction
           }}</el-descriptions-item>
-          <el-descriptions-item label="调整金额">{{ formatDecimalDisplay(detail.adjustmentAmount) }}</el-descriptions-item>
-          <el-descriptions-item label="应付金额">{{ formatDecimalDisplay(detail.payableAmount) }}</el-descriptions-item>
+          <el-descriptions-item v-if="detail.finalPayableAmount == null" label="调整金额">{{ formatDecimalDisplay(detail.adjustmentAmount) }}</el-descriptions-item>
+          <el-descriptions-item v-else label="最终含税应付金额">{{ formatDecimalDisplay(detail.finalPayableAmount) }}</el-descriptions-item>
+          <el-descriptions-item v-if="detail.finalPayableAmount == null || detail.status !== 'DRAFT'" label="应付金额">{{ formatDecimalDisplay(detail.finalPayableAmount ?? detail.payableAmount) }}</el-descriptions-item>
           <el-descriptions-item label="备注">{{ detail.remark || '-' }}</el-descriptions-item>
         </el-descriptions>
+        </section>
+        <section v-if="detail.status !== 'DRAFT' && detail.finalPayableAmount != null" class="outsourcing-detail__section">
+          <ReconciliationReceiptTrace :receipts="detail.receiptSnapshots ?? null" frozen />
         </section>
         <el-alert
           v-if="quantityValidation"
@@ -645,8 +672,10 @@ import {
 import { createLatestRequest } from '@/views/project/foundation/latestRequest.mjs'
 import ProjectAttachmentPanel from '@/views/project/shared/ProjectAttachmentPanel.vue'
 import ProjectReviewRecordPanel from '@/views/project/shared/ProjectReviewRecordPanel.vue'
-import ProjectOutsourcingOrderSelect from '../components/ProjectOutsourcingOrderSelect.vue'
+import ReconciliationOrderSelect from './ReconciliationOrderSelect.vue'
+import ReconciliationOrderContext from './ReconciliationOrderContext.vue'
 import ReconciliationPreview from './ReconciliationPreview.vue'
+import ReconciliationReceiptTrace from './ReconciliationReceiptTrace.vue'
 
 import { normalizeOutsourcingRemark } from '../shared/remark'
 import {
@@ -671,8 +700,12 @@ interface ReconciliationLossFormData {
 interface ReconciliationFormData {
   id?: string
   reconciliationNo: string
+  projectId: string
+  projectName: string
   orderId: string
+  orderNo: string
   requestId: string
+  finalPayableAmount: string | null
   adjustmentAmount: string
   adjustmentReason: string
   losses: ReconciliationLossFormData[]
@@ -794,8 +827,12 @@ const draftRequestIds = createRequestIdScope(createRequestId)
 const actionRequestIds = createRequestIdScope(createRequestId)
 const createFormData = (): ReconciliationFormData => ({
   reconciliationNo: '',
+  projectId: '',
+  projectName: '',
   orderId: '',
+  orderNo: '',
   requestId: '',
+  finalPayableAmount: '',
   adjustmentAmount: '0.00',
   adjustmentReason: '',
   losses: [],
@@ -825,7 +862,9 @@ const remarkRules = computed<FormItemRule[]>(() => [
 ])
 const formRules: FormRules = {
   reconciliationNo: [{ required: true, message: '请输入对账单号', trigger: 'blur' }],
+  projectId: [{ required: true, message: '请选择项目', trigger: 'change' }],
   orderId: [{ required: true, message: '请选择外协订单', trigger: 'change' }],
+  finalPayableAmount: [{ required: true, message: '请输入最终含税应付金额', trigger: 'blur' }],
   adjustmentReason: [{
     validator: (_rule, value, callback) => {
       if (!isZeroDecimal(formData.adjustmentAmount.trim() || '0.00') && !String(value ?? '').trim()) {
@@ -845,9 +884,17 @@ const handleOrderChange = (value?: string) => {
   formData.orderId = orderId
   formData.losses.forEach((loss) => { loss.orderItemId = '' })
 }
+const handleProjectChange = (value?: string) => {
+  const projectId = value || ''
+  if (formData.projectId === projectId) return
+  formData.projectId = projectId
+  handleOrderChange()
+  formRef.value?.clearValidate('orderId')
+}
 const openCreate = async () => {
   formMode.value = 'create'
   formEditId.value = undefined
+  formLoading.value = false
   formErrorMessage.value = ''
   resetForm()
   formVisible.value = true
@@ -865,14 +912,20 @@ const openUpdate = async (row: ProjectOutsourcingReconciliationVO) => {
   formLoading.value = true
   formErrorMessage.value = ''
   resetForm()
+  const isActive = () => formVisible.value && formMode.value === 'update' && formEditId.value === row.id
   try {
     const data = await ProjectOutsourcingReconciliationApi.getReconciliation(row.id)
+    if (!isActive()) return
     if (data.virtualFlow !== true) throw new Error('历史外协单据只读，不能编辑')
     if (data.status !== 'DRAFT') throw new Error('对账单状态已变化，仅草稿允许编辑')
     Object.assign(formData, {
       id: data.id,
       reconciliationNo: data.reconciliationNo,
+      projectId: normalizePositiveLong(data.projectId, '项目'),
+      projectName: formatBusinessName(data.projectName, data.projectId),
       orderId: normalizePositiveLong(data.orderId, '外协订单'),
+      orderNo: data.orderNo || '单号不可用',
+      finalPayableAmount: data.finalPayableAmount == null ? null : String(data.finalPayableAmount),
       adjustmentAmount: data.adjustmentAmount || '0.00',
       adjustmentReason:
         data.charges?.find((item) => item.chargeType === 'OTHER_ADJUSTMENT')?.remark || '',
@@ -885,9 +938,9 @@ const openUpdate = async (row: ProjectOutsourcingReconciliationVO) => {
       remark: data.remark || ''
     })
   } catch (error) {
-    formErrorMessage.value = error instanceof Error ? error.message : '对账草稿加载失败，请重试'
+    if (isActive()) formErrorMessage.value = error instanceof Error ? error.message : '对账草稿加载失败，请重试'
   } finally {
-    formLoading.value = false
+    if (isActive()) formLoading.value = false
   }
 }
 const retryForm = () => {
@@ -911,14 +964,19 @@ const validateFormData = async () => {
   formData.remark = normalizeOutsourcingRemark(formData.remark, {
     required: formMode.value === 'create'
   })
-  formData.adjustmentAmount = formData.adjustmentAmount.trim() || '0.00'
-  if (!/^[+-]?\d+(?:\.\d{1,2})?$/.test(formData.adjustmentAmount)) {
-    throw new Error('调整金额最多保留 2 位小数')
-  }
-  if (!isZeroDecimal(formData.adjustmentAmount)) {
-    formData.adjustmentReason = normalizeActionReason(formData.adjustmentReason)
-  } else if (formData.adjustmentReason.trim()) {
-    formData.adjustmentReason = normalizeActionReason(formData.adjustmentReason)
+  if (formData.finalPayableAmount != null) {
+    formData.finalPayableAmount = formData.finalPayableAmount.trim()
+    if (!/^\d{1,16}(?:\.\d{1,2})?$/.test(formData.finalPayableAmount)) {
+      throw new Error('最终含税应付金额须为非负数，最多 16 位整数和 2 位小数')
+    }
+  } else {
+    formData.adjustmentAmount = formData.adjustmentAmount.trim() || '0.00'
+    if (!/^[+-]?\d+(?:\.\d{1,2})?$/.test(formData.adjustmentAmount)) {
+      throw new Error('调整金额最多保留 2 位小数')
+    }
+    if (!isZeroDecimal(formData.adjustmentAmount) || formData.adjustmentReason.trim()) {
+      formData.adjustmentReason = normalizeActionReason(formData.adjustmentReason)
+    }
   }
   if (formData.losses.length) throw new Error('外协维修不允许登记损耗')
 }
@@ -936,15 +994,16 @@ const submitForm = async () => {
     formData.requestId = draftRequestIds.get()
     const common = {
       requestId: formData.requestId,
-      losses: formData.losses.length ? formData.losses : undefined,
-      adjustmentAmount: formData.adjustmentAmount,
-      adjustmentReason: formData.adjustmentReason || undefined
+      losses: formData.losses.length ? formData.losses : undefined
     }
+    const finalPayableAmount = formData.finalPayableAmount
     if (formMode.value === 'create') {
+      if (finalPayableAmount == null) throw new Error('请输入最终含税应付金额')
       await ProjectOutsourcingReconciliationApi.createReconciliation({
         reconciliationNo: formData.reconciliationNo,
         orderId: formData.orderId,
         remark: formData.remark,
+        finalPayableAmount,
         ...common
       })
     } else {
@@ -953,7 +1012,10 @@ const submitForm = async () => {
         id: formData.id,
         remark: formData.remark || undefined,
         ...common,
-        losses: common.losses
+        ...(finalPayableAmount == null ? {
+          adjustmentAmount: formData.adjustmentAmount,
+          adjustmentReason: formData.adjustmentReason || undefined
+        } : { finalPayableAmount })
       })
     }
     message.success('对账草稿已保存')

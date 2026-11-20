@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.project.service.config.ProjectCustomIndexService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -24,6 +25,7 @@ import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
+import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.INTERNAL_SERVER_ERROR;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_CODE_DUPLICATE;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_NOT_EXISTS;
 
@@ -34,6 +36,7 @@ public class ProjectMaterialServiceImpl implements ProjectMaterialService {
 
     private static final String OBJECT_CODE = "project_material";
     private static final int REASON_MAX_LENGTH = 500;
+    private static final BigDecimal MAX_SAFE_STOCK = new BigDecimal("99999999999999");
 
     @Resource
     private ProjectMaterialMapper projectMaterialMapper;
@@ -47,6 +50,9 @@ public class ProjectMaterialServiceImpl implements ProjectMaterialService {
     public Long createMaterial(ProjectMaterialSaveReqVO createReqVO) {
         validateStockUnchanged(createReqVO.getCurrentStock(), BigDecimal.ZERO);
         validateStockUnchanged(createReqVO.getAvailableStock(), BigDecimal.ZERO);
+        if (createReqVO.getSafeStock() != null) {
+            validateSafeStock(createReqVO.getSafeStock());
+        }
         validateMaterialCodeUnique(null, createReqVO.getMaterialCode());
         ProjectMaterialDO material = BeanUtils.toBean(createReqVO, ProjectMaterialDO.class);
         material.setCurrentStock(BigDecimal.ZERO);
@@ -63,14 +69,47 @@ public class ProjectMaterialServiceImpl implements ProjectMaterialService {
         ProjectMaterialDO before = validateMaterialExistsForUpdate(updateReqVO.getId());
         validateStockUnchanged(updateReqVO.getCurrentStock(), before.getCurrentStock());
         validateStockUnchanged(updateReqVO.getAvailableStock(), before.getAvailableStock());
+        BigDecimal safeStock = updateReqVO.getSafeStock();
+        if (safeStock != null && before.getSafeStock() != null && safeStock.compareTo(before.getSafeStock()) == 0) {
+            // 历史小数原值继续有效，编辑其他档案字段时不重新写入。
+            safeStock = null;
+        }
+        if (safeStock != null) {
+            validateSafeStock(safeStock);
+        }
         validateMaterialCodeUnique(updateReqVO.getId(), updateReqVO.getMaterialCode());
         ProjectMaterialDO updateObj = BeanUtils.toBean(updateReqVO, ProjectMaterialDO.class);
         // 库存只由首次初始化、出入库记账修改，档案保存不写回客户端的库存快照。
         updateObj.setCurrentStock(null);
         updateObj.setAvailableStock(null);
+        updateObj.setSafeStock(safeStock);
         int updated = projectMaterialMapper.updateById(updateObj);
         if (updated != 1) throw persistenceWriteFailure("update material", updated, 1);
         projectCustomIndexService.refreshIndex(OBJECT_CODE, updateReqVO.getId(), updateReqVO.getCustomData());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateSafeStock(Long id, BigDecimal safeStock) {
+        validateSafeStock(safeStock);
+        try {
+            ProjectMaterialDO material = projectMaterialMapper.selectByIdForUpdate(id);
+            if (material == null) {
+                log.warn("安全库存设置失败：物料不存在或无权访问，物料编号={}", id);
+                throw new ServiceException(MATERIAL_NOT_EXISTS.getCode(), "安全库存设置失败：物料不存在或无权访问");
+            }
+            if (material.getSafeStock() != null && safeStock.compareTo(material.getSafeStock()) == 0) {
+                return;
+            }
+            int updated = projectMaterialMapper.updateById(ProjectMaterialDO.builder().id(id).safeStock(safeStock).build());
+            if (updated != 1) {
+                log.error("安全库存设置失败：更新的物料行数不符合预期，物料编号={}，行数={}", id, updated);
+                throw new ServiceException(INTERNAL_SERVER_ERROR.getCode(), "安全库存设置失败：未保存，请刷新后重试");
+            }
+        } catch (DataAccessException error) {
+            log.error("安全库存设置失败：数据库访问异常，物料编号={}", id, error);
+            throw new ServiceException(INTERNAL_SERVER_ERROR.getCode(), "安全库存设置失败：暂时无法保存，请稍后重试");
+        }
     }
 
     @Override
@@ -99,6 +138,15 @@ public class ProjectMaterialServiceImpl implements ProjectMaterialService {
     private void validateStockUnchanged(BigDecimal requested, BigDecimal current) {
         if (requested != null && (current == null || requested.compareTo(current) != 0)) {
             String message = "物料保存失败：库存只能通过首次初始化或出入库变更";
+            log.warn(message);
+            throw new ServiceException(BAD_REQUEST.getCode(), message);
+        }
+    }
+
+    private void validateSafeStock(BigDecimal value) {
+        if (value == null || value.signum() < 0 || value.compareTo(MAX_SAFE_STOCK) > 0
+                || value.stripTrailingZeros().scale() > 0) {
+            String message = "安全库存设置失败：请输入最多14位的非负整数";
             log.warn(message);
             throw new ServiceException(BAD_REQUEST.getCode(), message);
         }

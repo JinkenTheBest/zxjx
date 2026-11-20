@@ -123,6 +123,45 @@ class ProjectPurchasePricingServiceTest {
         verify(logs).createOperationLog(argThat(log -> new BigDecimal("2.47").equals(log.getAfterSnapshot().get("amount"))));
         verify(tasks,never()).approveTask(any(),any());
     }
+    @Test void authorizedPricingStoresOnlyManualDetailsAndPriceAndAuditsBothSnapshots() {
+        ProjectPlanPurchaseItemDO manual = rows.get(0);
+        manual.setManualMaterial(true);
+        manual.setMaterialName("轴承");
+        manual.setSpecModel("6205");
+        manual.setUnit("件");
+        ProjectPurchasePricingReqVO req = request("1.23456789", "0.01");
+        ProjectPurchasePricingReqVO.Item first = req.getItems().get(0);
+        first.setMaterialName(" 深沟球轴承 ");
+        first.setSpecModel("6205-2RS");
+        first.setUnit("套");
+
+        service.savePricing(1L, 2L, req);
+
+        verify(items).updateById(argThat((ProjectPlanPurchaseItemDO row) -> row.getId().equals(11L)
+                && "深沟球轴承".equals(row.getMaterialName()) && "6205-2RS".equals(row.getSpecModel()) && "套".equals(row.getUnit())
+                && new BigDecimal("1.23456789").equals(row.getUnitPrice()) && row.getQty() == null
+                && row.getMaterialId() == null && row.getManualMaterial() == null && row.getOwnerType() == null));
+        verify(runtime).setVariable("instance", "amount", new BigDecimal("3.72"));
+        verify(logs).createOperationLog(argThat(log -> log.getBeforeSnapshot().get("materialDetails").toString().contains("specModel=6205,")
+                && log.getAfterSnapshot().get("materialDetails").toString().contains("specModel=6205-2RS,")));
+    }
+
+    @Test void rejectsBlankManualPricingFieldsBeforeAnyWrite() {
+        rows.get(1).setManualMaterial(true);
+        ProjectPurchasePricingReqVO req = request("1", "1");
+        req.getItems().get(1).setMaterialName("轴承");
+        req.getItems().get(1).setUnit("套");
+
+        invalidRows(req);
+    }
+
+    @Test void rejectsLegacyMaterialEditsAtPricing() {
+        ProjectPurchasePricingReqVO req = request("1", "1");
+        req.getItems().get(0).setMaterialName("轴承");
+
+        invalidRows(req);
+    }
+
     @Test void missingSqlRowFailsBeforeVariableWrite() { when(items.updateById(any(ProjectPlanPurchaseItemDO.class))).thenReturn(0); assertThrows(ServiceException.class,()->service.savePricing(1L,2L,request("1","1"))); verifyNoInteractions(runtime); }
     @Test void acceptsPersistedIntegerScaleAndUsesStoredQuantity() { rows.get(0).setQty(new BigDecimal("3.0000")); service.savePricing(1L,2L,request("1.23","0.01")); verify(runtime).setVariable("instance","amount",new BigDecimal("3.71")); }
     @Test void decimalStoredQuantityWritesNothing() { rows.get(0).setQty(new BigDecimal("0.125")); invalidRows(request("1","1")); }

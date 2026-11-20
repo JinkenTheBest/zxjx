@@ -27,6 +27,8 @@ public interface ProjectOutsourcingIssueService {
 
     ProjectOutsourcingIssueDetailDTO getIssueDetail(Long id);
 
+    List<String> getFractionalOrderItemIds(Long orderId);
+
     List<ProjectOutsourcingIssueItemDO> getIssueItems(Long issueId);
 
     PageResult<ProjectOutsourcingIssueDO> getIssuePage(ProjectOutsourcingIssuePageDTO request);

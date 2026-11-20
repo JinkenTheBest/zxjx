@@ -39,6 +39,9 @@ public class ProjectOutsourcingReconciliationDedupCoordinator {
                 request.getLosses(), request.getAdjustmentAmount(), request.getAdjustmentReason(), operatorUserId);
         value.put("reconciliationNo", request.getReconciliationNo());
         value.put("orderId", request.getOrderId());
+        if (request.getFinalPayableAmount() != null) {
+            value.put("finalPayableAmount", request.getFinalPayableAmount());
+        }
         return begin(request.getRequestId(), "CREATE_RECONCILIATION", null,
                 requestHasher.hash(value), "DRAFT");
     }
@@ -48,6 +51,9 @@ public class ProjectOutsourcingReconciliationDedupCoordinator {
         Map<String, Object> value = draftHash("UPDATE_RECONCILIATION", request.getRemark(),
                 request.getLosses(), request.getAdjustmentAmount(), request.getAdjustmentReason(), operatorUserId);
         value.put("reconciliationId", request.getId());
+        if (request.getFinalPayableAmount() != null) {
+            value.put("finalPayableAmount", request.getFinalPayableAmount());
+        }
         return begin(request.getRequestId(), "UPDATE_RECONCILIATION", request.getId(),
                 requestHasher.hash(value), "DRAFT");
     }

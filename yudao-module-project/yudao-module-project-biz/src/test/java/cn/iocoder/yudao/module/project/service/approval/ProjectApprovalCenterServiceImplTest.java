@@ -311,10 +311,10 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void testGetTaskDetail_returnsMaterialVersionChain() {
+    void testGetTaskDetail_returnsMaterialVersionChainAndLatestApprovalStatus() {
         Long userId = 10L;
         when(materialRequisitionService.validateMaterialRequisition(200L))
-                .thenReturn(ProjectMaterialRequisitionDO.builder().id(200L).build());
+                .thenReturn(ProjectMaterialRequisitionDO.builder().id(200L).approvalStatus("approved").build());
         when(materialRequisitionService.getMaterialRequisitionItemList(200L))
                 .thenReturn(Collections.emptyList());
         when(materialResponseAssembler.fill(any(cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialRequisitionRespVO.class)))
@@ -340,7 +340,7 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
                         .latestFlag(true)
                         .requisitionNo("LL-002")
                         .projectId(21L)
-                        .approvalStatus("processing")
+                        .approvalStatus("approved")
                         .processInstanceId("process-2")
                         .build(),
                 ProjectMaterialRequisitionDO.builder()
@@ -369,12 +369,13 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
                 "process-2", "task-2");
 
         assertEquals("material_requisition", result.getApplication().getApplicationType());
+        assertEquals("approved", result.getApplication().getApprovalStatus());
         assertEquals(2, result.getVersionChain().size());
         assertEquals(200L, result.getVersionChain().get(0).getApplicationId());
         assertEquals("LL-002", result.getVersionChain().get(0).getApplicationNo());
         assertEquals(2, result.getVersionChain().get(0).getVersionNo());
         assertEquals(Boolean.TRUE, result.getVersionChain().get(0).getLatestFlag());
-        assertEquals("processing", result.getVersionChain().get(0).getApprovalStatus());
+        assertEquals("approved", result.getVersionChain().get(0).getApprovalStatus());
         assertEquals(180L, result.getVersionChain().get(1).getApplicationId());
         assertEquals(Boolean.FALSE, result.getVersionChain().get(1).getLatestFlag());
         assertEquals(aiResult.getBizType(), result.getAiResult().getBizType());

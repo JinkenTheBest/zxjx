@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostLedgerMapper;
-import cn.iocoder.yudao.module.project.dal.mysql.receipt.ProjectReceiptRecordMapper;
 import cn.iocoder.yudao.module.project.service.customer.ProjectCustomerAssociationService;
 import static org.mockito.Mockito.*;
 import java.math.BigDecimal;
@@ -39,7 +38,6 @@ class ProjectDashboardMonthlyCostTest {
     @Test void serviceReadsOnlySelectedNaturalMonth() {
         ProjectBaseMapper projects=mock(ProjectBaseMapper.class);
         ProjectCostLedgerMapper costs=mock(ProjectCostLedgerMapper.class);
-        ProjectReceiptRecordMapper receipts=mock(ProjectReceiptRecordMapper.class);
         ProjectCustomerAssociationService customers=mock(ProjectCustomerAssociationService.class);
         ProjectBaseDO project=ProjectBaseDO.builder().id(1L).customerId(5L).customerName("客户").build();
         when(projects.selectListForDashboardSummary()).thenReturn(java.util.Collections.singletonList(project));
@@ -48,7 +46,6 @@ class ProjectDashboardMonthlyCostTest {
         ProjectDashboardServiceImpl service=new ProjectDashboardServiceImpl();
         ReflectionTestUtils.setField(service,"projectBaseMapper",projects);
         ReflectionTestUtils.setField(service,"projectCostLedgerMapper",costs);
-        ReflectionTestUtils.setField(service,"projectReceiptRecordMapper",receipts);
         ReflectionTestUtils.setField(service,"customerAssociationService",customers);
         ProjectDashboardMonthlyCutoffRespVO result=service.getMonthlyCutoff(LocalDate.of(2026,10,12));
         assertEquals(0, result.getMonthlyProjectCostAmount().compareTo(new BigDecimal("12")));

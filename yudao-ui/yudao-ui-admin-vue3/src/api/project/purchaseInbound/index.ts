@@ -15,6 +15,7 @@ export interface PurchaseSourceOwner {
   id?: string
   ownerType: PurchaseOwnerType
   projectName: string
+  fullyReceived?: boolean | null
 }
 export interface PurchaseInboundItem {
   id?: string
@@ -47,6 +48,9 @@ export interface PurchaseInbound {
   planApprovalId: string
   planNo?: string
   inboundDate: string
+  confirmUserId?: string | number | null
+  confirmUserName?: string | null
+  confirmTime?: string | number | number[] | null
   remark?: string
   status?: string
   batchStatus?: 'NOT_CONFIRMED' | 'RECORDED' | 'NO_BATCH_RECORD'
@@ -100,9 +104,9 @@ const saveData = (data: PurchaseInbound) => {
 }
 export const PurchaseInboundApi = {
   page: (params: { pageNo: number; pageSize: number; warehouseId?: string; projectId?: string; inboundNo?: string; status?: string }) => request.get<PageResult<PurchaseInbound[]>>({ url: `${url}/page`, params }),
-  get: async (id: string): Promise<PurchaseInbound> => {
+  get: async (id: string, suppressBusinessError = false): Promise<PurchaseInbound> => {
     const node = '采购入库详情加载失败'
-    const data = await request.get<PurchaseInbound>({ url: `${url}/get`, params: { id } })
+    const data = await request.get<PurchaseInbound>({ url: `${url}/get`, params: { id }, suppressBusinessError })
     if (!data || !Array.isArray(data.items)) throw new Error(`${node}：返回明细无效`)
     requireOwner(data.ownerType, node)
     if (data.ownerType === 'COMPANY' && data.projectId != null) throw new Error(`${node}：公司归属不应包含项目`)
@@ -119,10 +123,13 @@ export const PurchaseInboundApi = {
       return { id: readId(item.id, node), planNo: item.planNo }
     }), total: data.total }
   },
-  planProjects: async (planApprovalId: string, ownerType: PurchaseOwnerType): Promise<PurchaseSourceOwner[]> => {
+  planProjects: async (planApprovalId: string, ownerType: PurchaseOwnerType, includeReceiptStatus = false): Promise<PurchaseSourceOwner[]> => {
     const node = '采购归属加载失败'
     requireOwner(ownerType, node)
-    const data = await request.get<PurchaseSourceOwner[]>({ url: `${url}/plan-projects`, params: { planApprovalId, ownerType } })
+    const data = await request.get<PurchaseSourceOwner[]>({
+      url: `${url}/plan-projects`,
+      params: { planApprovalId, ownerType, ...(includeReceiptStatus && ownerType === 'PROJECT' ? { includeReceiptStatus: true } : {}) }
+    })
     if (!Array.isArray(data)) throw new Error(`${node}：归属数据无效`)
     return data.filter(item => item.ownerType === ownerType).map(item => ({ ...item, ...(ownerType === 'PROJECT' ? { id: readId(item.id, node) } : {}) }))
   },

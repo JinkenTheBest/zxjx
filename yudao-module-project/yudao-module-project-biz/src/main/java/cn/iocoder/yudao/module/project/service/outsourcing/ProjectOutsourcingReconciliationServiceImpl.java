@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.project.service.outsourcing.policy.ProjectOutsourcingVirtualFlowPolicy;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingCommandDedupDO;
@@ -36,6 +37,7 @@ import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcin
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReconciliationDetailDTO;
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReconciliationLossDTO;
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReconciliationPageDTO;
+import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReconciliationReceiptSnapshotDTO;
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReconciliationUpdateDTO;
 import cn.iocoder.yudao.module.project.service.outsourcing.policy.ProjectOutsourcingReconciliationPolicy;
 import cn.iocoder.yudao.module.project.service.outsourcing.policy.ProjectOutsourcingSettlementCalculator;
@@ -44,6 +46,8 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
+import com.fasterxml.jackson.core.type.TypeReference;
+import lombok.extern.slf4j.Slf4j;
 
 import javax.annotation.Resource;
 import java.math.BigDecimal;
@@ -66,6 +70,7 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCI
 
 @Service
 @Validated
+@Slf4j
 public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutsourcingReconciliationService {
 
     private static final String OBJECT_CODE = "project_outsourcing_reconciliation";
@@ -100,6 +105,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
     @Resource private ProjectStatsService projectStatsService;
     @Resource private ProjectOutsourcingReconciliationPolicy reconciliationPolicy;
     @Resource private ProjectOutsourcingReconciliationSnapshotAssembler snapshotAssembler;
+    @Resource private ProjectOutsourcingReconciliationReceiptSnapshotService receiptSnapshotService;
     @Resource private ProjectOutsourcingStatePolicy statePolicy;
     @Resource private ProjectOperationLogService operationLogService;
 
@@ -113,6 +119,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
             requireVisible(command.getResultId());
             return command.getResultId();
         }
+        reconciliationPolicy.requireFinalPayableAmount(request.getFinalPayableAmount());
         if (reconciliationMapper.selectByReconciliationNo(request.getReconciliationNo()) != null) {
             throw exception(OUTSOURCING_RECONCILIATION_NO_DUPLICATE);
         }
@@ -126,6 +133,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
                 .serviceGrossAmount(ZERO_MONEY).serviceNetAmount(ZERO_MONEY).serviceTaxAmount(ZERO_MONEY)
                 .companyLossCost(ZERO_MONEY).vendorLossDeduction(ZERO_MONEY)
                 .adjustmentAmount(request.getAdjustmentAmount()).payableAmount(ZERO_MONEY)
+                .finalPayableAmount(request.getFinalPayableAmount())
                 .remark(request.getRemark()).build();
         reconciliation.setTenantId(TenantContextHolder.getRequiredTenantId());
         try {
@@ -163,6 +171,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         ProjectOutsourcingReconciliationDO reconciliation = requireLocked(request.getId());
         reconciliationPolicy.requireSameContext(visible, reconciliation, order);
         reconciliationPolicy.requireDraft(reconciliation);
+        reconciliationPolicy.requireSameAmountMode(reconciliation, request.getFinalPayableAmount());
         reconciliationPolicy.requireDraftableOrder(order);
         List<ProjectOutsourcingOrderItemDO> orderItems = orderItemMapper.selectListByOrderIdForUpdate(order.getId());
         requireNoLosses(request.getLosses());
@@ -179,6 +188,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
                 reconciliation, oldLosses, oldCharges, snapshots);
         reconciliation.setRemark(request.getRemark());
         reconciliation.setAdjustmentAmount(request.getAdjustmentAmount());
+        reconciliation.setFinalPayableAmount(request.getFinalPayableAmount());
         requireSingleRow(reconciliationMapper.updateById(reconciliation));
         requireExactRows(chargeMapper.deleteByReconciliationId(reconciliation.getId()), oldCharges.size());
         requireExactRows(lossMapper.deleteByReconciliationId(reconciliation.getId()), oldLosses.size());
@@ -262,8 +272,19 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         String adjustmentReason = reconciliationPolicy.requireDraftAdjustment(
                 reconciliation.getAdjustmentAmount(), draftCharges);
 
-        Map<Long, BigDecimal> receiptQuantities = receiptItemMapper
-                .sumConfirmedNetQuantityByOrderItemIdsForUpdate(itemIds(orderItems, null));
+        List<ProjectOutsourcingReconciliationReceiptSnapshotDTO> receiptSnapshots =
+                reconciliation.getFinalPayableAmount() == null ? null
+                        : receiptSnapshotService.freeze(reconciliation.getProjectId(), order.getId());
+        Map<Long, BigDecimal> receiptQuantities = new LinkedHashMap<>();
+        if (receiptSnapshots == null) {
+            receiptQuantities = receiptItemMapper.sumConfirmedNetQuantityByOrderItemIdsForUpdate(itemIds(orderItems, null));
+        } else {
+            for (ProjectOutsourcingReconciliationReceiptSnapshotDTO receipt : receiptSnapshots) {
+                for (ProjectOutsourcingReconciliationReceiptSnapshotDTO.Item item : receipt.getItems()) {
+                    receiptQuantities.merge(item.getOrderItemId(), item.getQuantity(), BigDecimal::add);
+                }
+            }
+        }
         ProjectOutsourcingRepairSettlementPlanner.Plan plan = repairSettlementPlanner.prepare(
                 reconciliation, orderItems, repairQuantityService.issued(orderItems), receiptQuantities, adjustmentReason);
         ProjectOutsourcingSettlementCalculator.Summary summary = plan.getSummary();
@@ -277,10 +298,16 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         projectStatsService.recalculateProjectCost(reconciliation.getProjectId());
 
         LocalDateTime confirmedAt = LocalDateTime.now();
-        requireSingleRow(reconciliationMapper.markConfirmed(reconciliationId,
-                summary.getServiceGrossAmount(), summary.getServiceNetAmount(), summary.getServiceTaxAmount(),
-                summary.getCompanyLossCost(), summary.getVendorLossDeduction(), summary.getPayableAmount(),
-                action.getRequestId(), operatorUserId, confirmedAt));
+        int confirmedRows = receiptSnapshots == null
+                ? reconciliationMapper.markConfirmed(reconciliationId,
+                        summary.getServiceGrossAmount(), summary.getServiceNetAmount(), summary.getServiceTaxAmount(),
+                        summary.getCompanyLossCost(), summary.getVendorLossDeduction(), summary.getPayableAmount(),
+                        action.getRequestId(), operatorUserId, confirmedAt)
+                : reconciliationMapper.markConfirmedWithReceiptSnapshot(reconciliationId,
+                        summary.getServiceGrossAmount(), summary.getServiceNetAmount(), summary.getServiceTaxAmount(),
+                        summary.getCompanyLossCost(), summary.getVendorLossDeduction(), summary.getPayableAmount(),
+                        action.getRequestId(), operatorUserId, confirmedAt, JsonUtils.toJsonString(receiptSnapshots));
+        requireSingleRow(confirmedRows);
         transitionOrderToReconciled(order);
         reconciliation.setStatus(CONFIRMED);
         List<ProjectOutsourcingReconciliationLossDO> persistedLosses =
@@ -361,6 +388,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         List<ProjectOutsourcingOrderItemDO> orderItems = orderItemMapper.selectListByOrderId(order.getId());
         List<ProjectOutsourcingReconciliationLossDO> losses =
                 lossMapper.selectListByReconciliationId(id);
+        List<ProjectOutsourcingReconciliationReceiptSnapshotDTO> receiptSnapshots = readReceiptSnapshots(reconciliation);
         // 原费用与反向费用均限定本单来源 ID，沿用租户和项目数据权限。
         List<ProjectCostLedgerDO> costLedgers = new ArrayList<>(
                 costLedgerMapper.selectListBySource(COST_SOURCE_TYPE, id));
@@ -371,7 +399,8 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
                 .charges(chargeMapper.selectListByReconciliationId(id))
                 .losses(losses)
                 .cancelSnapshots(cancelSnapshotMapper.selectListByReconciliationId(id))
-                .inputQuantityFacts(buildInputQuantityFacts(order.getOrderType(), orderItems, losses))
+                .receiptSnapshots(receiptSnapshots)
+                .inputQuantityFacts(buildInputQuantityFacts(order.getOrderType(), orderItems, losses, receiptSnapshots))
                 .lossAllocations(virtualAllocationMapper.selectListByOutflow(BUSINESS_TYPE, id))
                 .stockLedgers(stockLedgerMapper.selectListByBiz(BUSINESS_TYPE, id))
                 .costLedgers(costLedgers)
@@ -405,18 +434,27 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
 
     private List<ProjectOutsourcingReconciliationDetailDTO.InputQuantityFact> buildInputQuantityFacts(
             String orderType, List<ProjectOutsourcingOrderItemDO> orderItems,
-            List<ProjectOutsourcingReconciliationLossDO> losses) {
+            List<ProjectOutsourcingReconciliationLossDO> losses,
+            List<ProjectOutsourcingReconciliationReceiptSnapshotDTO> receiptSnapshots) {
         List<Long> inputIds = itemIds(orderItems, "INPUT");
         Map<Long, BigDecimal> issuedByItem = new LinkedHashMap<>();
-        for (ProjectOutsourcingIssueItemDO item
-                : issueItemMapper.selectConfirmedItemsByOrderItemIds(inputIds)) {
-            issuedByItem.merge(item.getOrderItemId(), item.getQuantity(), BigDecimal::add);
-        }
         Map<Long, Map<String, BigDecimal>> receiptByItemAndType = new LinkedHashMap<>();
-        for (ProjectOutsourcingReceiptItemDO item
-                : receiptItemMapper.selectConfirmedItemsByOrderItemIds(itemIds(orderItems, null))) {
-            receiptByItemAndType.computeIfAbsent(item.getOrderItemId(), ignored -> new LinkedHashMap<>())
-                    .merge(item.getItemType(), item.getQuantity(), BigDecimal::add);
+        if (receiptSnapshots == null) {
+            for (ProjectOutsourcingIssueItemDO item : issueItemMapper.selectConfirmedItemsByOrderItemIds(inputIds)) {
+                issuedByItem.merge(item.getOrderItemId(), item.getQuantity(), BigDecimal::add);
+            }
+            for (ProjectOutsourcingReceiptItemDO item
+                    : receiptItemMapper.selectConfirmedItemsByOrderItemIds(itemIds(orderItems, null))) {
+                receiptByItemAndType.computeIfAbsent(item.getOrderItemId(), ignored -> new LinkedHashMap<>())
+                        .merge(item.getItemType(), item.getQuantity(), BigDecimal::add);
+            }
+        } else {
+            for (ProjectOutsourcingReconciliationReceiptSnapshotDTO receipt : receiptSnapshots) {
+                for (ProjectOutsourcingReconciliationReceiptSnapshotDTO.Item item : receipt.getItems()) {
+                    receiptByItemAndType.computeIfAbsent(item.getOrderItemId(), ignored -> new LinkedHashMap<>())
+                            .merge(item.getItemType(), item.getQuantity(), BigDecimal::add);
+                }
+            }
         }
         Map<Long, Long> repairedOutputByInput = new LinkedHashMap<>();
         for (ProjectOutsourcingOrderItemDO item : orderItems) {
@@ -440,19 +478,38 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
             Map<String, BigDecimal> repairedOutputReceipts = repairedOutputId == null
                     ? Collections.emptyMap()
                     : receiptByItemAndType.getOrDefault(repairedOutputId, Collections.emptyMap());
+            BigDecimal unrepaired = inputReceipts.getOrDefault("UNUSED_INPUT_RETURN", ZERO_QUANTITY);
+            BigDecimal repaired = "REPAIR".equals(orderType)
+                    ? repairedOutputReceipts.getOrDefault("REPAIRED_RETURN", ZERO_QUANTITY) : ZERO_QUANTITY;
             result.add(ProjectOutsourcingReconciliationDetailDTO.InputQuantityFact.builder()
                     .orderItemId(inputId)
-                    .netIssuedQuantity(issuedByItem.getOrDefault(inputId, ZERO_QUANTITY))
+                    // 确认时发出量已逐行核对等于全部返回量，冲销后仍展示该历史数量。
+                    .netIssuedQuantity(receiptSnapshots == null ? issuedByItem.getOrDefault(inputId, ZERO_QUANTITY)
+                            : repaired.add(unrepaired))
                     .netConsumedQuantity(inputReceipts.getOrDefault("INPUT_CONSUMPTION", ZERO_QUANTITY))
-                    .netUnusedReturnQuantity(inputReceipts.getOrDefault("UNUSED_INPUT_RETURN", ZERO_QUANTITY))
-                    .netRepairedReturnQuantity("REPAIR".equals(orderType)
-                            ? repairedOutputReceipts.getOrDefault("REPAIRED_RETURN", ZERO_QUANTITY)
-                            : ZERO_QUANTITY)
+                    .netUnusedReturnQuantity(unrepaired)
+                    .netRepairedReturnQuantity(repaired)
                     .companyLossQuantity(companyLossByItem.getOrDefault(inputId, ZERO_QUANTITY))
                     .vendorLossQuantity(vendorLossByItem.getOrDefault(inputId, ZERO_QUANTITY))
                     .build());
         }
         return result;
+    }
+
+    private List<ProjectOutsourcingReconciliationReceiptSnapshotDTO> readReceiptSnapshots(
+            ProjectOutsourcingReconciliationDO reconciliation) {
+        if (reconciliation.getFinalPayableAmount() == null || DRAFT.equals(reconciliation.getStatus())) {
+            return null;
+        }
+        String json = reconciliation.getReceiptSnapshotJson();
+        List<ProjectOutsourcingReconciliationReceiptSnapshotDTO> snapshots = json == null ? null
+                : JsonUtils.parseObjectQuietly(json,
+                        new TypeReference<List<ProjectOutsourcingReconciliationReceiptSnapshotDTO>>() { });
+        if (snapshots == null) {
+            log.error("外协对账详情读取失败：对账单{}缺失或无法解析已确认收货快照", reconciliation.getId());
+            throw exception(OUTSOURCING_PERSISTENCE_FAILED);
+        }
+        return snapshots;
     }
 
     private void persistCharges(List<ProjectOutsourcingReconciliationChargeDO> charges) {

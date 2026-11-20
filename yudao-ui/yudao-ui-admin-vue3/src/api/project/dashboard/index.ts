@@ -10,11 +10,9 @@ export interface DashboardSummary {
   todoApprovalCount: number
   todayWorkReportCount: number
   totalContractAmount: number
-  totalReceivedAmount: number
-  unreceivedAmount: number
   totalCostAmount: number
   totalProfitAmount: number
-  averageProfitRate: number
+  averageProfitRate: number | string | null
   averageProgressPercent: number
 }
 
@@ -34,12 +32,6 @@ export interface ProjectRankResult {
 export interface ProjectStatusResult {
   totalProjectCount: number
   statusDistributionList: Array<{ status: string; count: number }>
-}
-
-export interface ReceiptTrendResult {
-  totalReceiptAmount: number
-  totalReceiptCount: number
-  trendList: Array<{ receiptDate: string; receiptAmount: number; receiptCount: number }>
 }
 
 export interface WarningItem {
@@ -85,7 +77,6 @@ export const ProjectDashboardApi = {
   getSummary: () => get<DashboardSummary>('summary'),
   getProjectStatus: () => get<ProjectStatusResult>('project-status'),
   getProjectRank: () => get<ProjectRankResult>('project-rank'),
-  getReceiptTrend: () => get<ReceiptTrendResult>('receipt-trend'),
   getWarningList: () => get<WarningResult>('warning-list'),
   getOverdueProjects: () => get<OverdueResult>('overdue-projects'),
   getCostStructure: () => get<CostStructureResult>('cost-structure')

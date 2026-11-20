@@ -7,7 +7,7 @@ import { onBackPress, onLoad } from '@dcloudio/uni-app'
 
 import {
   createProject, getCustomers, getProject, getProjectPage,
-  updateProject, type Project, type ProjectSave, type SimpleOption
+  updateProject, type Project, type ProjectSave, type ProjectUpdate, type SimpleOption
 } from '@/api/projectProcess'
 import BusinessPager from '@/components/BusinessPager.vue'
 import BusinessPicker, { type PickerOption } from '@/components/BusinessPicker.vue'
@@ -21,13 +21,14 @@ import { navigateTo, replaceWith } from '@/platform/navigation'
 import { useProjectLeaveGuard } from '@/platform/useProjectLeaveGuard'
 
 type Mode = 'list' | 'form'
-type ProjectForm = ProjectSave & { customEntries: CustomFieldEntry[] }
+type ProjectForm = ((ProjectSave & { id?: never }) | (ProjectUpdate & Pick<ProjectSave, 'productQty'>))
+  & { customEntries: CustomFieldEntry[] }
 type ProjectFormField = 'projectName' | 'customerId' | 'productQty' | 'planFinishDate'
 const PAGE_SIZE = 10
 const mode = ref<Mode>('list'), rows = ref<Project[]>([]), total = ref(0), pageNo = ref(1), keyword = ref('')
 const loading = ref(false), saving = ref(false), error = ref(''), formError = ref('')
 const fieldError = ref<{ field: ProjectFormField; message: string }>()
-const customers = ref<SimpleOption[]>([]), quantityLocked = ref(false)
+const customers = ref<SimpleOption[]>([])
 const blank = (): ProjectForm => ({ projectName: '', projectType: 'REPAIR', customerId: '', productQty: '1', productUnit: '台', status: 'opened', returnToFactoryDate: null, customEntries: [] })
 const form = ref<ProjectForm>(blank())
 const originalProjectDates = ref<Pick<ProjectForm, 'startDate' | 'planFinishDate'>>({})
@@ -38,6 +39,7 @@ const can = (permission: string) => decidePermission(permission) === 'allowed'
 const allowed = computed(() => decidePermission('project:base:query'))
 const customerOptions = computed<PickerOption[]>(() => customers.value.map((item) => ({ label: item.name, value: item.id })))
 const projectTypes: PickerOption[] = [{ label: '维修', value: 'REPAIR' }, { label: '制作', value: 'PROCESS' }]
+const projectTypeLabel = computed(() => projectTypes.find(option => option.value === form.value.projectType)?.label || '未记录')
 const statuses: Record<string, string> = { opened: '已开单', technical_preparing: '技术准备中', technical_confirmed: '技术已确认', pending_dispatch: '待分派', dispatched: '已分派', producing: '生产中', pending_acceptance: '待验收', reworking: '返修中', pending_inbound: '待入库', partial_inbound: '部分入库', pending_outbound: '待发货', partial_outbound: '部分发货', delivered: '已发货', warranty: '售后/质保中', completed: '已完成', cancelled: '已取消', voided: '已作废' }
 
 const load = async () => {
@@ -51,7 +53,6 @@ const openCreate = async () => {
   fieldError.value = undefined
   originalProjectDates.value = {}
   form.value = blank()
-  quantityLocked.value = false
   await loadCustomers()
   formBaseline.value = JSON.stringify(form.value)
   mode.value = 'form'
@@ -61,13 +62,13 @@ const openEdit = async (id: string) => {
   formError.value = ''
   fieldError.value = undefined
   try {
-    const item = await getProject(id); await loadCustomers(); quantityLocked.value = item.processQuantityLocked === true
+    const item = await getProject(id); await loadCustomers()
     const contractAmount = String(item.contractAmount ?? '').trim()
     originalProjectDates.value = {
       startDate: formatDate(item.startDate, false).replace('—', '') || undefined,
       planFinishDate: formatDate(item.planFinishDate, false).replace('—', '') || undefined
     }
-    form.value = { id: item.id, projectName: item.projectName, projectType: item.projectType || 'REPAIR', customerId: item.customerId || '', productName: item.productName, specModel: item.specModel, productQty: String(item.productQty), productUnit: item.productUnit, status: 'opened', contractAmount: /^0+(?:\.0+)?$/.test(contractAmount) ? '' : contractAmount, returnToFactoryDate: formatDate(item.returnToFactoryDate, false).replace('—', '') || null, ...originalProjectDates.value, remark: item.remark, customEntries: toCustomEntries(item.customData) }
+    form.value = { id: item.id, projectName: item.projectName, projectType: item.projectType || undefined, customerId: item.customerId || '', productName: item.productName, specModel: item.specModel, productQty: String(item.productQty), productUnit: item.productUnit, status: 'opened', contractAmount: /^0+(?:\.0+)?$/.test(contractAmount) ? '' : contractAmount, returnToFactoryDate: formatDate(item.returnToFactoryDate, false).replace('—', '') || null, ...originalProjectDates.value, remark: item.remark, customEntries: toCustomEntries(item.customData) }
     formBaseline.value = JSON.stringify(form.value)
     mode.value = 'form'
   } catch (reason) { error.value = reason instanceof Error ? reason.message : '项目读取：加载失败' }
@@ -94,8 +95,10 @@ const save = async () => {
   formError.value = ''
   if (!form.value.projectName.trim()) return showFieldError('projectName', '请输入项目名称')
   if (!form.value.customerId) return showFieldError('customerId', '请选择客户')
-  const quantity = Number(form.value.productQty)
-  if (!Number.isFinite(quantity) || quantity <= 0) return showFieldError('productQty', '产品数量必须大于 0')
+  if (!form.value.id) {
+    const quantity = Number(form.value.productQty)
+    if (!Number.isFinite(quantity) || quantity <= 0) return showFieldError('productQty', '产品数量必须大于 0')
+  }
   const original = originalProjectDates.value
   const startDate = form.value.startDate || original.startDate
   const planFinishDate = form.value.planFinishDate || original.planFinishDate
@@ -107,8 +110,18 @@ const save = async () => {
   const contractAmount = String(form.value.contractAmount ?? '').trim()
   saving.value = true
   const { customEntries, ...values } = form.value
-  const data: ProjectSave = { ...values, contractAmount: contractAmount || undefined, returnToFactoryDate: values.returnToFactoryDate || null, startDate: values.startDate || undefined, planFinishDate: values.planFinishDate || undefined, projectName: form.value.projectName.trim(), customData: fromCustomEntries(customEntries) }
-  try { if (data.id) await updateProject(data as ProjectSave & { id: string }); else await createProject(data); uni.showToast({ title: '项目已保存', icon: 'success' }); mode.value = 'list'; await load() }
+  const data = { ...values, contractAmount: contractAmount || undefined, returnToFactoryDate: values.returnToFactoryDate || null, startDate: values.startDate || undefined, planFinishDate: values.planFinishDate || undefined, projectName: form.value.projectName.trim(), customData: fromCustomEntries(customEntries) }
+  try {
+    if (data.id !== undefined) {
+      const { projectType, productQty, ...updateData } = data
+      await updateProject(updateData)
+    } else {
+      await createProject(data)
+    }
+    uni.showToast({ title: '项目已保存', icon: 'success' })
+    mode.value = 'list'
+    await load()
+  }
   catch (reason) { formError.value = reason instanceof Error ? reason.message : '项目保存：操作失败' }
   finally { saving.value = false }
 }
@@ -178,7 +191,11 @@ onMounted(() => { if (allowed.value === 'allowed') void load() })
           <input v-model="form.projectName" maxlength="100" placeholder="请输入项目名称" @input="clearFieldError('projectName')" />
           <view v-if="fieldError?.field === 'projectName'" class="project-field-error">{{ fieldError.message }}</view>
         </label>
-        <label class="form-field"><text>项目类型 *</text><BusinessPicker v-model="form.projectType" :options="projectTypes" /></label>
+        <label class="form-field">
+          <text>{{ form.id ? '项目类型' : '项目类型 *' }}</text>
+          <input v-if="form.id" :value="projectTypeLabel" disabled />
+          <BusinessPicker v-else v-model="form.projectType" :options="projectTypes" />
+        </label>
         <label id="project-field-customerId" class="form-field">
           <text>客户 *</text>
           <BusinessPicker v-model="form.customerId" :options="customerOptions" placeholder="请选择客户" @update:model-value="clearFieldError('customerId')" />
@@ -187,14 +204,15 @@ onMounted(() => { if (allowed.value === 'allowed') void load() })
         <label class="form-field"><text>产品名称</text><input v-model="form.productName" placeholder="可不填写名称" /></label>
         <label class="form-field"><text>规格型号</text><input v-model="form.specModel" /></label>
         <label id="project-field-productQty" class="form-field">
-          <text>产品数量 *</text>
-          <input v-model="form.productQty" type="number" :disabled="quantityLocked" :placeholder="quantityLocked ? '已生成工序，数量已锁定' : '请输入数量'" @input="clearFieldError('productQty')" />
+          <text>{{ form.id ? '产品数量' : '产品数量 *' }}</text>
+          <input v-if="form.id" :value="form.productQty" disabled />
+          <input v-else v-model="form.productQty" type="number" placeholder="请输入数量" @input="clearFieldError('productQty')" />
           <view v-if="fieldError?.field === 'productQty'" class="project-field-error">{{ fieldError.message }}</view>
         </label>
         <label class="form-field"><text>产品单位</text><input v-model="form.productUnit" /></label>
       </view>
-      <view class="form-card zx-card"><text class="form-card__title">计划与合同</text>
-        <label class="form-field"><text>合同金额</text><input v-model="form.contractAmount" type="digit" placeholder="可留空，最多两位小数" /></label>
+      <view class="form-card zx-card"><text class="form-card__title">计划与金额</text>
+        <label class="form-field"><text>项目金额</text><input v-model="form.contractAmount" type="digit" placeholder="可留空，最多两位小数" /></label>
         <label class="form-field"><text>开工日期</text><BusinessDatePicker :value="form.startDate" @change="form.startDate=eventValue($event); clearFieldError('planFinishDate')"><view class="picker-like">{{ form.startDate || '请选择' }}</view></BusinessDatePicker></label>
         <view class="form-field"><text>回厂日期（选填）</text><BusinessDatePicker :value="form.returnToFactoryDate || ''" @change="form.returnToFactoryDate=eventValue($event)"><view class="picker-like">{{ form.returnToFactoryDate || '请选择回厂日期' }}</view></BusinessDatePicker><button v-if="form.returnToFactoryDate" class="mini-button" @click="form.returnToFactoryDate=null">清空回厂日期</button></view>
         <label id="project-field-planFinishDate" class="form-field">

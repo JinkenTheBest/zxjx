@@ -1,8 +1,9 @@
 <template>
-  <Dialog
+  <component
+    :is="purchaseDrawer ? ElDrawer : Dialog"
     v-model="visible"
-    :title="isPurchaseDetail ? '采购审批详情' : '计划审批详情'"
-    width="min(1120px, calc(100vw - 32px))"
+    :title="purchaseDrawer ? '采购申请单详情' : isPurchaseDetail ? '采购审批详情' : '计划审批详情'"
+    v-bind="purchaseDrawer ? { appendToBody: true, direction: 'rtl', destroyOnClose: true, size: 'min(980px, 94vw)' } : { width: 'min(1120px, calc(100vw - 32px))' }"
     @close="clearDetail"
   >
     <div v-loading="detailLoading" class="plan-approval-detail">
@@ -12,7 +13,7 @@
         aria-live="polite"
       >
         <el-alert :closable="false" :title="detailError" show-icon type="error" />
-        <el-button plain type="primary" @click="retryDetail">重新加载</el-button>
+        <el-button v-if="detailError !== purchaseViewDeniedMessage" plain type="primary" @click="retryDetail">重新加载</el-button>
       </div>
       <div v-else-if="detail" class="plan-approval-detail__layout">
         <section class="plan-approval-detail__summary" aria-labelledby="plan-approval-detail-title">
@@ -22,15 +23,18 @@
               <h2 id="plan-approval-detail-title">{{ detail.planNo }}</h2>
               <p>{{ isPurchaseDetail ? '采购审批单' : '计划审批单' }}<span v-if="detail.projectId"> · 项目 {{ formatBusinessName(detail.projectName, detail.projectId) }}</span></p>
             </div>
-            <div
-              class="plan-approval-detail__status"
-              aria-live="polite"
-              :aria-label="`审批状态：${getStatusMeta(detail.status).label}`"
-            >
-              <span>当前状态</span>
-              <el-tag :type="getStatusMeta(detail.status).type">
-                {{ getStatusMeta(detail.status).label }}
-              </el-tag>
+            <div class="plan-approval-detail__summary-actions">
+              <div
+                class="plan-approval-detail__status"
+                aria-live="polite"
+                :aria-label="`审批状态：${getStatusMeta(detail.status).label}`"
+              >
+                <span>当前状态</span>
+                <el-tag :type="getStatusMeta(detail.status).type">
+                  {{ getStatusMeta(detail.status).label }}
+                </el-tag>
+              </div>
+              <PurchaseApprovalPrintButton v-if="isPurchaseDetail && detail.status === 'approved'" :purchase="detail" />
             </div>
           </div>
           <div class="plan-approval-detail__summary-grid">
@@ -140,7 +144,7 @@
         </section>
 
         <ProjectApplicationApprovalActions
-          v-if="detail.processInstanceId"
+          v-if="!purchaseDrawer && detail.processInstanceId"
           :application-no="detail.planNo"
           :process-instance-id="detail.processInstanceId"
           @completed="handleApprovalCompleted"
@@ -165,31 +169,35 @@
         </aside>
       </div>
     </div>
-  </Dialog>
+  </component>
 </template>
 
 <script lang="ts" setup>
 import PurchaseItems from './PurchaseItems.vue'
+import PurchaseApprovalPrintButton from './PurchaseApprovalPrintButton.vue'
 import { isUnpricedPurchase } from './purchaseItems'
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
-import { ref } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
+import { ElDrawer } from 'element-plus'
+import { Dialog } from '@/components/Dialog'
 import { ProjectPlanApprovalApi, type ProjectPlanApprovalVO } from '@/api/project/planApproval'
+import { normalizeWarehouseId } from '@/api/project/warehouse'
+import { checkPermi } from '@/utils/permission'
 import { createLatestRequest } from '@/views/project/foundation/latestRequest.mjs'
 import ProjectApplicationApprovalActions from '@/views/project/shared/ProjectApplicationApprovalActions.vue'
 import ProjectOperationLogPanel from '@/views/project/shared/ProjectOperationLogPanel.vue'
 import ProjectApprovalTracePanel from '@/views/project/shared/ProjectApprovalTracePanel.vue'
 import { formatBusinessName } from '@/views/project/shared/businessDisplay'
-import { normalizePlanApprovalType, getPlanApprovalTypeLabel } from './planApprovalTypes'
+import { normalizePlanApprovalType, getPlanApprovalTypeLabel, getStatusMeta } from './planApprovalTypes'
 
 defineOptions({ name: 'ProjectPlanApprovalDetailDialog' })
 
-type StatusMeta = (status: string) => { label: string; type?: string }
-
-defineProps<{
-  getStatusMeta: StatusMeta
-}>()
+const props = defineProps<{ purchaseDrawer?: boolean }>()
 const emit = defineEmits<{ completed: [] }>()
+const message = useMessage()
+const purchaseViewDeniedMessage = '当前账户角色没有查看权限'
+const canViewPurchaseDrawer = computed(() => !props.purchaseDrawer || checkPermi(['project:plan-approval:query']))
 
 const visible = ref(false)
 const detailLoading = ref(false)
@@ -201,22 +209,36 @@ let detailRequestId = 0
 const runLatestDetailRequest = createLatestRequest()
 
 const loadDetail = async (id: string) => {
+  if (!canViewPurchaseDrawer.value) return
   const requestId = ++detailRequestId
   await runLatestDetailRequest({
     request: ProjectPlanApprovalApi.getPlan,
-    args: [id],
+    args: [id, props.purchaseDrawer],
     onStart: () => {
       detailLoading.value = true
       detailError.value = ''
       detail.value = undefined
     },
     onSuccess: (data: ProjectPlanApprovalVO) => {
-      if (requestId !== detailRequestId) return
+      if (requestId !== detailRequestId || !canViewPurchaseDrawer.value) return
+      if (props.purchaseDrawer && (normalizeWarehouseId(data?.id) !== id || normalizePlanApprovalType(data?.planType || '') !== 'purchase')) {
+        detailError.value = '采购申请单详情加载失败：返回的申请与采购来源不一致'
+        console.error(detailError.value)
+        return
+      }
       detail.value = data
     },
-    onError: () => {
+    onError: (cause: unknown) => {
       if (requestId !== detailRequestId) return
-      detailError.value = '计划审批详情加载失败，请重试'
+      detailError.value = props.purchaseDrawer ? '采购申请单详情加载失败，请重试' : '计划审批详情加载失败，请重试'
+      if (props.purchaseDrawer) {
+        const failure = cause as { code?: string | number; response?: { status?: number } } | undefined
+        if (Number(failure?.code) === 403 || failure?.response?.status === 403) {
+          detailError.value = purchaseViewDeniedMessage
+        } else {
+          console.error(detailError.value, cause)
+        }
+      }
     },
     onFinish: () => {
       if (requestId !== detailRequestId) return
@@ -226,6 +248,10 @@ const loadDetail = async (id: string) => {
 }
 
 const open = async (id: string) => {
+  if (!canViewPurchaseDrawer.value) {
+    message.warning(purchaseViewDeniedMessage)
+    return
+  }
   detailId.value = id
   visible.value = true
   await loadDetail(id)
@@ -252,6 +278,14 @@ const clearDetail = () => {
   detailError.value = ''
 }
 
+watch(canViewPurchaseDrawer, (allowed) => {
+  if (allowed || !visible.value) return
+  clearDetail()
+  visible.value = false
+  message.warning(purchaseViewDeniedMessage)
+}, { flush: 'sync' })
+
+onBeforeUnmount(clearDetail)
 defineExpose({ open, reloadIfOpen })
 </script>
 
@@ -328,6 +362,13 @@ defineExpose({ open, reloadIfOpen })
   gap: 6px;
   color: var(--ui-text-secondary);
   font-size: 12px;
+}
+
+.plan-approval-detail__summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
 }
 
 .plan-approval-detail__summary-grid {

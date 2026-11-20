@@ -5,7 +5,10 @@ import ApprovalMaterialDetails from './ApprovalMaterialDetails.vue'
 import { computed, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 
-import { approveApprovalTask, getApprovalTaskDetail, purchaseLineAmount, purchaseTotalAmount, purchasePricingError, rejectApprovalTask, savePurchasePricing, type ApprovalTaskDetail } from '@/api/applications'
+import {
+  approveApprovalTask, getApprovalTaskDetail, purchaseLineAmount, purchaseMaterialError, purchaseMaterialFields,
+  purchasePricingError, purchaseTotalAmount, rejectApprovalTask, savePurchasePricing, type ApprovalTaskDetail
+} from '@/api/applications'
 import BusinessState from '@/components/BusinessState.vue'
 import ApprovalTimeline from '@/components/ApprovalTimeline.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -37,6 +40,7 @@ const application = computed(() => detail.value?.application)
 const stockCost = computed(() => detail.value?.stockCostAdjustment)
 const isStockCost = computed(() => application.value?.applicationType === 'stock_cost_adjustment')
 const purchaseItems = computed(() => detail.value?.purchaseItems || [])
+const hasManualPurchase = computed(() => purchaseItems.value.some(item => item.manualMaterial === true))
 const reversal = computed(() => detail.value?.inboundReversal?.application)
 const applicationTypeLabel = computed(() => application.value?.applicationType === 'plan_approval' && purchaseItems.value.length
   ? '采购审批' : businessTypeLabel(application.value?.applicationType))
@@ -101,11 +105,23 @@ const savePricing = async (standalone = true): Promise<boolean> => {
   const feedback = standalone ? pricingError : error
   const validation = purchasePricingError(purchaseItems.value)
   if (validation) { feedback.value = validation; return false }
+  for (const [index, item] of purchaseItems.value.entries()) {
+    if (item.manualMaterial !== true) continue
+    const materialError = purchaseMaterialError(item)
+    if (materialError) { feedback.value = `采购定价第 ${index + 1} 行：${materialError}`; return false }
+  }
   pricingBusy.value = true
   try {
-    await savePurchasePricing({ taskId: taskId.value, items: purchaseItems.value.map((item) => ({ id: item.id || '', unitPrice: String(item.unitPrice || '') })) })
+    const saved = await savePurchasePricing({
+      taskId: taskId.value,
+      items: purchaseItems.value.map(item => ({
+        id: item.id || '', unitPrice: String(item.unitPrice || ''),
+        ...(item.manualMaterial === true ? purchaseMaterialFields(item) : {})
+      }))
+    })
+    if (saved !== true) throw new Error('采购节点定价：未确认保存结果，请重新读取详情')
     if (!await load()) return false
-    if (standalone) uni.showToast({ title: '采购价格已保存', icon: 'success' })
+    if (standalone) uni.showToast({ title: hasManualPurchase.value ? '采购明细及价格已保存' : '采购价格已保存', icon: 'success' })
     return true
   } catch (reasonValue) {
     feedback.value = reasonValue instanceof Error ? reasonValue.message : '采购节点定价：保存失败，请重试'
@@ -202,13 +218,21 @@ const reject = async () => {
             <view><text>{{ index + 1 }}. {{ item.materialName || '物料名称不可用' }}</text><text class="pricing-row__owner">归属：{{ item.ownerType === 'COMPANY' ? '公司' : item.projectName || '项目归属' }}</text></view>
             <text>数量 {{ formatNumber(item.qty) }}</text>
           </view>
+          <template v-if="item.manualMaterial === true">
+            <template v-if="canPrice">
+              <label class="form-field"><text>物料名称 *</text><input v-model="item.materialName" maxlength="200" /></label>
+              <label class="form-field"><text>规格型号 *</text><input v-model="item.specModel" maxlength="200" /></label>
+              <label class="form-field"><text>单位 *</text><input v-model="item.unit" maxlength="32" /></label>
+            </template>
+            <view v-else class="pricing-row__amount"><text>规格型号 / 单位</text><text>{{ item.specModel || '未记录' }} / {{ item.unit || '未记录' }}</text></view>
+          </template>
           <label v-if="canPrice" class="form-field"><text>含税单价（元）*</text><input v-model="item.unitPrice" type="digit" placeholder="大于0，最多八位小数" /></label>
           <view v-else class="pricing-row__amount"><text>单价</text><text>{{ item.unitPrice == null || item.unitPrice === '' ? '待采购定价' : `${item.unitPrice} 元` }}</text></view>
           <view class="pricing-row__amount"><text>总额</text><text>{{ purchaseLineAmount(item) }} 元</text></view>
         </view>
         <view class="pricing-row__amount"><text>采购总金额（汇总后四舍五入）</text><text>{{ purchaseTotalAmount(purchaseItems) }} 元</text></view>
         <text v-if="pricingError" class="form-error" role="alert">{{ pricingError }}</text>
-        <button v-if="canPrice" class="secondary-submit" :disabled="busy || pricingBusy" @click="savePricing()">保存采购价格</button>
+        <button v-if="canPrice" class="secondary-submit" :disabled="busy || pricingBusy" @click="savePricing()">{{ hasManualPurchase ? '保存采购明细及价格' : '保存采购价格' }}</button>
       </view>
       <view v-if="stockCost" class="form-card zx-card cost-flow">
         <button class="cost-flow__toggle" @click="costFlowOpen = !costFlowOpen"><text>审批流程 · {{ stockCost.statusName }}</text><text>{{ costFlowOpen ? '收起 −' : '展开 ＋' }}</text></button>

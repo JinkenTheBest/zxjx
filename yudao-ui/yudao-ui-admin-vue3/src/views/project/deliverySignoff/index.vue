@@ -68,7 +68,9 @@
       <div class="signoff-pagination"><span>共 {{ total }} 条签收记录</span><Pagination v-model:limit="queryParams.pageSize" v-model:page="queryParams.pageNo" :total="total" @pagination="getList" /></div>
     </ContentWrap>
 
-    <el-drawer v-model="detailDrawerVisible" class="signoff-drawer" destroy-on-close size="min(720px, 100%)" @closed="clearDetail">
+    <el-drawer v-model="detailDrawerVisible" class="signoff-drawer" destroy-on-close size="min(720px, 100%)"
+      :close-on-press-escape="!relatedDetailVisible" :close-on-click-modal="!relatedDetailVisible"
+      @close="relatedDetailVisible = false" @closed="clearDetail">
       <template #header><div class="signoff-drawer__header"><span>客户签收详情</span><strong>{{ detail?.signoffNo || '正在加载' }}</strong></div></template>
       <div v-loading="detailLoading" class="signoff-detail">
         <section v-if="detailErrorMessage" class="signoff-state" role="alert"><span><Icon icon="ep:warning" :size="26" /></span><div><strong>签收详情暂时无法加载</strong><p>{{ detailErrorMessage }}</p></div><el-button plain type="primary" @click="retryDetail">重试加载</el-button></section>
@@ -84,7 +86,16 @@
             <dl class="signoff-detail-grid">
               <div><dt>签收单号</dt><dd>{{ detail.signoffNo }}</dd></div>
               <div><dt>客户名称</dt><dd>{{ detail.customerName || '-' }}</dd></div>
-              <div><dt>项目名称</dt><dd>{{ formatBusinessName(detail.projectName, detail.projectId) }}</dd></div><div><dt>出库单号</dt><dd>{{ formatBusinessName(detail.outboundNo, detail.outboundId) }}</dd></div>
+              <div><dt>项目名称</dt><dd>
+                <el-button v-if="normalizePositiveLong(detail.projectId)" class="signoff-related-link" link type="primary"
+                  @click="relatedDetailRef?.open('project')">{{ formatBusinessName(detail.projectName, detail.projectId) }}</el-button>
+                <span v-else>{{ formatBusinessName(detail.projectName, detail.projectId) }}</span>
+              </dd></div>
+              <div><dt>出库单号</dt><dd>
+                <el-button v-if="normalizePositiveLong(detail.outboundId)" class="signoff-related-link" link type="primary"
+                  @click="relatedDetailRef?.open('outbound')">{{ formatBusinessName(detail.outboundNo, detail.outboundId) }}</el-button>
+                <span v-else>{{ formatBusinessName(detail.outboundNo, detail.outboundId) }}</span>
+              </dd></div>
               <div><dt>客户签收人</dt><dd>{{ detail.signoffUser || '-' }}</dd></div><div><dt>签收日期</dt><dd>{{ formatDate(detail.signoffDate) }}</dd></div>
             </dl>
           </section>
@@ -100,6 +111,8 @@
       </div>
     </el-drawer>
 
+    <SignoffRelatedDetailDrawer ref="relatedDetailRef" v-model="relatedDetailVisible"
+      :active="detailDrawerVisible" :source="detail" />
     <DeliverySignoffForm ref="formRef" @success="getList" />
   </div>
 </template>
@@ -143,6 +156,7 @@
 .signoff-detail__section { padding: 18px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); } .signoff-detail__section > header { display: flex; align-items: center; gap: 8px; margin-bottom: 15px; color: var(--ui-blue-600); } .signoff-detail__section h3 { margin: 0; color: var(--ui-navy-900); font-size: 15px; }
 .signoff-detail-grid, .signoff-custom-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin: 0; } .signoff-detail-grid > div, .signoff-custom-grid > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; padding: 11px 0; border-bottom: 1px dashed var(--ui-border); }
 .signoff-detail-grid dt, .signoff-detail-grid dd, .signoff-custom-grid dt, .signoff-custom-grid dd { margin: 0; overflow-wrap: anywhere; } .signoff-detail-grid dt, .signoff-custom-grid dt { color: var(--ui-text-secondary); font-size: 12px; } .signoff-detail-grid dd, .signoff-custom-grid dd { color: var(--ui-text); font-family: 'DIN Alternate', 'Microsoft YaHei', sans-serif; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.signoff-related-link { height: auto; max-width: 100%; padding: 0; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .signoff-attachments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .signoff-attachments .el-link { justify-content: flex-start; padding: 12px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); }
 .signoff-detail__copy { margin: 0; font-size: 13px; line-height: 1.75; white-space: pre-wrap; }
 .signoff-page :deep(.el-button:focus-visible), .signoff-page :deep(.el-input__wrapper:focus-within), .signoff-page :deep(.el-select:focus-within) { outline: 2px solid var(--ui-gold-400); outline-offset: 2px; }
@@ -171,6 +185,7 @@ import ProjectOperationLogPanel from '@/views/project/shared/ProjectOperationLog
 import ProjectReviewRecordPanel from '@/views/project/shared/ProjectReviewRecordPanel.vue'
 import DeliverySignoffForm from './DeliverySignoffForm.vue'
 import OutboundFilterSelect from './OutboundFilterSelect.vue'
+import SignoffRelatedDetailDrawer from './SignoffRelatedDetailDrawer.vue'
 
 defineOptions({ name: 'ProjectDeliverySignoff' })
 
@@ -271,6 +286,8 @@ const executeAction = async (id: string, kind: 'confirm' | 'cancel') => {
 }
 
 const detailDrawerVisible = ref(false)
+const relatedDetailVisible = ref(false)
+const relatedDetailRef = ref<InstanceType<typeof SignoffRelatedDetailDrawer>>()
 const detailLoading = ref(false)
 const detailErrorMessage = ref('')
 const detailId = ref<string>()

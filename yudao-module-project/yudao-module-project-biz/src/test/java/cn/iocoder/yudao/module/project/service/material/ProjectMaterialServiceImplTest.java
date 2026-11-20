@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.service.material;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialPageReqVO;
@@ -11,6 +12,7 @@ import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogC
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -58,6 +60,7 @@ class ProjectMaterialServiceImplTest extends BaseMockitoUnitTest {
         ProjectMaterialSaveReqVO createReqVO = randomPojo(ProjectMaterialSaveReqVO.class, o -> {
             o.setId(null);
             o.setMaterialCode("MAT-001");
+            o.setSafeStock(new BigDecimal("0.0000"));
             o.setCurrentStock(null);
             o.setAvailableStock(null);
         });
@@ -80,6 +83,7 @@ class ProjectMaterialServiceImplTest extends BaseMockitoUnitTest {
         ProjectMaterialSaveReqVO createReqVO = randomPojo(ProjectMaterialSaveReqVO.class, o -> {
             o.setId(null);
             o.setMaterialCode("MAT-DUP");
+            o.setSafeStock(null);
             o.setCurrentStock(null);
             o.setAvailableStock(null);
         });
@@ -97,6 +101,7 @@ class ProjectMaterialServiceImplTest extends BaseMockitoUnitTest {
         ProjectMaterialSaveReqVO updateReqVO = randomPojo(ProjectMaterialSaveReqVO.class, o -> {
             o.setId(dbMaterial.getId());
             o.setMaterialCode("MAT-NEW");
+            o.setSafeStock(new BigDecimal("12.0000"));
             o.setCurrentStock(null);
             o.setAvailableStock(null);
         });
@@ -130,6 +135,7 @@ class ProjectMaterialServiceImplTest extends BaseMockitoUnitTest {
         ProjectMaterialSaveReqVO updateReqVO = randomPojo(ProjectMaterialSaveReqVO.class, o -> {
             o.setId(dbMaterial.getId());
             o.setMaterialCode("MAT-DUP");
+            o.setSafeStock(BigDecimal.ZERO);
             o.setCurrentStock(null);
             o.setAvailableStock(null);
         });
@@ -137,6 +143,89 @@ class ProjectMaterialServiceImplTest extends BaseMockitoUnitTest {
         when(projectMaterialMapper.selectByMaterialCode(eq("MAT-DUP"))).thenReturn(duplicateMaterial);
 
         assertServiceException(() -> projectMaterialService.updateMaterial(updateReqVO), MATERIAL_CODE_DUPLICATE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "8"})
+    void setSafeStockLocksMaterialAndUpdatesOnlyThresholdEvenWithBlankUnit(String value) {
+        Long id = 10L;
+        ProjectMaterialDO before = ProjectMaterialDO.builder().id(id).materialName("钢板").unit("")
+                .status(0).safeStock(new BigDecimal("5")).maxStock(new BigDecimal("4"))
+                .currentStock(new BigDecimal("12")).availableStock(new BigDecimal("10"))
+                .customData(Collections.singletonMap("colour", "银色")).build();
+        when(projectMaterialMapper.selectByIdForUpdate(id)).thenReturn(before);
+        when(projectMaterialMapper.updateById(any(ProjectMaterialDO.class))).thenReturn(1);
+
+        BigDecimal safeStock = new BigDecimal(value);
+        projectMaterialService.updateSafeStock(id, safeStock);
+
+        ArgumentCaptor<ProjectMaterialDO> update = ArgumentCaptor.forClass(ProjectMaterialDO.class);
+        InOrder order = inOrder(projectMaterialMapper);
+        order.verify(projectMaterialMapper).selectByIdForUpdate(id);
+        order.verify(projectMaterialMapper).updateById(update.capture());
+        assertPojoEquals(ProjectMaterialDO.builder().id(id).safeStock(safeStock).build(), update.getValue());
+        verifyNoInteractions(projectCustomIndexService, projectOperationLogService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-1", "1.25", "100000000000000"})
+    void everyMaterialWriteRejectsInvalidNewSafeStock(String value) {
+        Long id = 10L;
+        ProjectMaterialSaveReqVO request = new ProjectMaterialSaveReqVO();
+        request.setMaterialCode("MAT-001");
+        request.setSafeStock(new BigDecimal(value));
+        when(projectMaterialMapper.selectByIdForUpdate(id))
+                .thenReturn(ProjectMaterialDO.builder().id(id).safeStock(new BigDecimal("2.3456")).build());
+
+        ServiceException createError = assertThrows(ServiceException.class,
+                () -> projectMaterialService.createMaterial(request));
+        request.setId(id);
+        ServiceException updateError = assertThrows(ServiceException.class,
+                () -> projectMaterialService.updateMaterial(request));
+        ServiceException thresholdError = assertThrows(ServiceException.class,
+                () -> projectMaterialService.updateSafeStock(id, request.getSafeStock()));
+
+        for (ServiceException error : new ServiceException[]{createError, updateError, thresholdError}) {
+            assertEquals(400, error.getCode());
+            assertTrue(error.getMessage().contains("非负整数"));
+        }
+        verify(projectMaterialMapper, never()).insert(any(ProjectMaterialDO.class));
+        verify(projectMaterialMapper, never()).updateById(any(ProjectMaterialDO.class));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"2.34560"})
+    void editingOtherFieldsLeavesHistoricalFractionalSafeStockAlone(String unchanged) {
+        Long id = 10L;
+        ProjectMaterialSaveReqVO request = new ProjectMaterialSaveReqVO();
+        request.setId(id);
+        request.setMaterialCode("MAT-001");
+        request.setSafeStock(unchanged == null ? null : new BigDecimal(unchanged));
+        request.setMaxStock(new BigDecimal("8.125"));
+        when(projectMaterialMapper.selectByIdForUpdate(id))
+                .thenReturn(ProjectMaterialDO.builder().id(id).safeStock(new BigDecimal("2.3456")).build());
+        when(projectMaterialMapper.updateById(any(ProjectMaterialDO.class))).thenReturn(1);
+
+        projectMaterialService.updateMaterial(request);
+
+        ArgumentCaptor<ProjectMaterialDO> update = ArgumentCaptor.forClass(ProjectMaterialDO.class);
+        verify(projectMaterialMapper).updateById(update.capture());
+        assertNull(update.getValue().getSafeStock());
+        assertEquals(new BigDecimal("8.125"), update.getValue().getMaxStock());
+    }
+
+    @Test
+    void sameSafeStockDoesNotWriteAndMissingMaterialCannotBeUpdated() {
+        when(projectMaterialMapper.selectByIdForUpdate(10L))
+                .thenReturn(ProjectMaterialDO.builder().id(10L).safeStock(new BigDecimal("0.0000")).build());
+
+        projectMaterialService.updateSafeStock(10L, BigDecimal.ZERO);
+        ServiceException missing = assertThrows(ServiceException.class,
+                () -> projectMaterialService.updateSafeStock(11L, new BigDecimal("2")));
+        assertEquals(MATERIAL_NOT_EXISTS.getCode(), missing.getCode());
+        assertTrue(missing.getMessage().contains("安全库存设置失败"));
+        verify(projectMaterialMapper, never()).updateById(any(ProjectMaterialDO.class));
     }
 
     @Test

@@ -79,6 +79,10 @@ public class ProjectOutsourcingReconciliationLedgerCoordinator {
         if (summary.getCompanyLossCost().signum() != 0 || summary.getVendorLossDeduction().signum() != 0) {
             throw exception(OUTSOURCING_PERSISTENCE_FAILED);
         }
+        if (reconciliation.getFinalPayableAmount() != null) {
+            postOriginalCost(reconciliation, COST_SERVICE, summary.getPayableAmount(), reconciliation.getRemark());
+            return;
+        }
         postOriginalCost(reconciliation, COST_SERVICE, summary.getServiceNetAmount(), reconciliation.getRemark());
         postOriginalCost(reconciliation, COST_ADJUSTMENT, summary.getAdjustmentAmount(), adjustmentReason);
     }
@@ -124,6 +128,11 @@ public class ProjectOutsourcingReconciliationLedgerCoordinator {
             throw exception(cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_NOT_EXISTS);
         }
         Map<String, BigDecimal> amounts = deriveCostAmounts(reconciliation, losses, charges);
+        if (reconciliation.getFinalPayableAmount() != null) {
+            requireSameAmount(reconciliation.getFinalPayableAmount(), reconciliation.getPayableAmount());
+            requireSameAmount(BigDecimal.ZERO, amounts.get(COST_ADJUSTMENT));
+            amounts.put(COST_SERVICE, reconciliation.getPayableAmount());
+        }
         List<ExpectedCost> expected = new ArrayList<>();
         locateOriginalCost(expected, reconciliation, COST_SERVICE, amounts.get(COST_SERVICE));
         locateOriginalCost(expected, reconciliation, COST_LOSS, amounts.get(COST_LOSS));

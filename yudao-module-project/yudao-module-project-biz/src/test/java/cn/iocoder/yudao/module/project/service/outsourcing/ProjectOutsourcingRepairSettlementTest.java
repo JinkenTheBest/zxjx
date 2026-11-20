@@ -35,4 +35,36 @@ class ProjectOutsourcingRepairSettlementTest {
         ProjectOutsourcingRepairSettlementPlanner.Plan plan=planner.prepare(document(),items(),Collections.singletonMap(1L,new BigDecimal("5")),returned("0","5"),null);
         assertEquals(new BigDecimal("0.00"),plan.getSummary().getPayableAmount()); assertTrue(plan.getCharges().isEmpty());
     }
+
+    @Test
+    void manualPayablePreservesTaxableRepairReferenceAndUsesEnteredTotal() {
+        ProjectOutsourcingReconciliationDO reconciliation = document();
+        BigDecimal total = new BigDecimal("280.00");
+        reconciliation.setFinalPayableAmount(total);
+        List<ProjectOutsourcingOrderItemDO> orderItems = items();
+        orderItems.get(0).setTaxRate(new BigDecimal("13"));
+
+        ProjectOutsourcingRepairSettlementPlanner.Plan plan = planner.prepare(
+                reconciliation, orderItems, Collections.singletonMap(1L, new BigDecimal("5")), returned("3", "2"), null);
+
+        assertEquals(new BigDecimal("300.00"), plan.getSummary().getServiceGrossAmount());
+        assertEquals(new BigDecimal("265.49"), plan.getSummary().getServiceNetAmount());
+        assertEquals(new BigDecimal("34.51"), plan.getSummary().getServiceTaxAmount());
+        assertEquals(total, plan.getSummary().getPayableAmount());
+        assertEquals(total, plan.getFinalPayableAmount());
+        assertEquals(1, plan.getCharges().size());
+        assertEquals("SERVICE_FEE", plan.getCharges().get(0).getChargeType());
+    }
+
+    @Test
+    void explicitZeroPayableDoesNotFallBackToRepairReference() {
+        ProjectOutsourcingReconciliationDO reconciliation = document();
+        reconciliation.setFinalPayableAmount(new BigDecimal("0.00"));
+
+        ProjectOutsourcingRepairSettlementPlanner.Plan plan = planner.prepare(
+                reconciliation, items(), Collections.singletonMap(1L, new BigDecimal("5")), returned("3", "2"), null);
+
+        assertEquals(new BigDecimal("300.00"), plan.getSummary().getServiceGrossAmount());
+        assertEquals(new BigDecimal("0.00"), plan.getSummary().getPayableAmount());
+    }
 }

@@ -60,13 +60,14 @@ public interface ProjectAcceptanceApplicationMapper extends BaseMapperX<ProjectA
                 .orderByDesc(ProjectAcceptanceApplicationDO::getId));
     }
 
-    /** 项目写事务已经持有项目行锁，使用当前读检查同轮在途复验。 */
+    /** 在写事务中当前读同轮在途复验。租户 SQL 改写会重排 LIMIT 和 FOR UPDATE，只读主键并保留行锁。 */
     default boolean existsPendingReinspectionForUpdate(Long projectId, Long reworkId, Long sourceAcceptanceId) {
         return !selectList(pendingReinspections()
                 .eq(ProjectAcceptanceApplicationDO::getProjectId, projectId)
                 .eq(ProjectAcceptanceApplicationDO::getReworkId, reworkId)
                 .eq(ProjectAcceptanceApplicationDO::getSourceAcceptanceId, sourceAcceptanceId)
-                .last("LIMIT 1 FOR UPDATE")).isEmpty();
+                .select(ProjectAcceptanceApplicationDO::getId)
+                .last("FOR UPDATE")).isEmpty();
     }
 
     static LambdaQueryWrapperX<ProjectAcceptanceApplicationDO> pendingReinspections() {

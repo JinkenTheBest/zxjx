@@ -9,9 +9,11 @@ import BusinessPager from '@/components/BusinessPager.vue'
 import BusinessState from '@/components/BusinessState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { formatDate, formatNumber } from '@/domain/businessDisplay'
+import { acceptanceCreatePermission, acceptanceQueryPermission, isH5Acceptance } from '@/domain/acceptanceAccess'
 import { navigateTo } from '@/platform/navigation'
 import { requireSession } from '@/platform/pageAccess'
 import { decidePermission } from '@/platform/permissions'
+import { useReadOnlySource } from '@/platform/useReadOnlySource'
 import { authState, refreshAuth } from '@/stores/auth'
 
 type Mode = 'application' | 'record'
@@ -24,35 +26,55 @@ const total = ref(0)
 const loading = ref(true)
 const error = ref('')
 const definitions = [
-  { value: 'application' as const, label: '验收申请', permission: 'project:acceptance-application:query' },
+  { value: 'application' as const, label: '验收申请', permission: acceptanceQueryPermission },
   { value: 'record' as const, label: '质量验收', permission: 'project:acceptance-record:query' }
 ]
-const availableModes = computed(() => definitions.filter((item) => decidePermission(item.permission) === 'allowed'))
+const availableModes = computed(() => definitions.filter(({ permission }) =>
+  authState.permissions.includes('*:*:*') || authState.permissions.includes(permission)))
 const title = computed(() => mode.value === 'application' ? '验收申请' : '质量验收')
-const canCreate = computed(() => mode.value === 'application' && decidePermission('project:acceptance-application:create') === 'allowed')
+const canCreate = computed(() => mode.value === 'application' && authState.permissions.some(permission =>
+  permission === '*:*:*' || permission === acceptanceCreatePermission))
 const statusLabel = (value: string) => ({ draft: '草稿', submitted: '待检验', processing: '处理中', wait_inbound: '待入库', rework_pending: '待返工', completed: '已完成', canceled: '已取消', qualified: '验收合格', mixed: '部分合格', unqualified: '验收不合格', voided: '已作废' }[value] || '未知状态')
 const resultLabel = (value?: string) => ({ qualified: '全部合格', mixed: '部分合格', unqualified: '全部不合格' }[value || ''] || '待检验')
 
 onLoad((query) => { requestedMode.value = String(query?.mode || '') === 'record' ? 'record' : 'application' })
+let generation = 0
+const access = useReadOnlySource(() => isH5Acceptance,
+  () => mode.value === 'application' ? acceptanceQueryPermission : 'project:acceptance-record:query', () => {
+    generation++
+    rows.value = []
+    total.value = 0
+    loading.value = false
+  })
 const load = async () => {
   if (!await requireSession()) return
   loading.value = true
   error.value = ''
+  let current = () => true
   try {
     if (!authState.ready) await refreshAuth()
     const selected = availableModes.value.find((item) => item.value === requestedMode.value) || availableModes.value[0]
-    if (!selected) throw new Error('质量验收读取：当前账号没有可用查询权限')
+    if (!selected || decidePermission(selected.permission) !== 'allowed') throw new Error('质量验收读取：当前账号没有可用查询权限')
     mode.value = selected.value
+    const token = ++generation
+    const currentAccess = access.capture()
+    current = () => token === generation && currentAccess()
+    if (!current()) return
+    rows.value = []
+    total.value = 0
+    loading.value = true
     const result = mode.value === 'application'
       ? await getAcceptanceApplicationPage({ pageNo: pageNo.value, pageSize: 10 })
       : await getAcceptanceRecordPage({ pageNo: pageNo.value, pageSize: 10 })
+    if (!current()) return
     rows.value = result.list
     total.value = result.total
   } catch (reason) {
+    if (!current()) return
     rows.value = []
     total.value = 0
     error.value = reason instanceof Error ? reason.message : '质量验收读取：加载失败，请重试'
-  } finally { loading.value = false }
+  } finally { if (current()) loading.value = false }
 }
 const switchMode = (value: Mode) => { requestedMode.value = value; pageNo.value = 1; void load() }
 const openDetail = async (row: Row) => {

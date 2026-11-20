@@ -11,7 +11,7 @@ import java.math.BigDecimal;
 import java.util.*;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 
-/** 虚拟维修对账只根据已确认的返回数量计费，不读取库存价格或损耗。 */
+/** 按已确认返回计算维修参考费用，并按对账单的金额口径确定应付。 */
 @Component
 @Slf4j
 public class ProjectOutsourcingRepairSettlementPlanner {
@@ -60,7 +60,15 @@ public class ProjectOutsourcingRepairSettlementPlanner {
                     .chargeType("OTHER_ADJUSTMENT").grossAmount(adjustment).netAmount(adjustment)
                     .taxAmount(BigDecimal.ZERO).remark(adjustmentReason).build());
         }
-        return new Plan(charges, snapshots, calculator.summarize(moneyLines, BigDecimal.ZERO, BigDecimal.ZERO, adjustment));
+        ProjectOutsourcingSettlementCalculator.Summary summary =
+                calculator.summarize(moneyLines, BigDecimal.ZERO, BigDecimal.ZERO, adjustment);
+        BigDecimal finalPayableAmount = document.getFinalPayableAmount();
+        if (finalPayableAmount != null) {
+            summary = new ProjectOutsourcingSettlementCalculator.Summary(summary.getServiceGrossAmount(),
+                    summary.getServiceNetAmount(), summary.getServiceTaxAmount(), summary.getCompanyLossCost(),
+                    summary.getVendorLossDeduction(), summary.getAdjustmentAmount(), finalPayableAmount);
+        }
+        return new Plan(charges, snapshots, summary, finalPayableAmount);
     }
 
     private void addCancellation(List<ProjectOutsourcingReconciliationCancelSnapshotDO> snapshots, Long id,
@@ -76,5 +84,6 @@ public class ProjectOutsourcingRepairSettlementPlanner {
         private final List<ProjectOutsourcingReconciliationChargeDO> charges;
         private final List<ProjectOutsourcingReconciliationCancelSnapshotDO> cancelSnapshots;
         private final ProjectOutsourcingSettlementCalculator.Summary summary;
+        private final BigDecimal finalPayableAmount;
     }
 }

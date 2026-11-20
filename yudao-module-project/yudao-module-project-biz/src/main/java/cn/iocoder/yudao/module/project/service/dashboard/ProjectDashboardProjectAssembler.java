@@ -26,7 +26,6 @@ import java.util.stream.Collectors;
 
 final class ProjectDashboardProjectAssembler {
 
-    static final int RATE_SCALE = 4;
     static final int PROGRESS_SCALE = 4;
 
     ProjectDashboardProgressRespVO buildProjectProgress(List<ProjectBaseDO> projects) {
@@ -237,10 +236,9 @@ final class ProjectDashboardProjectAssembler {
                         .setProjectCode(project.getProjectCode())
                         .setProjectName(project.getProjectName())
                         .setContractAmount(ProjectDashboardCommon.defaultDecimal(project.getContractAmount()))
-                        .setReceivedAmount(ProjectDashboardCommon.defaultDecimal(project.getReceivedAmount()))
                         .setTotalCostAmount(ProjectDashboardCommon.defaultDecimal(project.getTotalCostAmount()))
                         .setProfitAmount(ProjectDashboardCommon.defaultDecimal(project.getProfitAmount()))
-                        .setProfitRate(ProjectDashboardCommon.defaultDecimal(project.getProfitRate())))
+                        .setProfitRate(project.getProfitRate()))
                 .collect(Collectors.toList());
     }
 

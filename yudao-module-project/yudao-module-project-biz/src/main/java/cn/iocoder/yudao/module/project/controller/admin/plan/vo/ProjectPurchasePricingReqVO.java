@@ -25,5 +25,8 @@ public class ProjectPurchasePricingReqVO {
         @NotNull(message = "采购定价明细ID不能为空")
         private Long id;
         private BigDecimal unitPrice;
+        private String materialName;
+        private String specModel;
+        private String unit;
     }
 }

@@ -3,6 +3,7 @@ import { onLoad } from '@dcloudio/uni-app'
 import BusinessState from '@/components/BusinessState.vue'
 import ReconciliationAmounts from './ReconciliationAmounts.vue'
 import ReconciliationPreview from './ReconciliationPreview.vue'
+import ReconciliationReceiptTrace from './ReconciliationReceiptTrace.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { normalizeLongId } from '@/domain/longId'
 import { useBusinessDetail } from '@/platform/useBusinessDetail'
@@ -38,9 +39,10 @@ const isHistorical = (row: OutsourcingRow) => type.value !== 'vendor' && row.vir
 <template v-else-if="detail">
 <view v-if="isHistorical(detail)" class="history-tag">历史实仓单据 · 只读</view>
     <view class="form-card zx-card info-section"><text class="info-section-title">{{ numberOf(detail) }}</text><view class="detail-list"><view v-for="item in [['项目',detail.projectName||'—'],['供应商',detail.vendorName||detail.vendorNameSnapshot||'—'],['状态',statusLabel(detail.status)],['创建时间',formatDate(detail.createTime,true)]]" :key="String(item[0])" class="detail-row"><text>{{ item[0] }}</text><text>{{ item[1] }}</text></view></view></view>
-    <view class="form-card zx-card info-section"><text class="info-section-title">产品与费用</text><view class="detail-list"><view v-for="item in [['产品',detail.productNameSnapshot||'产品未命名'],['项目数量',`${formatNumber(detail.productQtySnapshot)} ${detail.productUnitSnapshot||''}`],['应付/服务费',`${formatNumber(detail.payableAmount ?? detail.serviceGrossAmount)} 元`]]" :key="String(item[0])" class="detail-row"><text>{{ item[0] }}</text><text>{{ item[1] }}</text></view></view></view>
+    <view class="form-card zx-card info-section"><text class="info-section-title">产品与费用</text><view class="detail-list"><view v-for="item in [['产品',detail.productNameSnapshot||'产品未命名'],['项目数量',`${formatNumber(detail.productQtySnapshot)} ${detail.productUnitSnapshot||''}`],[detail.finalPayableAmount != null ? '最终含税应付总额' : '应付/服务费',`${formatNumber(detail.finalPayableAmount ?? detail.payableAmount ?? detail.serviceGrossAmount)} 元`]]" :key="String(item[0])" class="detail-row"><text>{{ item[0] }}</text><text>{{ item[1] }}</text></view></view></view>
     <ReconciliationPreview v-if="type === 'reconciliation' && detail.virtualFlow === true && detail.status === 'DRAFT'" :key="detail.id" :id="detail.id" />
     <ReconciliationAmounts v-if="type === 'reconciliation' && (detail.status === 'CONFIRMED' || detail.status === 'REVERSED')" :detail="detail" />
+    <ReconciliationReceiptTrace v-if="type === 'reconciliation' && detail.receiptSnapshots != null" :receipts="detail.receiptSnapshots" frozen />
     <view class="form-card zx-card info-section"><text class="info-section-title">计划与说明</text><view class="detail-list"><view v-for="item in [['计划开始',formatDate(detail.plannedStartDate)],['计划结束',formatDate(detail.plannedEndDate)],['备注',detail.remark||'—']]" :key="String(item[0])" class="detail-row"><text>{{ item[0] }}</text><text>{{ item[1] }}</text></view></view></view>
     <view v-if="detail.items?.length" class="form-card zx-card info-section"><text class="info-section-title">产品明细</text><view v-for="(item,index) in detail.items" :key="item.id||index" class="item-card"><text>明细 {{ index+1 }} · {{ itemLabel(item.itemType||item.itemRole) }}</text><text>数量 {{ formatNumber(item.quantity||item.plannedQuantity) }} {{ item.unitSnapshot||'' }}</text><text v-if="item.taxIncludedUnitPrice">服务单价 {{ formatNumber(item.taxIncludedUnitPrice) }} 元</text></view></view>
 </template><view class="empty-gap" /></view>

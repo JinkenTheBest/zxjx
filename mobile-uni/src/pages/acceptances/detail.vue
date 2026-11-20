@@ -4,6 +4,7 @@ import AcceptanceProgress from '@/components/AcceptanceProgress.vue'
 import BusinessState from '@/components/BusinessState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { formatDate, formatNumber } from '@/domain/businessDisplay'
+import { acceptanceCreatePermission, acceptanceQueryPermission } from '@/domain/acceptanceAccess'
 import { normalizeLongId } from '@/domain/longId'
 import { useBusinessDetail } from '@/platform/useBusinessDetail'
 import { computed, ref } from 'vue'
@@ -13,9 +14,9 @@ import { decidePermission } from '@/platform/permissions'
 import { navigateTo } from '@/platform/navigation'
 const mode = ref('application'), busy = ref(false), actionError = ref('')
 const { id, detail, loading, error, load } = useBusinessDetail<AcceptanceApplication | AcceptanceRecord>('验收详情读取',
-  () => mode.value === 'record' ? 'project:acceptance-record:query' : 'project:acceptance-application:query',
+  () => mode.value === 'record' ? 'project:acceptance-record:query' : acceptanceQueryPermission,
   value => { if (!['application', 'record'].includes(mode.value)) throw new Error('验收详情读取：验收类型无效'); return mode.value === 'record' ? getAcceptanceRecord(value) : getAcceptanceApplication(value) })
-const canCreate = computed(() => mode.value === 'application' && decidePermission('project:acceptance-application:create') === 'allowed')
+const canCreate = computed(() => mode.value === 'application' && decidePermission(acceptanceCreatePermission) === 'allowed')
 const canProcess = computed(() => mode.value === 'application' && decidePermission('project:acceptance-application:process') === 'allowed')
 onLoad(query => { id.value = normalizeLongId(query?.id) || ''; mode.value = String(query?.mode || 'application') })
 const process = async () => { try { await navigateTo(`/pages/acceptances/process?id=${id.value}`) } catch { actionError.value = '处理验收页面打开失败，请重试' } }
@@ -29,7 +30,7 @@ const submitDraft = async () => {
   try {
     const confirmed = await new Promise<boolean>((resolve, reject) => uni.showModal({ title: '提交验收申请', content: '确认提交当前历史草稿？', success: (value) => resolve(value.confirm), fail: () => reject(new Error('验收申请提交：确认窗口打开失败，请重试')) }))
     if (!confirmed) return
-    if (detail.value?.id !== draftId || detail.value.status !== 'draft' || decidePermission('project:acceptance-application:create') !== 'allowed') throw new Error('验收申请提交：记录或权限已变化，请重新加载')
+    if (detail.value?.id !== draftId || detail.value.status !== 'draft' || decidePermission(acceptanceCreatePermission) !== 'allowed') throw new Error('验收申请提交：记录或权限已变化，请重新加载')
     await submitAcceptanceApplication(draftId); uni.showToast({ title: '已提交验收', icon: 'success' }); await load()
   }
   catch (reason) { actionError.value = reason instanceof Error ? reason.message : '验收申请提交：失败，请重试' }

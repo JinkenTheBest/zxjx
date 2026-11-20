@@ -11,13 +11,20 @@
   >
     <div v-loading="loading" class="process-settings">
       <p>选择{{ props.objectName }}使用的审批流程，保存后新提交的申请自动使用，已在审批中的单据不变。</p>
-      <p v-if="props.objectCode === 'project_stock_cost_adjustment'">
-        成本调整流程须包含仓库核对、财务审核两个业务节点；价格依据变化时回到仓库重新核对，拒绝则结束申请。请先在流程模型中配置并发布对应流程。
-      </p>
-      <p v-if="props.objectCode === 'project_plan_approval'">
-        采购节点按节点办理人员的采购权限识别；缺少采购权限节点的流程不允许保存。
-        请在流程中配置具备采购角色的办理人员，采购节点未完成定价时不允许通过。
-      </p>
+      <el-alert
+        v-if="props.objectCode === 'project_stock_cost_adjustment'"
+        title="请配置库管、财务角色"
+        type="info"
+        :closable="false"
+        show-icon
+      />
+      <el-alert
+        v-else-if="props.objectCode === 'project_plan_approval'"
+        title="请配置采购员角色"
+        type="info"
+        :closable="false"
+        show-icon
+      />
       <el-alert
         v-if="errorMessage"
         :title="errorMessage"
@@ -53,7 +60,7 @@
             </el-select>
           </el-form-item>
         </el-form>
-        <p v-if="!options.length">请先在 BPM 中发布并启用流程，再重新打开此设置。</p>
+        <p v-if="!options.length">请先在流程模型中发布并启用流程，再重新打开此设置。</p>
         <p v-if="!canSave" role="status">当前账号没有保存流程设置的权限，请联系管理员配置。</p>
       </template>
     </div>
@@ -79,6 +86,7 @@ import {
   type ApplicationProcessConfig
 } from '@/api/project/applicationProcess'
 import { checkPermi } from '@/utils/permission'
+import { stockCostMissingRoleMessage } from '../stockCostAdjustment/stockCostAdjustmentDisplay'
 
 interface ProcessOption {
   key: string
@@ -170,7 +178,17 @@ const save = async () => {
     message.success('审批流程设置已保存')
     emit('saved')
   } catch (error) {
-    errorMessage.value = errorText(error, '审批流程设置保存失败，已保留所选流程，请重试')
+    const reason = errorText(error, '审批流程设置保存失败，已保留所选流程，请重试')
+    if (props.objectCode === 'project_stock_cost_adjustment') {
+      errorMessage.value = stockCostMissingRoleMessage(reason) ?? reason
+    } else if (
+      props.objectCode === 'project_plan_approval' &&
+      reason === '采购流程保存失败：流程缺少具备采购权限的节点，请配置至少一名启用的采购角色人员'
+    ) {
+      errorMessage.value = '审批流程缺少采购员角色'
+    } else {
+      errorMessage.value = reason
+    }
   } finally {
     saving.value = false
   }

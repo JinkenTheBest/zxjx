@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ReportResult } from '@/api/report'
-import { formatNumber, formatDate } from '@/domain/businessDisplay'
+import { formatNumber } from '@/domain/businessDisplay'
 import { normalizeReportCode } from '@/domain/reportCatalog'
 const props = defineProps<{ result: ReportResult }>()
 const definitions: Record<string, { dimension: string; label: string; value: string; title: string }> = {
   'cost-structure': { dimension: '成本类型', label: 'cost_type', value: 'amount', title: '成本类型金额' },
-  'receipt-trend': { dimension: '日期', label: 'receipt_date', value: 'receipt_amount', title: '回款金额趋势' },
   'profit-rank': { dimension: '项目', label: 'project_name', value: 'profit_amount', title: '项目利润对比' }
 }
 const definition = computed(() => definitions[normalizeReportCode(props.result.reportCode)])
@@ -18,11 +17,10 @@ const points = computed(() => {
   if (!section) return []
   const values = section.rows.map(row => {
     const raw = row[item.value], rawLabel = row[item.label]
-    const label = item.label === 'receipt_date' ? formatDate(rawLabel) : item.label === 'cost_type' ? labels[String(rawLabel).toLowerCase()] || String(rawLabel || '') : String(rawLabel || '')
+    const label = item.label === 'cost_type' ? labels[String(rawLabel).toLowerCase()] || String(rawLabel || '') : String(rawLabel || '')
     return { label, raw, value: Number(raw) }
   })
   if (values.some(value => !value.label || value.label === '—' || value.raw == null || String(value.raw).trim() === '' || !['string','number'].includes(typeof value.raw) || !Number.isFinite(value.value))) return []
-  if (item.label === 'receipt_date') values.sort((a,b) => a.label.localeCompare(b.label))
   return values
 })
 const minimum = computed(() => Math.min(0,...points.value.map(item => item.value)))

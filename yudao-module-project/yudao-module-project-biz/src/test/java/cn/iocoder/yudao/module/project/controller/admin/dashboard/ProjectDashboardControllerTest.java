@@ -6,7 +6,6 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardAiInsightsRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCostStructureRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCapacityRespVO;
-import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCustomerTrendRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardExpenseRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardMaterialRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardMonthlyCutoffRespVO;
@@ -15,7 +14,6 @@ import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDash
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProgressRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProjectRankRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProjectStatusRespVO;
-import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardReceiptTrendRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardReworkRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardSummaryRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardWarningListRespVO;
@@ -25,10 +23,16 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
+import org.springframework.web.bind.annotation.GetMapping;
 
 import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
@@ -42,6 +46,22 @@ class ProjectDashboardControllerTest extends BaseMockitoUnitTest {
 
     @Mock
     private ProjectDashboardService projectDashboardService;
+
+    @Test
+    void testDashboardMappings_excludeReceiptRoutes() {
+        Set<String> paths = Arrays.stream(ProjectDashboardController.class.getDeclaredMethods())
+                .map(method -> method.getAnnotation(GetMapping.class))
+                .filter(Objects::nonNull)
+                .flatMap(mapping -> Arrays.stream(mapping.value()))
+                .collect(Collectors.toSet());
+
+        assertTrue(paths.contains("/summary"));
+        assertTrue(paths.contains("/profit-rank"));
+        assertTrue(paths.contains("/monthly-cutoff"));
+        assertFalse(paths.contains("/receipt-trend"));
+        assertFalse(paths.contains("/customer-trend"));
+        assertTrue(paths.contains("/ai-insights"));
+    }
 
     @Test
     void testGetSummary_usesLoginUser() {
@@ -149,24 +169,6 @@ class ProjectDashboardControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void testGetReceiptTrend() {
-        ProjectDashboardReceiptTrendRespVO trend = new ProjectDashboardReceiptTrendRespVO();
-        trend.setTrendList(java.util.Collections.singletonList(
-                new ProjectDashboardReceiptTrendRespVO.ReceiptTrendItemRespVO()
-                        .setReceiptDate(java.time.LocalDate.of(2026, 7, 1))
-                        .setReceiptAmount(new java.math.BigDecimal("120.00"))
-                        .setReceiptCount(2L)));
-        when(projectDashboardService.getReceiptTrend()).thenReturn(trend);
-
-        CommonResult<ProjectDashboardReceiptTrendRespVO> result = projectDashboardController.getReceiptTrend();
-
-        assertTrue(result.isSuccess());
-        assertEquals(1, result.getData().getTrendList().size());
-        assertEquals(new java.math.BigDecimal("120.00"), result.getData().getTrendList().get(0).getReceiptAmount());
-        verify(projectDashboardService).getReceiptTrend();
-    }
-
-    @Test
     void testGetWarningList() {
         ProjectDashboardWarningListRespVO warningList = new ProjectDashboardWarningListRespVO();
         warningList.setWarningList(java.util.Collections.singletonList(
@@ -187,10 +189,10 @@ class ProjectDashboardControllerTest extends BaseMockitoUnitTest {
     @Test
     void testGetWorkHours() {
         ProjectDashboardWorkHoursRespVO workHours = new ProjectDashboardWorkHoursRespVO();
-        workHours.setProjectWorkHoursList(java.util.Collections.singletonList(
-                new ProjectDashboardWorkHoursRespVO.ProjectWorkHoursRespVO()
-                        .setProjectId(10L)
-                        .setWorkHours(new java.math.BigDecimal("4.5000"))));
+        ProjectDashboardWorkHoursRespVO.ProjectWorkHoursRespVO row =
+                new ProjectDashboardWorkHoursRespVO.ProjectWorkHoursRespVO();
+        row.setProjectId(10L).setWorkHours(new java.math.BigDecimal("4.5000"));
+        workHours.setProjectWorkHoursList(java.util.Collections.singletonList(row));
         when(projectDashboardService.getWorkHours()).thenReturn(workHours);
 
         CommonResult<ProjectDashboardWorkHoursRespVO> result = projectDashboardController.getWorkHours();
@@ -291,19 +293,6 @@ class ProjectDashboardControllerTest extends BaseMockitoUnitTest {
         assertTrue(result.isSuccess());
         assertEquals(4L, result.getData().getTaskCount());
         verify(projectDashboardService).getCapacityStats();
-    }
-
-    @Test
-    void testGetCustomerTrend() {
-        ProjectDashboardCustomerTrendRespVO expected =
-                new ProjectDashboardCustomerTrendRespVO().setApprovedReceiptCount(5L);
-        when(projectDashboardService.getCustomerTrend()).thenReturn(expected);
-
-        CommonResult<ProjectDashboardCustomerTrendRespVO> result = projectDashboardController.getCustomerTrend();
-
-        assertTrue(result.isSuccess());
-        assertEquals(5L, result.getData().getApprovedReceiptCount());
-        verify(projectDashboardService).getCustomerTrend();
     }
 
     @Test

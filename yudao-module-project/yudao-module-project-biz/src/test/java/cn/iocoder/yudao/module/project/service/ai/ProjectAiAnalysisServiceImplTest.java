@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.service.ai;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.project.controller.admin.ai.vo.ProjectAiAnalysisCompleteReqVO;
@@ -63,6 +64,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class ProjectAiAnalysisServiceImplTest extends BaseMockitoUnitTest {
@@ -1075,6 +1077,42 @@ class ProjectAiAnalysisServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void testAnalyzeReport_rejectsDisabledReceiptTrendAliasesBeforeExport() {
+        for (String reportCode : Arrays.asList("receipt_trend", "receipt-trend", " RECEIPT-TREND ")) {
+            ServiceException error = assertThrows(ServiceException.class,
+                    () -> projectAiAnalysisService.analyzeReport(reportCode, "manual"));
+            assertEquals("AI回款趋势分析已停用", error.getMessage());
+        }
+        verifyNoInteractions(projectReportExportService, projectAiAnalysisTaskMapper);
+    }
+
+    @Test
+    void testCreateTask_rejectsDisabledReceiptTrendReportIdAndTrigger() {
+        ProjectAiTaskCreateReqVO byReportId = new ProjectAiTaskCreateReqVO()
+                .setBizType("report").setBizId(10L).setTriggerType("manual");
+        ProjectAiTaskCreateReqVO byTrigger = new ProjectAiTaskCreateReqVO()
+                .setBizType("report").setBizId(4L).setTriggerType("report_summary_receipt-trend_manual");
+
+        for (ProjectAiTaskCreateReqVO request : Arrays.asList(byReportId, byTrigger)) {
+            ServiceException error = assertThrows(ServiceException.class,
+                    () -> projectAiAnalysisService.createTask(request));
+            assertEquals("AI回款趋势分析已停用", error.getMessage());
+        }
+        verifyNoInteractions(projectAiAnalysisTaskMapper);
+    }
+
+    @Test
+    void testGetLatestResult_keepsHistoricalReceiptTrendReadable() {
+        when(projectAiAnalysisResultMapper.selectListByBiz("report", 10L)).thenReturn(Collections.singletonList(
+                ProjectAiAnalysisResultDO.builder().id(123L).bizType("report").bizId(10L).build()));
+
+        ProjectAiResultRespVO result = projectAiAnalysisService.getLatestResult("report", 10L);
+
+        assertEquals(123L, result.getId());
+        assertEquals(10L, result.getBizId());
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void testAnalyzeReport_supportsAttachmentNamedReportCodes() {
         Map<String, Long> reportCodes = new LinkedHashMap<>();
@@ -1082,7 +1120,6 @@ class ProjectAiAnalysisServiceImplTest extends BaseMockitoUnitTest {
         reportCodes.put("project-rank", 7L);
         reportCodes.put("profit-rank", 8L);
         reportCodes.put("cost-structure", 9L);
-        reportCodes.put("receipt-trend", 10L);
         reportCodes.put("warning-list", 11L);
         Map<Long, ProjectAiAnalysisTaskDO> tasks = new LinkedHashMap<>();
         AtomicLong taskIdSeq = new AtomicLong(100L);

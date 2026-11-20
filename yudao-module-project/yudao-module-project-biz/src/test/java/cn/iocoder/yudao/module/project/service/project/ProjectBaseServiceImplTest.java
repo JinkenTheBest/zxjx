@@ -8,9 +8,7 @@ import cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectBasePa
 import cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectBaseSaveReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectBaseStatusTransitionReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
-import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectProductInboundMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
-import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectAcceptanceRecordMapper;
 import cn.iocoder.yudao.module.project.enums.ErrorCodeConstants;
 import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
 import cn.iocoder.yudao.module.project.service.ai.ProjectOpenedEvent;
@@ -29,7 +27,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.invocation.Invocation;
 import org.springframework.beans.BeanWrapper;
 import org.springframework.beans.BeanWrapperImpl;
 import org.springframework.context.ApplicationEventPublisher;
@@ -177,13 +174,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     private ProjectBaseServiceImpl projectBaseService;
 
     @Mock
-    private cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTaskMapper projectProcessTaskMapper;
-    @Mock
     private ProjectBaseMapper projectBaseMapper;
-    @Mock
-    private ProjectAcceptanceRecordMapper projectAcceptanceRecordMapper;
-    @Mock
-    private ProjectProductInboundMapper projectProductInboundMapper;
     @Mock
     private ProjectReferenceGuardService projectReferenceGuardService;
     @Mock
@@ -195,18 +186,6 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private ApplicationEventPublisher applicationEventPublisher;
 
-    @Test
-    void generatedProcessLocksQuantityBeforeProjectWrites() {
-        ProjectBaseDO project = projectWithQuantity("100");
-        ProjectBaseSaveReqVO request = updateRequest(project, "120");
-        when(projectBaseMapper.selectByIdForUpdate(project.getId())).thenReturn(project);
-        when(projectProcessTaskMapper.selectGeneratedProjectIds(Collections.singletonList(project.getId())))
-                .thenReturn(Collections.singletonList(cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTaskDO.builder().projectId(project.getId()).build()));
-        cn.iocoder.yudao.framework.common.exception.ServiceException error = assertThrows(
-                cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> projectBaseService.updateProject(request));
-        assertTrue(error.getMessage().contains("已生成工序"));
-        verify(projectBaseMapper, never()).updateById(any(ProjectBaseDO.class));
-    }
     @Test
     void repairCreationStartsImmediatelyWithOperationLog() {
         ProjectBaseSaveReqVO req = new ProjectBaseSaveReqVO();
@@ -280,6 +259,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
         org.junit.jupiter.api.Assertions.assertNull(created.getValue().getCustomerName());
         req.setId(20L);
         ProjectBaseDO existing = ProjectBaseDO.builder().id(20L).customerId(500L)
+                .projectType(created.getValue().getProjectType())
                 .productQty(BigDecimal.ONE).projectCode("CUSTOMER-ID").build();
         when(projectBaseMapper.selectByIdForUpdate(20L)).thenReturn(existing);
         projectBaseService.updateProject(req);
@@ -371,8 +351,8 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("REPAIR", project.getProjectType());
         assertEquals(BigDecimal.ZERO, project.getReceivedAmount());
         assertEquals(BigDecimal.ZERO, project.getTotalCostAmount());
-        assertEquals(BigDecimal.ZERO, project.getProfitAmount());
-        assertEquals(new BigDecimal("0.0000"), project.getProfitRate());
+        assertEquals(new BigDecimal("100.00"), project.getProfitAmount());
+        assertEquals(new BigDecimal("1.0000"), project.getProfitRate());
         assertEquals(BigDecimal.ZERO, project.getProgressPercent());
     }
 
@@ -477,18 +457,17 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void testUpdateProject_mapsProjectType() {
+    void testUpdateProject_rejectsTypeChangeImmediatelyAfterCreation() {
         ProjectBaseDO dbProject = projectWithQuantity("10.0000");
         setRequiredProperty(dbProject, "projectType", "REPAIR");
         ProjectBaseSaveReqVO updateReqVO = updateRequest(dbProject, "10.0000");
         setRequiredProperty(updateReqVO, "projectType", "PROCESS");
         when(projectBaseMapper.selectByIdForUpdate(eq(dbProject.getId()))).thenReturn(dbProject);
 
-        projectBaseService.updateProject(updateReqVO);
-
-        ArgumentCaptor<ProjectBaseDO> captor = ArgumentCaptor.forClass(ProjectBaseDO.class);
-        verify(projectBaseMapper).updateById(captor.capture());
-        assertEquals("PROCESS", captor.getValue().getProjectType());
+        ServiceException error = assertThrows(ServiceException.class, () -> projectBaseService.updateProject(updateReqVO));
+        assertEquals("项目保存失败：项目类型在创建后不可修改", error.getMessage());
+        verify(projectBaseMapper, never()).updateById(any(ProjectBaseDO.class));
+        verifyNoInteractions(projectCustomIndexService);
     }
 
     @Test
@@ -560,11 +539,6 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testCreateProject_rejectsNegativeProductQtyAtServiceBoundary() {
         assertInvalidProductQty(new BigDecimal("-0.0001"));
-    }
-
-    @Test
-    void testUpdateProject_rejectsMissingProductQtyAtServiceBoundary() {
-        assertInvalidUpdateProductQty(null);
     }
 
     @Test
@@ -752,8 +726,8 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(0, updateReqVO.getContractAmount().compareTo(update.getContractAmount()));
         assertEquals(0, dbProject.getReceivedAmount().compareTo(update.getReceivedAmount()));
         assertEquals(0, dbProject.getTotalCostAmount().compareTo(update.getTotalCostAmount()));
-        assertEquals(new BigDecimal("-100.00"), update.getProfitAmount());
-        assertEquals(new BigDecimal("-1.0000"), update.getProfitRate());
+        assertEquals(new BigDecimal("1000.00"), update.getProfitAmount());
+        assertEquals(new BigDecimal("0.8333"), update.getProfitRate());
         assertEquals(0, dbProject.getProgressPercent().compareTo(update.getProgressPercent()));
     }
 
@@ -770,55 +744,48 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
         verify(projectCustomIndexService, never()).refreshIndex(any(), any(), any());
     }
 
-    @Test
-    void testUpdateProject_locksBeforeCheckingFactsAndAllowsChangeWithoutFacts() {
+    @ParameterizedTest
+    @ValueSource(strings = {"9.0000", "11.0000"})
+    void testUpdateProject_rejectsQuantityChangeImmediatelyAfterCreation(String requestedQty) {
         ProjectBaseDO dbProject = projectWithQuantity("10.0000");
-        ProjectBaseSaveReqVO updateReqVO = updateRequest(dbProject, "11.0000");
+        ProjectBaseSaveReqVO updateReqVO = updateRequest(dbProject, requestedQty);
         stubRequiredMethod(projectBaseMapper, "selectByIdForUpdate", dbProject, dbProject.getId());
-        stubRequiredMethod(projectAcceptanceRecordMapper, "existsByProjectId", false, dbProject.getId());
-        stubRequiredMethod(projectProductInboundMapper, "existsByProjectId", false, dbProject.getId());
+        assertServiceException(() -> projectBaseService.updateProject(updateReqVO),
+                revisedErrorCode("PROJECT_PRODUCT_QUANTITY_CHANGE_FORBIDDEN"));
+        verify(projectBaseMapper, never()).updateById(any(ProjectBaseDO.class));
+        verifyNoInteractions(projectCustomIndexService);
+    }
+
+    @Test
+    void testUpdateProject_keepsExactQuantityAndTypeWhenBothOmitted() {
+        ProjectBaseDO dbProject = projectWithQuantity("12345678901234.5678");
+        dbProject.setProjectType("REPAIR");
+        ProjectBaseSaveReqVO updateReqVO = updateRequest(dbProject, "1");
+        updateReqVO.setProductQty(null);
+        stubRequiredMethod(projectBaseMapper, "selectByIdForUpdate", dbProject, dbProject.getId());
 
         projectBaseService.updateProject(updateReqVO);
 
-        assertInvocationBefore(projectBaseMapper, "selectByIdForUpdate",
-                projectAcceptanceRecordMapper, "existsByProjectId");
-        assertInvocationBefore(projectAcceptanceRecordMapper, "existsByProjectId",
-                projectProductInboundMapper, "existsByProjectId");
-        assertInvocationBefore(projectProductInboundMapper, "existsByProjectId",
-                projectBaseMapper, "updateById");
+        ArgumentCaptor<ProjectBaseDO> captor = ArgumentCaptor.forClass(ProjectBaseDO.class);
+        verify(projectBaseMapper).updateById(captor.capture());
+        assertEquals(dbProject.getProductQty(), captor.getValue().getProductQty());
+        assertEquals("REPAIR", captor.getValue().getProjectType());
     }
 
     @Test
-    void testUpdateProject_rejectsQuantityIncreaseAfterAcceptanceFact() {
-        assertQuantityChangeForbidden("11.0000", true, false);
-    }
-
-    @Test
-    void testUpdateProject_rejectsQuantityDecreaseAfterAcceptanceFact() {
-        assertQuantityChangeForbidden("9.0000", true, false);
-    }
-
-    @Test
-    void testUpdateProject_rejectsQuantityIncreaseAfterInboundFact() {
-        assertQuantityChangeForbidden("11.0000", false, true);
-    }
-
-    @Test
-    void testUpdateProject_rejectsQuantityDecreaseAfterInboundFact() {
-        assertQuantityChangeForbidden("9.0000", false, true);
-    }
-
-    @Test
-    void testUpdateProject_allowsNumericallyUnchangedQuantityWithoutFactQueries() {
+    void testUpdateProject_acceptsSameTypeAndNumericallyUnchangedQuantity() {
         ProjectBaseDO dbProject = projectWithQuantity("10.0");
+        dbProject.setProjectType("PROCESS");
         ProjectBaseSaveReqVO updateReqVO = updateRequest(dbProject, "10.0000");
+        updateReqVO.setProjectType("PROCESS");
         stubRequiredMethod(projectBaseMapper, "selectByIdForUpdate", dbProject, dbProject.getId());
 
         projectBaseService.updateProject(updateReqVO);
 
-        assertTrue(mockingDetails(projectAcceptanceRecordMapper).getInvocations().isEmpty());
-        assertTrue(mockingDetails(projectProductInboundMapper).getInvocations().isEmpty());
-        verify(projectBaseMapper).updateById(any(ProjectBaseDO.class));
+        ArgumentCaptor<ProjectBaseDO> captor = ArgumentCaptor.forClass(ProjectBaseDO.class);
+        verify(projectBaseMapper).updateById(captor.capture());
+        assertEquals(dbProject.getProductQty(), captor.getValue().getProductQty());
+        assertEquals("PROCESS", captor.getValue().getProjectType());
     }
 
     @Test
@@ -880,7 +847,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
         assertThrows(IllegalArgumentException.class,
                 () -> projectBaseService.transitionProject(null, 20L, reqVO));
 
-        verifyNoInteractions(projectBaseMapper, projectAcceptanceRecordMapper, projectProductInboundMapper,
+        verifyNoInteractions(projectBaseMapper,
                 projectCustomIndexService, projectLifecycleService, projectOperationLogService,
                 applicationEventPublisher);
     }
@@ -1085,7 +1052,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
         assertThrows(IllegalArgumentException.class,
                 () -> projectBaseService.deleteProject(100L, null));
 
-        verifyNoInteractions(projectBaseMapper, projectAcceptanceRecordMapper, projectProductInboundMapper,
+        verifyNoInteractions(projectBaseMapper,
                 projectReferenceGuardService,
                 projectCustomIndexService, projectLifecycleService, projectOperationLogService);
     }
@@ -1346,24 +1313,6 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
                 .noneMatch(invocation -> invocation.getMethod().getName().equals("selectByIdForUpdate")));
     }
 
-    private void assertQuantityChangeForbidden(String requestedQty,
-                                               boolean acceptanceExists, boolean inboundExists) {
-        ProjectBaseDO dbProject = projectWithQuantity("10.0000");
-        ProjectBaseSaveReqVO updateReqVO = updateRequest(dbProject, requestedQty);
-        stubRequiredMethod(projectBaseMapper, "selectByIdForUpdate", dbProject, dbProject.getId());
-        stubRequiredMethod(projectAcceptanceRecordMapper, "existsByProjectId", acceptanceExists, dbProject.getId());
-        stubRequiredMethod(projectProductInboundMapper, "existsByProjectId", inboundExists, dbProject.getId());
-
-        assertServiceException(() -> projectBaseService.updateProject(updateReqVO),
-                revisedErrorCode("PROJECT_PRODUCT_QUANTITY_CHANGE_FORBIDDEN"));
-
-        assertInvocationBefore(projectBaseMapper, "selectByIdForUpdate",
-                projectAcceptanceRecordMapper, "existsByProjectId");
-        assertInvocationBefore(projectAcceptanceRecordMapper, "existsByProjectId",
-                projectProductInboundMapper, "existsByProjectId");
-        verify(projectBaseMapper, never()).updateById(any(ProjectBaseDO.class));
-    }
-
     private ProjectBaseDO projectWithQuantity(String productQty) {
         return ProjectBaseDO.builder()
                 .id(10L)
@@ -1407,22 +1356,6 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
             }
         }
         return null;
-    }
-
-    private void assertInvocationBefore(Object firstMock, String firstMethod,
-                                        Object secondMock, String secondMethod) {
-        int firstSequence = invocationSequence(firstMock, firstMethod);
-        int secondSequence = invocationSequence(secondMock, secondMethod);
-        assertTrue(firstSequence < secondSequence,
-                firstMethod + " must run before " + secondMethod);
-    }
-
-    private int invocationSequence(Object mock, String methodName) {
-        return mockingDetails(mock).getInvocations().stream()
-                .filter(invocation -> invocation.getMethod().getName().equals(methodName))
-                .mapToInt(Invocation::getSequenceNumber)
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("Missing mapper invocation: " + methodName));
     }
 
     private ErrorCode revisedErrorCode(String fieldName) {

@@ -9,12 +9,20 @@ import cn.iocoder.yudao.module.project.dal.dataobject.config.ProjectListColumnDe
 import cn.iocoder.yudao.module.project.dal.dataobject.config.ProjectListViewDefDO;
 import cn.iocoder.yudao.module.project.dal.mysql.config.ProjectListColumnDefMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.config.ProjectListViewDefMapper;
+import cn.iocoder.yudao.module.project.service.report.presentation.ProjectReportPresentationRegistry;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.math.BigDecimal;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.REPORT_QUERY_CONDITION_INVALID;
@@ -22,8 +30,12 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.REPORT_QU
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.REPORT_QUERY_FIELD_UNSUPPORTED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class ProjectReportQueryServiceImplTest extends BaseMockitoUnitTest {
@@ -37,6 +49,93 @@ class ProjectReportQueryServiceImplTest extends BaseMockitoUnitTest {
     private ProjectListColumnDefMapper projectListColumnDefMapper;
     @Mock
     private ProjectReportExportService projectReportExportService;
+    @Mock
+    private ProjectReportPresentationRegistry projectReportPresentationRegistry;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"receipt-trend", " RECEIPT_TREND ", "customer-trend", "CUSTOMER_TREND"})
+    void closedReceiptDefinitionsAreRejectedBeforeReadingDefinitionsOrRows(String code) {
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> projectReportQueryService.queryReport(new ProjectReportQueryReqVO().setReportCode(code)));
+        verifyNoInteractions(projectListViewDefMapper, projectListColumnDefMapper, projectReportExportService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"filter", "sort", "group"})
+    void retiredReceiptFieldCannotBeUsedAsAQueryCondition(String condition) {
+        when(projectListViewDefMapper.selectByViewCode("profit-rank")).thenReturn(reportDef("profit-rank"));
+        when(projectListColumnDefMapper.selectListByViewId(10L)).thenReturn(Collections.singletonList(
+                column("project_name", "项目名称", true, true, false, 10)));
+        ProjectReportQueryReqVO request = new ProjectReportQueryReqVO().setReportCode("profit-rank");
+        switch (condition) {
+            case "filter":
+                request.setFilters(Collections.singletonList(new ProjectReportQueryReqVO.FilterReqVO()
+                        .setFieldCode("receivedAmount").setOperator("eq").setValue("1")));
+                break;
+            case "sort":
+                request.setSorts(Collections.singletonList(new ProjectReportQueryReqVO.SortReqVO()
+                        .setFieldCode("received_amount").setOrder("desc")));
+                break;
+            default:
+                request.setGroupBy(Collections.singletonList("received_amount"));
+        }
+        assertServiceException(() -> projectReportQueryService.queryReport(request), REPORT_QUERY_FIELD_UNSUPPORTED);
+        verifyNoInteractions(projectReportExportService);
+    }
+
+    @Test
+    void profitReportOmitsConfiguredAndReturnedReceiptFieldsAndKeepsNullRate() {
+        when(projectListViewDefMapper.selectByViewCode("profit-rank")).thenReturn(reportDef("profit-rank"));
+        when(projectListColumnDefMapper.selectListByViewId(10L)).thenReturn(Arrays.asList(
+                column("project_name", "项目名称", true, true, false, 10),
+                column("receivedAmount", "已回款", true, true, false, 20),
+                column("profit_rate", "回款利润率", true, true, false, 30)));
+        Map<String, Object> attributes = new LinkedHashMap<>();
+        attributes.put("profit_rate", null);
+        attributes.put("profit_amount", new BigDecimal("-80.00"));
+        attributes.put("contract_amount", BigDecimal.ZERO);
+        attributes.put("total_cost_amount", new BigDecimal("80.00"));
+        attributes.put("received_amount", new BigDecimal("600.00"));
+        when(projectReportExportService.exportReport(eq(new ProjectReportExportReqVO().setReportCode("profit-rank"))))
+                .thenReturn(new ProjectReportExportResult("test.xls", "数据", Collections.singletonList(
+                        new ProjectReportExportRowRespVO().setDimension("项目").setProjectName("零金额项目").setAttributes(attributes))));
+        org.springframework.test.util.ReflectionTestUtils.setField(projectReportQueryService,
+                "projectReportPresentationRegistry", new ProjectReportPresentationRegistry());
+
+        ProjectReportQueryRespVO response = projectReportQueryService.queryReport(new ProjectReportQueryReqVO().setReportCode("profit-rank"));
+
+        assertEquals("毛利率", response.getColumns().get(1).getTitle());
+        assertFalse(response.getRows().get(0).containsKey("received_amount"));
+        assertTrue(response.getRows().get(0).containsKey("profit_rate"));
+        assertNull(response.getRows().get(0).get("profit_rate"));
+        assertEquals("项目利润", response.getSummaryCards().get(2).getTitle());
+        assertFalse(response.getSections().get(0).getRows().get(0).containsKey("received_amount"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"lt,0,实际亏损", "eq,0.5,毛利五成", "ne,0.5,实际亏损", "eq,,金额为零"})
+    void filtersProfitRatesWithoutComparingUndefinedRatesToNumbers(String operator, String value, String expected) {
+        when(projectListViewDefMapper.selectByViewCode("profit-rank")).thenReturn(reportDef("profit-rank"));
+        when(projectListColumnDefMapper.selectListByViewId(10L)).thenReturn(Collections.singletonList(
+                column("project_name", "项目名称", true, true, false, 10)));
+        when(projectReportExportService.exportReport(eq(new ProjectReportExportReqVO().setReportCode("profit-rank"))))
+                .thenReturn(new ProjectReportExportResult("test.xls", "数据", Arrays.asList(
+                        profitRow("金额为零", null), profitRow("实际亏损", new BigDecimal("-0.25")),
+                        profitRow("毛利五成", new BigDecimal("0.50")))));
+        ProjectReportQueryReqVO request = new ProjectReportQueryReqVO().setReportCode("profit-rank")
+                .setFilters(Collections.singletonList(new ProjectReportQueryReqVO.FilterReqVO()
+                        .setFieldCode("profit_rate").setOperator(operator).setValue(value)));
+
+        ProjectReportQueryRespVO result = projectReportQueryService.queryReport(request);
+
+        assertEquals(Collections.singletonList(expected), result.getRows().stream()
+                .map(row -> row.get("project_name")).collect(Collectors.toList()));
+    }
+
+    private ProjectReportExportRowRespVO profitRow(String name, BigDecimal rate) {
+        return new ProjectReportExportRowRespVO().setDimension("项目").setProjectName(name)
+                .setAttributes(Collections.singletonMap("profit_rate", rate));
+    }
 
     @Test
     void testQueryReport_projectsConfiguredVisibleColumns() {

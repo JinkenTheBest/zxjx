@@ -8,12 +8,18 @@
           <el-form-item label="入库单号" required><el-input v-model="form.inboundNo" maxlength="64" placeholder="请输入入库单号" /></el-form-item>
           <el-form-item label="采购来源类型" required><el-select v-model="sourceOwnerType" @update:model-value="changeSourceType"><el-option label="项目采购" value="PROJECT" /><el-option label="公司采购" value="COMPANY" /></el-select></el-form-item>
           <el-form-item label="采购审批" required><PurchasePlanSelect v-model="form.planApprovalId" :owner-type="sourceOwnerType" :selected-source="selectedSource" :active="visible" @update:model-value="changePlan" /></el-form-item>
-          <el-form-item label="采购归属" required><el-select v-model="selectedOwner" :disabled="!form.planApprovalId || projectsLoading" :loading="projectsLoading" placeholder="请选择采购审批中的项目或公司" @update:model-value="changeOwner()"><el-option v-for="project in projects" :key="ownerKey(project)" :value="ownerKey(project)" :label="project.projectName" /></el-select><el-button v-if="projectError" link type="danger" @click="loadProjects()">{{ projectError }}，点击重试</el-button></el-form-item>
+          <el-form-item label="采购归属" required>
+            <el-select v-model="selectedOwner" :disabled="!form.planApprovalId || projectsLoading" :loading="projectsLoading" placeholder="请选择采购审批中的项目或公司" @update:model-value="changeOwner()">
+              <el-option v-for="project in projects" :key="ownerKey(project)" :value="ownerKey(project)" :label="isProjectReceived(project) ? `${project.projectName}（已入库）` : project.projectName" :disabled="isProjectReceived(project)" />
+            </el-select>
+            <el-button v-if="projectError" link type="danger" :disabled="capacityLoading" @click="loadProjects()">{{ projectError }}，点击重试</el-button>
+            <el-button v-else-if="projectCapacityUnknown" link type="warning" :disabled="capacityLoading" @click="loadProjects()">部分项目入库状态未核实，点击重试</el-button>
+          </el-form-item>
           <el-form-item label="入库日期" required><el-date-picker v-model="form.inboundDate" type="date" value-format="YYYY-MM-DD" class="!w-100%" /></el-form-item>
         </div>
         </section>
         <section class="inbound-form__section"><header><span>02</span><div><h3>采购入库明细</h3><p>勾选进入当前仓库的未入库明细，每条按审批数量一次完整入库。物料与单价沿用采购审批。</p></div></header>
-        <el-alert v-if="capacityError" :title="capacityError" type="error" :closable="false" class="mb-12px" /><el-button v-if="capacityError" @click="loadCapacity()">重新加载采购明细</el-button>
+        <el-alert v-if="capacityError" :title="capacityError" type="error" :closable="false" class="mb-12px" /><el-button v-if="capacityError" :disabled="projectsLoading" @click="loadCapacity()">重新加载采购明细</el-button>
         <el-alert v-if="warehouseError" :title="warehouseError" type="error" :closable="false" class="mb-12px"><el-button link type="primary" @click="loadWarehouses">重新加载仓库</el-button></el-alert>
         <el-table v-loading="capacityLoading" :data="rows" border empty-text="选择采购审批后显示物料明细">
           <el-table-column label="入库选择" width="90"><template #default="{ row }"><el-checkbox v-model="row.selected" :disabled="!row.selected && !canSelectSource(row)" :aria-label="`${row.materialName}入库本仓`" /></template></el-table-column>
@@ -60,8 +66,11 @@ const projects = ref<PurchaseSourceOwner[]>([])
 const selectedOwner = ref('')
 const isCompany = computed(() => selectedOwner.value === 'COMPANY')
 const ownerKey = (owner: PurchaseSourceOwner) => owner.ownerType === 'COMPANY' ? 'COMPANY' : `PROJECT:${owner.id}`
+const showReceiptStatus = computed(() => !editId.value && sourceOwnerType.value === 'PROJECT')
+const isProjectReceived = (owner: PurchaseSourceOwner) => showReceiptStatus.value && owner.fullyReceived === true
 const projectsLoading = ref(false)
 const projectError = ref('')
+const projectCapacityUnknown = computed(() => showReceiptStatus.value && projects.value.some(owner => typeof owner.fullyReceived !== 'boolean'))
 let projectSequence = 0
 const rows = ref<(PurchaseCapacity & { receiveQty: string; warehouseId: string; warehouseName?: string; selected: boolean })[]>([])
 let sequence = 0
@@ -85,6 +94,16 @@ const sourceUnavailableReason = (item: PurchaseCapacity) => {
   return ''
 }
 const canSelectSource = (item: PurchaseCapacity) => !sourceUnavailableReason(item)
+const sourceReceiptStatus = (item: PurchaseCapacity) => {
+  if (!isPositiveIntegerQuantity(item.qty) || item.receivedQty == null || item.remainingQty == null) return undefined
+  try {
+    const qty = toScaledQuantity(item.qty)
+    const received = toScaledQuantity(item.receivedQty)
+    const remaining = toScaledQuantity(item.remainingQty)
+    if (received < 0n || remaining < 0n || received + remaining !== qty) return undefined
+    return remaining === 0n
+  } catch { return undefined }
+}
 const loadWarehouses = async () => {
   const current = ++warehouseSequence
   warehousesLoading.value = true; warehouseError.value = ''
@@ -100,15 +119,18 @@ const loadWarehouses = async () => {
 const handleClosed = () => { openSequence++; sequence++; projectSequence++; warehouseSequence++ }
 const beforeClose = (done: () => void) => { if (!busy.value) done() }
 const loadProjects = async () => {
+  if (capacityLoading.value) return
   const current = ++projectSequence
   projects.value = []
   projectError.value = ''
-  if (!form.planApprovalId) { projectsLoading.value = false; return }
+  const planId = form.planApprovalId
+  const ownerType = sourceOwnerType.value
+  if (!planId) { projectsLoading.value = false; return }
   projectsLoading.value = true
   try {
-    const data = await PurchaseInboundApi.planProjects(form.planApprovalId, sourceOwnerType.value)
+    const data = await PurchaseInboundApi.planProjects(planId, ownerType, showReceiptStatus.value)
     if (current !== projectSequence) return
-    if (!Array.isArray(data) || data.some(owner => owner.ownerType !== sourceOwnerType.value)) throw new Error('采购归属与来源类型不一致')
+    if (!Array.isArray(data) || data.some(owner => owner.ownerType !== ownerType)) throw new Error('采购归属与来源类型不一致')
     projects.value = data
   } catch { if (current === projectSequence) projectError.value = '采购归属加载失败' }
   finally { if (current === projectSequence) projectsLoading.value = false }
@@ -126,12 +148,14 @@ const changePlan = async () => {
 }
 const changeOwner = async () => {
   const selected = projects.value.find(owner => ownerKey(owner) === selectedOwner.value)
+  if (selected && isProjectReceived(selected)) selectedOwner.value = ''
   form.ownerType = sourceOwnerType.value
-  form.projectId = selected?.ownerType === 'PROJECT' ? String(selected.id) : ''
+  form.projectId = selectedOwner.value && selected?.ownerType === 'PROJECT' ? String(selected.id) : ''
   form.items = []; rows.value = []
   await loadCapacity()
 }
 const loadCapacity = async () => {
+  if (projectsLoading.value) return
   const current = ++sequence
   const savedRows = new Map(form.items.map(item => [String(item.planItemId), { receiveQty: String(item.qty), warehouseId: item.warehouseId == null ? '' : String(item.warehouseId), warehouseName: item.warehouseName, selected: true }]))
   rows.value.forEach(item => savedRows.set(item.id, { receiveQty: item.receiveQty, warehouseId: item.warehouseId, warehouseName: item.warehouseName, selected: item.selected }))
@@ -141,6 +165,13 @@ const loadCapacity = async () => {
   try {
     const data = await PurchaseInboundApi.planItems(form.planApprovalId, isCompany.value ? undefined : (form.projectId ?? undefined), isCompany.value ? 'COMPANY' : 'PROJECT')
     if (current !== sequence) return
+    if (showReceiptStatus.value) {
+      const owner = projects.value.find(project => ownerKey(project) === selectedOwner.value)
+      if (owner) {
+        const states = data.map(sourceReceiptStatus)
+        owner.fullyReceived = !states.length || states.includes(undefined) ? null : states.every(state => state === true)
+      }
+    }
     if ([...savedRows].some(([id, item]) => item.selected && !data.some(source => String(source.id) === id))) {
       capacityError.value = '已选来源明细发生变化，请重新选择采购归属后核对。'
       return
@@ -194,7 +225,9 @@ const save = async () => {
   const current = openSequence
   let saving = false
   try {
-    if (!projects.value.some(owner => ownerKey(owner) === selectedOwner.value && owner.ownerType === sourceOwnerType.value)) throw new Error('采购入库保存失败：请选择有效的采购归属')
+    const owner = projects.value.find(owner => ownerKey(owner) === selectedOwner.value && owner.ownerType === sourceOwnerType.value)
+    if (!owner) throw new Error('采购入库保存失败：请选择有效的采购归属')
+    if (isProjectReceived(owner)) throw new Error('采购入库保存失败：该采购归属已入库')
     if (!isWarehouseId(currentWarehouseId.value) || form.warehouseId !== currentWarehouseId.value) throw new Error('请从仓库详情进入，确认当前入库仓库后办理。')
     const selected = rows.value.filter(item => item.selected)
     if (!selected.length) throw new Error('请勾选本次进入当前仓库的采购明细')

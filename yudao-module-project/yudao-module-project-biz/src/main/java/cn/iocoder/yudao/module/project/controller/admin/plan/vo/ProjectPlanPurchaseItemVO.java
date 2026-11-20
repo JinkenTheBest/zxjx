@@ -5,7 +5,7 @@ import lombok.Data;
 import java.math.BigDecimal;
 
 @Data
-@Schema(description = "采购计划物料明细；名称和单位以物料档案为准")
+@Schema(description = "采购计划物料明细")
 public class ProjectPlanPurchaseItemVO implements cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectNamedResponse {
     @Schema(description = "明细 ID，仅响应使用")
     private Long id;
@@ -15,9 +15,10 @@ public class ProjectPlanPurchaseItemVO implements cn.iocoder.yudao.module.projec
     private Long projectId;
     private String projectName;
     private String materialName;
-    @Schema(description = "物料档案规格型号，只读回显")
     private String specModel;
     private String unit;
+    @Schema(description = "是否为手填物料明细，仅响应使用")
+    private Boolean manualMaterial;
     private BigDecimal qty;
     @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer.class)
     private BigDecimal unitPrice;

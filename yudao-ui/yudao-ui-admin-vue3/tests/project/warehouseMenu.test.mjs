@@ -81,12 +81,15 @@ test('真实仓目录保留大ID、名称和停用状态，名称不参与地址
   assert.deepEqual(catalog, actualWarehouses)
 })
 
-test('保留档案和共用物料，旧出入库台账只隐藏菜单不丢失真实路由', () => {
+test('物料档案转到仓库管理，旧出入库台账只隐藏菜单不丢失真实路由', () => {
   const input = groupedRoutes(), result = withNavigation(input, actualWarehouses)
   const children = warehouseGroup(result).children
-  for (const path of ['/project/warehouse', '/project/material']) {
-    assert.deepEqual(children.find(route => route.path === path), warehouseGroup(input).children.find(route => route.path === path))
-  }
+  const management = children.find(route => route.path === '/project/warehouse')
+  assert.equal(management.component, 'project/warehouse/index')
+  assert.equal(management.visible, true)
+  const archive = children.find(route => route.path === '/project/material')
+  assert.equal(archive.visible, false)
+  assert.equal(archive.redirect, '/project/warehouse')
   for (const page of legacyPages.slice(1)) {
     const current = children.find(route => route.id === page.id)
     assert.equal(current.visible, false)
@@ -94,7 +97,7 @@ test('保留档案和共用物料，旧出入库台账只隐藏菜单不丢失�
     assert.equal(current.component, page.component)
     assert.equal(current.componentName, page.componentName)
   }
-  assert.ok(warehouseGroup(input).children.every(route => route.visible))
+  assert.ok(warehouseGroup(input).children.filter(route => route.path !== '/project/material').every(route => route.visible))
 })
 
 test('缺少仓库分组时不制造入口或改变其他分组', () => {
@@ -105,10 +108,10 @@ test('缺少仓库分组时不制造入口或改变其他分组', () => {
   assert.deepEqual(withNavigation([], actualWarehouses), [])
 })
 
-test('空目录保留档案和共用物料，不产生默认仓或伪仓', () => {
+test('空目录只展示仓库管理，不产生默认仓或伪仓', () => {
   const result = withNavigation(groupedRoutes(), [])
   assert.equal(dynamicChildren(result).length, 0)
-  assert.deepEqual(warehouseGroup(result).children.filter(route => route.visible).map(route => route.path), ['/project/warehouse', '/project/material'])
+  assert.deepEqual(warehouseGroup(result).children.filter(route => route.visible).map(route => route.path), ['/project/warehouse'])
 })
 
 test('重复组装、改名和移除目录均替换原动态项，不累积旧名称或旧仓库', () => {
@@ -141,11 +144,26 @@ function compileModule(source, bindings = {}) {
 function routeGenerator() {
   const source = readFileSync(new URL('../../src/utils/routerHelper.ts', import.meta.url), 'utf8')
   const { isUrl } = compileModule(readFileSync(new URL('../../src/utils/is.ts', import.meta.url), 'utf8'))
-  // 仅替换 Vite 的组件目录环境；执行仓库中的完整路由生成器，不启动开发服务器。
+  // 替换 Vite 组件目录和布局加载，直接执行实际路由生成与跳转。
   const modules = Object.fromEntries([warehouse.component, stockCostAdjustment.component, ...legacyPages.map(page => page.component), 'project/warehouse/detail'].map(component => [`../views/${component}.vue`, async () => ({ default: {} })]))
-  const { generateRoute } = compileModule(source.replace("import.meta.glob('../views/**/*.{vue,tsx}')", 'viewModules'), { viewModules: modules, defineComponent, h, createRouter, createWebHashHistory, RouterView, isUrl, cloneDeep, omit, qs })
+  const routableSource = source
+    .replace("import.meta.glob('../views/**/*.{vue,tsx}')", 'viewModules')
+    .replace("import('@/layout/Layout.vue')", 'Promise.resolve({ default: { render: () => null } })')
+  const { generateRoute } = compileModule(routableSource, { viewModules: modules, defineComponent, h, createRouter, createWebHashHistory, RouterView, isUrl, cloneDeep, omit, qs })
   return { generateRoute, modules }
 }
+
+test('旧独立物料档案地址进入仓库管理，物料菜单权限仍可配置', async () => {
+  const { generateRoute } = routeGenerator()
+  const input = filterBusinessMenus([{ ...root, children: [legacyPages[0]] }])
+  const routes = generateRoute(withNavigation(input, []))
+  const router = createRouter({ history: createMemoryHistory(), routes })
+
+  assert.equal(router.resolve('/project/material').meta.hidden, true)
+  await router.push('/project/material')
+  assert.equal(router.currentRoute.value.path, '/project/warehouse')
+  assert.deepEqual(filterBusinessMenuRecords([root, legacyPages[0]]).map(menu => menu.id), [root.id, legacyPages[0].id])
+})
 
 test('真实路由生成器保留两个仓库独立名称和meta.query，隐藏旧路由仍可匹配', () => {
   const { generateRoute, modules } = routeGenerator()

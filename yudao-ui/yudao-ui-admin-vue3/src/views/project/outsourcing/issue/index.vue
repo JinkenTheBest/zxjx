@@ -214,13 +214,17 @@
         </section>
         <section class="outsourcing-form__section outsourcing-form__section--table">
         <div class="outsourcing-form__section-heading">
-          <div><span>02</span><div><h3>发料明细</h3><p>填写维修产品和发出数量，无需选择真实仓库。</p></div></div>
+          <div><span>02</span><div><h3>发料明细</h3><p>发料数量填写正整数。旧订单已有实际小数时，可按原数量发料。</p></div></div>
           <el-button plain size="small" type="primary" @click="addItem"
             ><Icon class="mr-5px" icon="ep:plus" />添加明细</el-button
           >
         </div>
         <div class="outsourcing-wide-table">
         <el-alert v-if="orderItemsError" :title="orderItemsError" type="error" :closable="false" show-icon>
+          <el-button link type="primary" @click="reloadOrderItems">重新加载订单明细</el-button>
+        </el-alert>
+        <el-alert v-else-if="fractionalState === 'failed' && formData.items.some(needsFractionalCheck)"
+          title="旧单小数发料核验失败，请重新加载订单明细" type="error" :closable="false" show-icon>
           <el-button link type="primary" @click="reloadOrderItems">重新加载订单明细</el-button>
         </el-alert>
         <el-table :data="formData.items" border empty-text="请添加发料明细" size="small">
@@ -237,7 +241,9 @@
           </el-table-column>
           <el-table-column align="center" label="发料数量" min-width="150">
             <template #default="{ row }"
-              ><el-input v-model="row.quantity" inputmode="decimal"
+              ><el-input v-model="row.quantity" :inputmode="allowsFractionalInput(row) ? 'decimal' : 'numeric'"
+                :placeholder="allowsFractionalInput(row) ? '请输入发料数量' : '请输入正整数'"
+                @blur="normalizeEnteredQuantity(row)"
             /></template>
           </el-table-column>
           <el-table-column align="center" label="操作" width="80">
@@ -325,7 +331,7 @@
             prop="remainingIssueQuantity"
             width="110"
           :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
-          <el-table-column align="right" label="本单数量" prop="quantity" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
+          <el-table-column align="right" label="本单数量" width="110"><template #default="{ row }">{{ formatQuantityDisplay(row.quantityText ?? row.quantity, '—') }}</template></el-table-column>
           <el-table-column v-if="!detail.virtualFlow" align="center" label="来源流水" width="110">
             <template #default="{ row }"
               ><el-button
@@ -461,7 +467,7 @@
 </style>
 
 <script lang="ts" setup>
-import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import { formatDecimalDisplay, formatQuantityDisplay } from '@/utils/numberDisplay'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
 import { formatBusinessName } from '@/views/project/shared/businessDisplay'
 import type { FormInstance, FormItemRule, FormRules } from 'element-plus'
@@ -482,6 +488,7 @@ import { normalizeOutsourcingRemark } from '../shared/remark'
 import {
   canSubmitIssueDraft,
   getIssueActions,
+  hasFractionalQuantity,
   isPositiveQuantity,
   normalizeActionReason
 } from './quantity'
@@ -570,12 +577,17 @@ const resetQuery = () => {
   handleQuery()
 }
 
-const emptyItem = (): ProjectOutsourcingIssueItemReqVO => ({
+type IssueDraftItem = ProjectOutsourcingIssueItemReqVO & {
+  originalFraction?: { orderItemId: string; quantity: string }
+}
+type IssueDraftForm = Omit<ProjectOutsourcingIssueCreateReqVO, 'items'> & { id?: string; items: IssueDraftItem[] }
+
+const emptyItem = (): IssueDraftItem => ({
   orderItemId: '',
   quantity: '',
   sourceWarehouseCode: undefined
 })
-const emptyForm = (): ProjectOutsourcingIssueCreateReqVO & { id?: string } => ({
+const emptyForm = (): IssueDraftForm => ({
   issueNo: '',
   orderId: '',
   requestId: generateUUID(),
@@ -591,7 +603,15 @@ const formErrorMessage = ref('')
 const formRef = ref<FormInstance>()
 const formData = reactive(emptyForm())
 const { items: orderItems, loading: orderItemsLoading, error: orderItemsError,
-  reload: reloadOrderItems, label: orderItemLabel } = useIssueOrderItems(() => formData.orderId)
+  reload: reloadOrderItems, label: orderItemLabel, fractionalIds, fractionalState } = useIssueOrderItems(() => formData.orderId)
+const allowsFractionalInput = (item: IssueDraftItem) =>
+  fractionalIds.value.has(item.orderItemId) || item.originalFraction?.orderItemId === item.orderItemId
+const needsFractionalCheck = (item: IssueDraftItem) => {
+  if (!hasFractionalQuantity(item.quantity) || fractionalIds.value.has(item.orderItemId)) return false
+  const original = item.originalFraction
+  return !original || original.orderItemId !== item.orderItemId
+    || formatQuantityDisplay(item.quantity, '') !== original.quantity
+}
 const validateRemark: FormItemRule['validator'] = (_rule, value, callback) => {
   try {
     normalizeOutsourcingRemark(String(value ?? ''))
@@ -632,11 +652,16 @@ const openEdit = async (id: string) => {
       orderId: normalizePositiveLong(data.orderId, '外协订单'),
       requestId: generateUUID(),
       remark: data.remark || '',
-      items: (data.items ?? []).map((item) => ({
-        orderItemId: normalizePositiveLong(item.orderItemId, '订单明细'),
-        quantity: item.quantity,
-        sourceWarehouseCode: undefined
-      }))
+      items: (data.items ?? []).map((item) => {
+        const orderItemId = normalizePositiveLong(item.orderItemId, '订单明细')
+        const quantity = formatQuantityDisplay(item.quantityText ?? item.quantity, '')
+        return {
+          orderItemId,
+          quantity,
+          sourceWarehouseCode: undefined,
+          originalFraction: hasFractionalQuantity(quantity) ? { orderItemId, quantity } : undefined
+        }
+      })
     })
   } catch (error) {
     formErrorMessage.value = error instanceof Error ? error.message : '发料草稿加载失败，请重试'
@@ -646,7 +671,10 @@ const openEdit = async (id: string) => {
 }
 const fillOrderQuantity = (row: ProjectOutsourcingIssueItemReqVO) => {
   const item = orderItems.value.find((option) => String(option.id) === row.orderItemId)
-  row.quantity = item ? String(item.plannedQuantity) : ''
+  row.quantity = formatQuantityDisplay(item?.plannedQuantity, '')
+}
+const normalizeEnteredQuantity = (row: IssueDraftItem) => {
+  if (isPositiveQuantity(row.quantity)) row.quantity = formatQuantityDisplay(row.quantity, '')
 }
 const addItem = () => formData.items.push(emptyItem())
 const removeItem = (index: number) => {
@@ -665,7 +693,12 @@ const validateItems = () => {
         !isPositiveQuantity(item.quantity)
     )
   )
-    return '请选择订单明细并填写正数数量'
+    return '请选择订单明细并填写大于 0 的发料数量'
+  if (formData.items.some(needsFractionalCheck)) {
+    if (fractionalState.value === 'loading') return '正在核验旧订单的小数记录，请稍后保存'
+    if (fractionalState.value !== 'ready') return '旧单小数发料核验失败，请重新加载订单明细'
+    return '发料数量须为正整数，旧订单的实际小数除外'
+  }
   try {
     formData.items.forEach((item, index) =>
       normalizePositiveLong(item.orderItemId, `第 ${index + 1} 条明细的订单明细 ID`)
@@ -686,11 +719,11 @@ const submitForm = async () => {
     }
     formSubmitting.value = true
     const items = formData.items.map((item, index) => ({
-      ...item,
       orderItemId: normalizePositiveLong(
         item.orderItemId,
         `第 ${index + 1} 条明细的订单明细 ID`
       ),
+      quantity: formatQuantityDisplay(item.quantity, ''),
       sourceWarehouseCode: undefined
     }))
     const orderId = normalizePositiveLong(formData.orderId, '订单 ID')

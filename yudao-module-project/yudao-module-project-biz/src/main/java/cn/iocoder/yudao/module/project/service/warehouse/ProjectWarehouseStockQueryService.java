@@ -167,6 +167,7 @@ public class ProjectWarehouseStockQueryService {
         result.setUnit(material.getUnit());
         result.setCurrentStock(balance == null ? BigDecimal.ZERO : balance.getCurrentQty());
         result.setAvailableStock(balance == null ? BigDecimal.ZERO : balance.getAvailableQty());
+        result.setSafeStock(material.getSafeStock());
         return result;
     }
 }

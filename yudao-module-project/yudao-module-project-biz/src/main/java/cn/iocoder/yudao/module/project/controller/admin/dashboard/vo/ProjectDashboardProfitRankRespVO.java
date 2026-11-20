@@ -32,16 +32,13 @@ public class ProjectDashboardProfitRankRespVO {
         @Schema(description = "Contract amount", example = "1200000.00")
         private BigDecimal contractAmount;
 
-        @Schema(description = "Received amount", example = "800000.00")
-        private BigDecimal receivedAmount;
-
         @Schema(description = "Total project cost amount", example = "650000.00")
         private BigDecimal totalCostAmount;
 
         @Schema(description = "Project profit amount", example = "550000.00")
         private BigDecimal profitAmount;
 
-        @Schema(description = "Project profit rate", example = "0.4583")
+        @Schema(description = "Project gross margin (profit / project amount)", example = "0.4583", nullable = true)
         private BigDecimal profitRate;
 
     }

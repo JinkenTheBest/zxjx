@@ -493,8 +493,29 @@ ON DUPLICATE KEY UPDATE
 
 -- Project business roles. Yudao's built-in system_role.data_scope is global, while
 -- resource-specific access is constrained by role-menu permission bindings below.
+-- Adopt the prior warehouse role in place when it is unambiguous.
+UPDATE `system_role` old_role
+LEFT JOIN `system_role` current_role ON current_role.`tenant_id` = 1
+  AND current_role.`code` = 'project_warehouse_keeper'
+LEFT JOIN `system_role` duplicate_role ON duplicate_role.`tenant_id` = 1
+  AND duplicate_role.`code` = '库管' AND duplicate_role.`deleted` = b'0'
+  AND duplicate_role.`id` <> old_role.`id`
+SET old_role.`code` = 'project_warehouse_keeper',
+    old_role.`type` = 1
+WHERE old_role.`tenant_id` = 1 AND old_role.`status` = 0 AND old_role.`deleted` = b'0'
+  AND CAST(old_role.`code` AS BINARY) = CAST('库管' AS BINARY)
+  AND CAST(old_role.`name` AS BINARY) = CAST('库管' AS BINARY)
+  AND current_role.`id` IS NULL AND duplicate_role.`id` IS NULL;
+
+UPDATE `system_role`
+SET `type` = 1
+WHERE `tenant_id` = 1 AND `status` = 0 AND `deleted` = b'0' AND `type` <> 1
+  AND CAST(`code` AS BINARY) = CAST('project_warehouse_keeper' AS BINARY);
+
 INSERT INTO `system_role` (`name`, `code`, `sort`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`, `creator`, `updater`, `deleted`, `tenant_id`)
-SELECT x.`role_name`, x.`role_code`, x.`sort_no`, x.`data_scope`, '', 0, 2, x.`remark`, 'system', 'system', b'0', 1
+SELECT x.`role_name`, x.`role_code`, x.`sort_no`, x.`data_scope`, '', 0,
+  CASE WHEN x.`role_code` IN ('project_finance', 'project_warehouse_keeper', 'project_purchase') THEN 1 ELSE 2 END,
+  x.`remark`, 'system', 'system', b'0', 1
 FROM (
   SELECT 'project_leader' AS `role_code`, 1 AS `data_scope`, '项目领导' AS `role_name`, 210 AS `sort_no`, '项目经营与报表查看' AS `remark`
   UNION ALL SELECT 'project_prod_admin', 1, '生产部管理员', 220, '项目、工序、申请管理'
@@ -504,11 +525,12 @@ FROM (
   UNION ALL SELECT 'project_worker', 5, '维修人员', 260, '本人数据'
   UNION ALL SELECT 'project_purchase', 1, '采购人员', 270, '领料申请与采购确认节点'
   UNION ALL SELECT 'project_finance', 1, '财务人员', 280, '费用申请与财务确认节点'
+  UNION ALL SELECT 'project_warehouse_keeper', 1, '库管', 290, '仓库核对角色'
 ) x
 WHERE NOT EXISTS (
   SELECT 1 FROM `system_role` r
-  WHERE r.`code` = x.`role_code`
-    AND r.`tenant_id` = 1
+  WHERE r.`tenant_id` = 1
+    AND (r.`code` = x.`role_code` OR (x.`role_code` = 'project_warehouse_keeper' AND r.`code` = '库管'))
 );
 
 UPDATE `system_role` r
@@ -526,7 +548,7 @@ SET r.`name` = x.`role_name`,
     r.`sort` = x.`sort_no`,
     r.`data_scope` = x.`data_scope`,
     r.`status` = 0,
-    r.`type` = 2,
+    r.`type` = CASE WHEN x.`role_code` IN ('project_finance', 'project_purchase') THEN 1 ELSE 2 END,
     r.`remark` = x.`remark`,
     r.`updater` = 'system',
     r.`update_time` = CURRENT_TIMESTAMP,

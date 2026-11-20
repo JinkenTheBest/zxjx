@@ -1,7 +1,10 @@
 package cn.iocoder.yudao.module.project.controller.admin.quality;
 
+import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.security.core.LoginUser;
+import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkServiceImpl;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceApplicationCreateReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.quality.vo.ProjectAcceptanceApplicationPageReqVO;
@@ -22,22 +25,44 @@ import cn.iocoder.yudao.module.project.service.quality.ProjectQualityResponseAss
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.context.support.GenericApplicationContext;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.expression.method.DefaultMethodSecurityExpressionHandler;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authorization.method.AuthorizationManagerBeforeMethodInterceptor;
+import org.springframework.security.authorization.method.PreAuthorizeAuthorizationManager;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class ProjectAcceptanceApplicationControllerTest extends BaseMockitoUnitTest {
 
@@ -107,6 +132,80 @@ class ProjectAcceptanceApplicationControllerTest extends BaseMockitoUnitTest {
         verify(service).validateApplication(100L);
         verify(service).getApplicationPage(request);
         verify(acceptanceProgressQueryService, org.mockito.Mockito.times(2)).fill(Collections.singletonList(detail));
+    }
+
+    @Test
+    void h5ReadRoutesHaveIndependentPermissionAndReuseTheScopedProjectQueries() throws Exception {
+        String route = "/project/acceptance-application";
+        String h5Query = "project:acceptance-application:h5-query";
+        String oldQuery = "project:acceptance-application:query";
+        AtomicReference<String> grantedPermission = new AtomicReference<>(h5Query);
+        PermissionCommonApi permissionApi = mock(PermissionCommonApi.class);
+        when(permissionApi.hasAnyPermissions(30L, h5Query)).thenAnswer(call -> h5Query.equals(grantedPermission.get()));
+        when(permissionApi.hasAnyPermissions(30L, oldQuery)).thenAnswer(call -> oldQuery.equals(grantedPermission.get()));
+        ProjectAcceptanceApplicationDO record = ProjectAcceptanceApplicationDO.builder()
+                .id(100L).projectId(10L).acceptanceNo("SQ-001").status("submitted").build();
+        when(service.getApplicationPage(any())).thenReturn(new PageResult<>(Collections.singletonList(record), 1L));
+        when(service.getMyApplicationPage(any())).thenReturn(new PageResult<>(Collections.emptyList(), 0L));
+        when(service.validateApplication(100L)).thenReturn(record);
+        when(projectBaseMapper.selectNamesByAuthorizedIds(Collections.singletonList(10L))).thenReturn(
+                Collections.singletonList(ProjectBaseDO.builder().id(10L).projectName("检修项目").build()));
+
+        try (GenericApplicationContext context = new GenericApplicationContext()) {
+            MockMvc mvc = securedMockMvc(context, permissionApi);
+            SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                    new LoginUser().setId(30L), null, Collections.emptyList()));
+
+            mvc.perform(get(route + "/h5-page").param("status", "submitted").param("projectId", "10"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.list[0].projectName").value("检修项目"));
+            mvc.perform(get(route + "/h5-get").param("id", "100"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.acceptanceNo").value("SQ-001"));
+            mvc.perform(get(route + "/page")).andExpect(status().isForbidden());
+            mvc.perform(get(route + "/my-page")).andExpect(status().isForbidden());
+            mvc.perform(get(route + "/get").param("id", "100")).andExpect(status().isForbidden());
+
+            grantedPermission.set(oldQuery);
+            mvc.perform(get(route + "/page")).andExpect(status().isOk());
+            mvc.perform(get(route + "/my-page")).andExpect(status().isOk());
+            mvc.perform(get(route + "/get").param("id", "100")).andExpect(status().isOk());
+            mvc.perform(get(route + "/h5-page")).andExpect(status().isForbidden());
+            mvc.perform(get(route + "/h5-get").param("id", "100")).andExpect(status().isForbidden());
+
+            grantedPermission.set("project:acceptance-application:create");
+            mvc.perform(get(route + "/h5-page")).andExpect(status().isForbidden());
+            mvc.perform(get(route + "/h5-get").param("id", "100")).andExpect(status().isForbidden());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+
+        ArgumentCaptor<ProjectAcceptanceApplicationPageReqVO> requests =
+                ArgumentCaptor.forClass(ProjectAcceptanceApplicationPageReqVO.class);
+        verify(service, times(2)).getApplicationPage(requests.capture());
+        assertEquals("submitted", requests.getAllValues().get(0).getStatus());
+        assertEquals(10L, requests.getAllValues().get(0).getProjectId());
+        verify(service).getMyApplicationPage(any());
+        verify(service, times(2)).validateApplication(100L);
+    }
+
+    private MockMvc securedMockMvc(GenericApplicationContext context, PermissionCommonApi permissionApi) {
+        context.getBeanFactory().registerSingleton("ss", new SecurityFrameworkServiceImpl(permissionApi));
+        context.refresh();
+        DefaultMethodSecurityExpressionHandler expressions = new DefaultMethodSecurityExpressionHandler();
+        expressions.setApplicationContext(context);
+        PreAuthorizeAuthorizationManager authorizer = new PreAuthorizeAuthorizationManager();
+        authorizer.setExpressionHandler(expressions);
+        ProxyFactory proxy = new ProxyFactory(controller);
+        proxy.setProxyTargetClass(true);
+        proxy.addAdvisor(AuthorizationManagerBeforeMethodInterceptor.preAuthorize(authorizer));
+        return MockMvcBuilders.standaloneSetup(proxy.getProxy()).setControllerAdvice(new PermissionErrors()).build();
+    }
+
+    @RestControllerAdvice
+    static class PermissionErrors {
+        @ExceptionHandler(AccessDeniedException.class)
+        @ResponseStatus(HttpStatus.FORBIDDEN)
+        void denied() {
+        }
     }
 
     @Test

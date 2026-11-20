@@ -2,24 +2,20 @@ package cn.iocoder.yudao.module.project.service.dashboard;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCapacityRespVO;
-import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCustomerTrendRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardMonthlyCutoffRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardReworkRespVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTaskDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectAcceptanceRecordDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectReworkRecordDO;
-import cn.iocoder.yudao.module.project.dal.dataobject.receipt.ProjectReceiptRecordDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.report.ProjectWorkReportDO;
 import cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTaskMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectAcceptanceRecordMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectReworkRecordMapper;
-import cn.iocoder.yudao.module.project.dal.mysql.receipt.ProjectReceiptRecordMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.report.ProjectWorkReportMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceTypeEnum;
-import cn.iocoder.yudao.module.project.enums.ProjectApprovalStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectProcessStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectReworkStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectWorkReportStatusEnum;
@@ -54,8 +50,6 @@ class ProjectDashboardAdvancedReportsMySqlIT extends BaseDbUnitTest {
     @Resource
     private ProjectWorkReportMapper projectWorkReportMapper;
     @Resource
-    private ProjectReceiptRecordMapper projectReceiptRecordMapper;
-    @Resource
     private DataSource dataSource;
 
     @MockBean
@@ -66,7 +60,6 @@ class ProjectDashboardAdvancedReportsMySqlIT extends BaseDbUnitTest {
     void cleanFixtures() {
         JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
         String projectIds = "SELECT id FROM project_base WHERE project_code LIKE 'O8-IT-%'";
-        jdbcTemplate.update("DELETE FROM project_receipt_record WHERE receipt_no LIKE 'O8-IT-%'");
         jdbcTemplate.update("DELETE FROM project_work_report WHERE project_id IN (" + projectIds + ")");
         jdbcTemplate.update("DELETE FROM project_rework_record WHERE project_id IN (" + projectIds + ")");
         jdbcTemplate.update("DELETE FROM project_acceptance_record WHERE project_id IN (" + projectIds + ")");
@@ -99,15 +92,6 @@ class ProjectDashboardAdvancedReportsMySqlIT extends BaseDbUnitTest {
         insertReport(p3.getId(), paint.getId(), "6", ProjectWorkReportStatusEnum.NORMAL.getStatus());
         insertReport(p3.getId(), paint.getId(), "100", ProjectWorkReportStatusEnum.REVOKED.getStatus());
 
-        insertReceipt(p1.getId(), "Q1", LocalDate.of(2026, 7, 1), "100",
-                ProjectApprovalStatusEnum.APPROVED.getStatus());
-        insertReceipt(p2.getId(), "Q2", LocalDate.of(2026, 7, 1), "50",
-                ProjectApprovalStatusEnum.APPROVED.getStatus());
-        insertReceipt(p3.getId(), "Q3", LocalDate.of(2026, 7, 2), "30",
-                ProjectApprovalStatusEnum.APPROVED.getStatus());
-        insertReceipt(p1.getId(), "Q4", LocalDate.of(2026, 7, 1), "999",
-                ProjectApprovalStatusEnum.DRAFT.getStatus());
-
         ProjectDashboardReworkRespVO rework = projectDashboardService.getReworkStats();
         assertEquals(3L, rework.getAcceptedProjectCount());
         assertEquals(2L, rework.getReworkedProjectCount());
@@ -123,14 +107,6 @@ class ProjectDashboardAdvancedReportsMySqlIT extends BaseDbUnitTest {
         assertDecimal("18", workHoursSql);
         assertDecimal(workHoursSql, capacity.getWorkHours());
 
-        ProjectDashboardCustomerTrendRespVO customer = projectDashboardService.getCustomerTrend();
-        assertEquals(3L, customer.getApprovedReceiptCount());
-        BigDecimal approvedReceiptSql = sqlDecimal("SELECT COALESCE(SUM(receipt_amount), 0) "
-                + "FROM project_receipt_record WHERE receipt_no LIKE 'O8-IT-Q%' "
-                + "AND approval_status = 'approved'");
-        assertDecimal("180", approvedReceiptSql);
-        assertDecimal(approvedReceiptSql, customer.getApprovedReceiptAmount());
-
         ProjectDashboardMonthlyCutoffRespVO monthly =
                 projectDashboardService.getMonthlyCutoff(LocalDate.of(2026, 7, 25));
         assertEquals(2L, monthly.getOrderProjectCount());
@@ -138,11 +114,6 @@ class ProjectDashboardAdvancedReportsMySqlIT extends BaseDbUnitTest {
                 + "WHERE project_code LIKE 'O8-IT-%' AND order_date BETWEEN '2026-06-26' AND '2026-07-25'");
         assertDecimal("300", orderAmountSql);
         assertDecimal(orderAmountSql, monthly.getOrderAmount());
-        BigDecimal cutoffReceiptSql = sqlDecimal("SELECT COALESCE(SUM(receipt_amount), 0) FROM project_receipt_record "
-                + "WHERE receipt_no LIKE 'O8-IT-Q%' AND approval_status = 'approved' "
-                + "AND receipt_date BETWEEN '2026-06-26' AND '2026-07-25'");
-        assertDecimal("180", cutoffReceiptSql);
-        assertDecimal(cutoffReceiptSql, monthly.getApprovedReceiptAmount());
         assertEquals(a1.getProjectId(), p1.getId());
     }
 
@@ -188,12 +159,6 @@ class ProjectDashboardAdvancedReportsMySqlIT extends BaseDbUnitTest {
                 .reportDate(LocalDate.of(2026, 7, 1)).workHours(new BigDecimal(hours))
                 .progressPercent(BigDecimal.ZERO)
                 .reportContent("O8-IT").status(status).build());
-    }
-
-    private void insertReceipt(Long projectId, String suffix, LocalDate date, String amount, String status) {
-        projectReceiptRecordMapper.insert(ProjectReceiptRecordDO.builder().receiptNo("O8-IT-" + suffix)
-                .projectId(projectId).receiptDate(date).receiptAmount(new BigDecimal(amount))
-                .approvalStatus(status).build());
     }
 
     private BigDecimal sqlDecimal(String sql) {

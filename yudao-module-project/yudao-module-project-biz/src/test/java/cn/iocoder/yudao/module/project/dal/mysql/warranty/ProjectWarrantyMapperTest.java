@@ -17,6 +17,8 @@ import cn.iocoder.yudao.framework.tenant.core.db.TenantDatabaseInterceptor;
 import cn.iocoder.yudao.module.project.framework.datapermission.config.ProjectDataPermissionConfiguration;
 import cn.iocoder.yudao.module.project.controller.admin.warranty.vo.ProjectWarrantyPageReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.warranty.ProjectWarrantyDO;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
@@ -37,6 +39,7 @@ import org.springframework.test.context.jdbc.SqlMergeMode;
 import javax.annotation.Resource;
 import javax.sql.DataSource;
 
+import java.time.LocalDate;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -101,6 +104,23 @@ class ProjectWarrantyMapperTest extends BaseDbUnitTest {
     @AfterEach
     void clearTenant() {
         TenantContextHolder.clear();
+    }
+
+    @Test
+    void insertsNewWarrantyInExistingTableWithoutAutoIncrement() throws NoSuchFieldException {
+        assertEquals(IdType.ASSIGN_ID, ProjectWarrantyDO.class.getDeclaredField("id").getAnnotation(TableId.class).type());
+        ProjectWarrantyDO warranty = ProjectWarrantyDO.builder()
+                .projectId(100L).signoffId(200L)
+                .warrantyStartDate(LocalDate.of(2026, 11, 20))
+                .warrantyEndDate(LocalDate.of(2027, 11, 20))
+                .warrantyStatus("ACTIVE").afterSaleStatus("NONE")
+                .build();
+
+        assertEquals(1, projectWarrantyMapper.insert(warranty));
+        assertNotNull(warranty.getId());
+        assertEquals(200L, new JdbcTemplate(dataSource).queryForObject(
+                "SELECT signoff_id FROM project_warranty_case WHERE id = ? AND tenant_id = ?",
+                Long.class, warranty.getId(), TENANT_ID));
     }
 
     @Test

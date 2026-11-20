@@ -1,4 +1,5 @@
 import { normalizeLongId } from '@/domain/longId'
+import { isH5Acceptance } from '@/domain/acceptanceAccess'
 import { request } from '@/platform/request'
 
 export interface PageResult<T> { list: T[]; total: number }
@@ -36,10 +37,12 @@ type RawAcceptance = Omit<AcceptanceApplication, 'id' | 'projectId'> & { id: unk
 type RawRecord = Omit<AcceptanceRecord, 'id' | 'projectId'> & { id: unknown; projectId: unknown }
 const application = (value: RawAcceptance): AcceptanceApplication => ({ ...value, id: id(value.id, '验收申请读取'), projectId: id(value.projectId, '验收申请项目读取') })
 const record = (value: RawRecord): AcceptanceRecord => ({ ...value, id: id(value.id, '验收记录读取'), projectId: id(value.projectId, '验收记录项目读取') })
+const acceptanceApplicationPageUrl = isH5Acceptance ? '/project/acceptance-application/h5-page' : '/project/acceptance-application/page'
+const acceptanceApplicationDetailUrl = isH5Acceptance ? '/project/acceptance-application/h5-get' : '/project/acceptance-application/get'
 
 export const getAcceptanceCapacity = (projectId: string) => request<AcceptanceCapacity>({ url: '/project/acceptance-application/capacity', query: { projectId }, businessNode: '验收可申请数量读取' })
-export const getAcceptanceApplicationPage = async (query: Record<string, string | number | undefined>) => page(await request<RawPage<RawAcceptance>>({ url: '/project/acceptance-application/page', query, businessNode: '验收申请列表读取' }), application)
-export const getAcceptanceApplication = async (applicationId: string) => application(await request<RawAcceptance>({ url: '/project/acceptance-application/get', query: { id: applicationId }, businessNode: '验收申请详情读取' }))
+export const getAcceptanceApplicationPage = async (query: Record<string, string | number | undefined>) => page(await request<RawPage<RawAcceptance>>({ url: acceptanceApplicationPageUrl, query, businessNode: '验收申请列表读取' }), application)
+export const getAcceptanceApplication = async (applicationId: string) => application(await request<RawAcceptance>({ url: acceptanceApplicationDetailUrl, query: { id: applicationId }, businessNode: '验收申请详情读取' }))
 export const createAcceptanceApplication = (data: { projectId: string; requestId: string; batchQty: string; sourceAcceptanceId?: string; reworkId?: string; attachmentUrls?: string[]; customData?: Record<string, string>; remark?: string }) => request<string | number>({ url: '/project/acceptance-application/create', method: 'POST', data, businessNode: '验收申请提交', preventDuplicate: true })
 export const submitAcceptanceApplication = (applicationId: string) => request<boolean>({ url: '/project/acceptance-application/submit', method: 'POST', data: { id: applicationId }, businessNode: '历史验收草稿提交', preventDuplicate: true })
 export const processAcceptanceApplication = (data: { id: string; batchQty: string; qualifiedQty: string; unqualifiedQty: string; fullRework: boolean; problemDesc?: string; reworkRequirement?: string; remark?: string; attachmentUrls?: string[]; customData?: Record<string, string> }) => request<boolean>({ url: '/project/acceptance-application/process', method: 'POST', data, businessNode: '验收结果处理', preventDuplicate: true })
@@ -88,7 +91,7 @@ export const getLatestTechnical = (projectId: string) => request<LatestTechnical
 
 export const getAcceptancePendingTotal = async (): Promise<number> => {
   const result = await request<{ total: number | string }>({
-    url: '/project/acceptance-application/page',
+    url: acceptanceApplicationPageUrl,
     query: { pageNo: 1, pageSize: 1, status: 'submitted' },
     businessNode: '待检验数量读取'
   })

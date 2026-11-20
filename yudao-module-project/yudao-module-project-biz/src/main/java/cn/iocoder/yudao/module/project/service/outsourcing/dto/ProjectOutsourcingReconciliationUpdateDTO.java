@@ -33,6 +33,9 @@ public class ProjectOutsourcingReconciliationUpdateDTO {
     private BigDecimal adjustmentAmount;
     private String adjustmentReason;
 
+    @Digits(integer = 16, fraction = 2)
+    private BigDecimal finalPayableAmount;
+
     @JsonIgnore
     @AssertTrue
     public boolean isRemarkCodePointLengthValid() {

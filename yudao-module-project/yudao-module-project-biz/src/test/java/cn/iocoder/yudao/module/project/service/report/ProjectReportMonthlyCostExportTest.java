@@ -25,7 +25,7 @@ class ProjectReportMonthlyCostExportTest {
         ProjectDashboardService dashboard=mock(ProjectDashboardService.class);
         ProjectDashboardMonthlyCutoffRespVO result=new ProjectDashboardMonthlyCutoffRespVO().setAsOfDate(date)
             .setPeriodStart(LocalDate.of(2026,9,26)).setPeriodEnd(date).setReconstructionMode("current_state_approximation")
-            .setOrderProjectCount(1L).setOrderAmount(BigDecimal.ONE).setApprovedReceiptAmount(BigDecimal.ZERO).setApprovedReceiptCount(0L)
+            .setOrderProjectCount(1L).setOrderAmount(BigDecimal.ONE)
             .setCostPeriodStart(date.withDayOfMonth(1)).setCostPeriodEnd(date.withDayOfMonth(31))
             .setMonthlyProjectCostAmount(new BigDecimal("24.00"))
             .setMonthlyProjectCosts(Collections.singletonList(new ProjectDashboardMonthlyCutoffRespVO.MonthlyProjectCost().setProjectName("项目一").setCustomerName("客户甲").setAmount(new BigDecimal("24.00"))))
@@ -34,6 +34,8 @@ class ProjectReportMonthlyCostExportTest {
         ProjectReportExportServiceImpl service=new ProjectReportExportServiceImpl();
         ReflectionTestUtils.setField(service,"projectDashboardService",dashboard);
         ProjectReportExportResult exported=service.exportReport(new ProjectReportExportReqVO().setReportCode("monthly_cutoff").setAsOfDate(date));
+        assertEquals(4, exported.getRows().size());
+        assertTrue(exported.getRows().stream().noneMatch(row -> row.getMetricName().contains("回款")));
         assertEquals(1, exported.getRows().stream().filter(row -> "自然月成本".equals(row.getDimension()) && "24.00".equals(row.getMetricValue())).count());
         assertEquals("24.00", exported.getRows().stream().filter(row -> "自然月成本".equals(row.getDimension())).findFirst().get().getAttributes().get("amount"));
         assertEquals(1, exported.getRows().stream().filter(row -> "项目成本".equals(row.getDimension()) && "项目一".equals(row.getProjectName())).count());

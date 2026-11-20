@@ -7,6 +7,8 @@ import cn.iocoder.yudao.module.project.dal.dataobject.purchase.ProjectPurchaseIn
 import cn.iocoder.yudao.module.project.dal.dataobject.plan.ProjectPlanPurchaseItemDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.*;
 import cn.iocoder.yudao.module.project.dal.mysql.purchase.ProjectPurchaseInboundDetailQueryMapper;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
@@ -24,6 +26,7 @@ import static cn.iocoder.yudao.module.project.enums.ProjectInboundStatusEnum.*;
 public class ProjectPurchaseInboundDetailQueryService {
     @Resource private ProjectPurchaseInboundService inboundService;
     @Resource private ProjectPurchaseInboundDetailQueryMapper mapper;
+    @Resource private AdminUserApi adminUserApi;
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public ProjectPurchaseInboundRespVO get(Long id) {
@@ -44,16 +47,22 @@ public class ProjectPurchaseInboundDetailQueryService {
             boolean allowUnverifiedSource=!draft&&batches.isEmpty()&&"PROJECT".equals(response.getOwnerType())
                     &&response.getProjectId()!=null;
             boolean sourceVerified=validateItems(tenant,response,items,mapper.selectSources(tenant,id),
-                    mapper.selectMaterials(tenant,id),allowUnverifiedSource);
+                    mapper.selectMaterials(tenant,id),draft,allowUnverifiedSource);
             response.setPurchaseSourceVerified(sourceVerified);
             if(!sourceVerified)log.warn("采购入库详情仅展示原单：采购来源行缺失或归属/物料关联不一致，原单编号={}",id);
             if(batches.isEmpty()) {
                 response.setBatchStatus(draft?"NOT_CONFIRMED":"NO_BATCH_RECORD");
-                return response;
+            } else {
+                require(!draft,"未确认原单出现批次记录");
+                validateBatches(tenant,response,items,batches,mapper.selectLedgers(tenant,id));
+                response.setBatchStatus("RECORDED");
             }
-            require(!draft,"未确认原单出现批次记录");
-            validateBatches(tenant,response,items,batches,mapper.selectLedgers(tenant,id));
-            response.setBatchStatus("RECORDED");
+            if (!draft && response.getConfirmUserId() != null) {
+                AdminUserRespDTO user = adminUserApi.getUser(response.getConfirmUserId());
+                if (user != null) {
+                    response.setConfirmUserName(user.getNickname());
+                }
+            }
             return response;
         } catch(DataAccessException error) {
             log.error("采购入库详情查询失败：原单或关联事实数据库读取异常",error);
@@ -62,7 +71,7 @@ public class ProjectPurchaseInboundDetailQueryService {
     }
 
     private boolean validateItems(Long tenant,ProjectPurchaseInboundRespVO response,List<ProjectPurchaseInboundItemDO> items,
-            List<ProjectPlanPurchaseItemDO> sources,List<ProjectMaterialDO> materials,boolean allowUnverifiedSource) {
+            List<ProjectPlanPurchaseItemDO> sources,List<ProjectMaterialDO> materials,boolean draft,boolean allowUnverifiedSource) {
         require(response.getItems()!=null&&!items.isEmpty()&&items.size()==response.getItems().size(),"原单明细集合不完整");
         Map<Long,ProjectPlanPurchaseItemDO> bySource=new HashMap<>();
         for(ProjectPlanPurchaseItemDO source:sources)require(bySource.put(source.getId(),source)==null,"采购来源行重复");
@@ -78,17 +87,26 @@ public class ProjectPurchaseInboundDetailQueryService {
                     &&!Boolean.TRUE.equals(item.getDeleted())&&byItem.containsKey(item.getId()),"原单明细已删除或关联不一致");
             ProjectPlanPurchaseItemDO source=bySource.get(item.getPlanItemId());
             require(item.getPlanItemId()!=null&&sourceIds.add(item.getPlanItemId()),"采购来源行缺失或重复");
+            boolean manual=source!=null&&Boolean.TRUE.equals(source.getManualMaterial());
+            boolean unboundDraft=manual&&draft&&item.getMaterialId()==null;
             boolean sourceMatches=source!=null&&!Boolean.TRUE.equals(source.getDeleted())&&Objects.equals(tenant,source.getTenantId())
                     &&Objects.equals(response.getPlanApprovalId(),source.getPlanApprovalId())
                     &&Objects.equals(response.getOwnerType(),source.getOwnerType())&&Objects.equals(response.getProjectId(),source.getProjectId())
-                    &&Objects.equals(item.getMaterialId(),source.getMaterialId());
+                    &&(manual||Objects.equals(item.getMaterialId(),source.getMaterialId()));
             require(sourceMatches||allowUnverifiedSource,"采购来源行缺失或归属/物料关联不一致");
             sourceVerified&=sourceMatches;
             ProjectMaterialDO material=byMaterial.get(item.getMaterialId());
-            require(material!=null&&!Boolean.TRUE.equals(material.getDeleted())&&Objects.equals(tenant,material.getTenantId()),"来源物料档案缺失或已删除");
+            require(unboundDraft||(material!=null&&!Boolean.TRUE.equals(material.getDeleted())
+                    &&Objects.equals(tenant,material.getTenantId())),"来源物料档案缺失或已删除");
+            if(sourceMatches&&manual) {
+                require(Objects.equals(item.getMaterialName(),source.getMaterialName())
+                        &&Objects.equals(item.getSpecModel(),source.getSpecModel())
+                        &&Objects.equals(item.getUnit(),source.getUnit()),"原单物料快照与采购来源不一致");
+            }
             require(item.getQty()!=null&&item.getQty().signum()>0&&price(item.getUnitPrice())
                     &&same(item.getQty().multiply(item.getUnitPrice()),item.getAmount()),"原入库行数量、单价或金额不一致");
-            total=total.add(item.getQty());byItem.get(item.getId()).setSpecModel(material.getSpecModel());
+            total=total.add(item.getQty());
+            byItem.get(item.getId()).setSpecModel(manual ? item.getSpecModel() : material.getSpecModel());
         }
         require(same(total,response.getTotalQty()),"原单总数量与明细不一致");
         return sourceVerified;

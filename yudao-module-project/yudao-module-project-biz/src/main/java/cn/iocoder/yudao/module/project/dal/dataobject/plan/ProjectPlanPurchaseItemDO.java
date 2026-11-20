@@ -25,7 +25,9 @@ public class ProjectPlanPurchaseItemDO extends ProjectTenantDO {
     private String ownerType;
     private Long projectId;
     private String materialName;
+    private String specModel;
     private String unit;
+    private Boolean manualMaterial;
     private BigDecimal qty;
     private BigDecimal unitPrice;
 }

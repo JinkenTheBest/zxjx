@@ -32,6 +32,9 @@ const error = ref('')
 const meta = computed(() => definitions[type.value])
 const canCreate = computed(() => !sourceRecordId.value && decidePermission(`${meta.value.permission}:create`) === 'allowed')
 const numberOf = (row: OutsourcingRow) => ({vendor:row.vendorCode,order:row.orderNo,issue:row.issueNo,receipt:row.receiptNo,reconciliation:row.reconciliationNo}[type.value] || '单号不可用')
+const displayedPayable = (row: OutsourcingRow) => type.value === 'reconciliation'
+  ? row.finalPayableAmount ?? row.payableAmount ?? row.serviceGrossAmount
+  : row.payableAmount || row.serviceGrossAmount
 const statusLabel = (value?: string) => ({ ACTIVE: '启用', DISABLED: '停用', DRAFT: '草稿', RELEASED: '已发布', IN_PROGRESS: '进行中', PARTIALLY_RECEIVED: '部分返回', PENDING_RECONCILIATION: '待对账', RECONCILED: '已对账', CANCELLED: '已取消', CONFIRMED: '已确认', REVERSED: '已冲销' }[value || ''] || '未知状态')
 const isHistorical = (row: OutsourcingRow) => type.value !== 'vendor' && row.virtualFlow !== true
 const actionsFor = (row: OutsourcingRow) => sourceRecordId.value ? [] : outsourcingActions(type.value, row, p => decidePermission(p) === 'allowed')
@@ -136,7 +139,7 @@ onShow(load)
     <view class="record-list" v-else><view v-for="row in rows" :key="row.id" class="business-card zx-card">
       <view class="business-card__head"><view class="business-card__copy"><text class="business-card__title business-card__title--document">{{ numberOf(row) }}</text><text class="business-card__sub">{{ row.vendorName || row.projectName || row.vendorNameSnapshot || '业务名称不可用' }}</text></view><text class="business-status">{{ statusLabel(row.status) }}</text></view>
       <view v-if="isHistorical(row)" class="history-tag">历史实仓单据 · 只读</view>
-      <view class="business-grid"><view><text>项目产品</text><text>{{ row.productNameSnapshot || '产品未命名' }}</text></view><view><text>项目数量</text><text>{{ formatNumber(row.productQtySnapshot) }} {{ row.productUnitSnapshot || '' }}</text></view><view><text>应付/服务费</text><text>{{ formatNumber(row.payableAmount || row.serviceGrossAmount) }} 元</text></view><view><text>创建时间</text><text>{{ formatDate(row.createTime,true) }}</text></view></view>
+      <view class="business-grid"><view><text>项目产品</text><text>{{ row.productNameSnapshot || '产品未命名' }}</text></view><view><text>项目数量</text><text>{{ formatNumber(row.productQtySnapshot) }} {{ row.productUnitSnapshot || '' }}</text></view><view><text>{{ row.finalPayableAmount != null ? '最终含税应付总额' : '应付/服务费' }}</text><text>{{ formatNumber(displayedPayable(row)) }} 元</text></view><view><text>创建时间</text><text>{{ formatDate(row.createTime,true) }}</text></view></view>
       <view class="business-actions"><button @click="openDetail(row)">查看详情</button><button v-for="action in actionsFor(row)" :key="action" :disabled="busy" @click="selectAction(row,action)">{{ outsourcingActionLabels[action] }}</button></view>
     </view></view>
     <BusinessPager v-model:page="pageNo" :page-size="10" :total="total" @update:page="load" />

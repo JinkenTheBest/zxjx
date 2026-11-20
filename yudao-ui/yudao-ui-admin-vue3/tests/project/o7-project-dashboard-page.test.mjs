@@ -182,17 +182,21 @@ before(async () => {
 after(async () => { await server.close() })
 beforeEach(() => resetState())
 
-test('dashboard renders the inventory warning rule and safety stock entry when there are no warnings', async () => {
+test('dashboard renders inventory warnings without a safety stock settings entry', async () => {
+  state.warning = () => Promise.resolve({
+    warningList: [{ materialId: '7', materialName: '低库存物料', safeStock: '2.3456', availableStock: '1.2345', warningLevel: 'high' }]
+  })
   const root = mount()
   await flush()
   const hint = findNodes(root, (node) => node.type === 'button' && node.props.class === 'inventory-rule-hint')[0]
   assert.ok(hint)
-  assert.match(hint.props['aria-label'], /可用库存 ≤ 安全库存 × 1\.3 时预警/)
+  assert.match(hint.props['aria-label'], /可用库存 ≤ 安全库存 × 1\.3 即预警/)
   assert.match(hint.props['aria-label'], /高于 78 解除预警/)
   const settings = findNodes(root, (node) => node.type === 'button' && text(node) === '设置安全库存')[0]
-  assert.ok(settings)
-  settings.props.onClick()
-  assert.equal(state.lastRoute.path, '/project/material')
+  assert.equal(settings, undefined)
+  assert.match(text(root), /低库存物料/)
+  assert.match(text(root), /可用 1\.2345，安全库存 2\.3456/)
+  assert.equal(findNodes(root, (node) => node.type === 'button' && /低库存物料/.test(text(node))).length, 0)
 })
 
 test('dashboard real SFC keeps chart data and successful sections when summary fails', async () => {

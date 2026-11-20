@@ -39,7 +39,11 @@ export interface ProjectBaseSaveReqVO {
 }
 
 export type ProjectBaseCreateReqVO = Omit<ProjectBaseSaveReqVO, 'id'>
-export type ProjectBaseUpdateReqVO = ProjectBaseSaveReqVO & { id: string }
+export type ProjectBaseUpdateReqVO = Omit<ProjectBaseSaveReqVO, 'projectType' | 'productQty'> & {
+  id: string
+  projectType?: ProjectBaseSaveReqVO['projectType']
+  productQty?: ProjectBaseSaveReqVO['productQty']
+}
 
 export interface ProjectBaseVO {
   processQuantityLocked?: boolean
@@ -61,10 +65,9 @@ export interface ProjectBaseVO {
   ownerDeptId?: string
   status: string
   contractAmount?: string
-  receivedAmount?: string
   totalCostAmount?: string
   profitAmount?: string
-  profitRate?: string
+  profitRate?: string | number | null
   progressPercent?: string
   acceptedQualifiedQty?: string
   acceptanceProgressPercent?: string
@@ -103,7 +106,7 @@ export const ProjectBaseApi = {
     })
   },
 
-  getProject: async (id: string) => {
-    return await request.get<ProjectBaseVO>({ url: '/project/base/get', params: { id } })
+  getProject: async (id: string, suppressBusinessError = false) => {
+    return await request.get<ProjectBaseVO>({ url: '/project/base/get', params: { id }, suppressBusinessError })
   }
 }

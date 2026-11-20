@@ -1,10 +1,13 @@
 package cn.iocoder.yudao.module.project.service.lifecycle;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
+import cn.iocoder.yudao.module.project.enums.ProjectTypeEnum;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ProjectLifecycleTransitionPolicyTest {
 
@@ -41,6 +44,42 @@ class ProjectLifecycleTransitionPolicyTest {
                     .targetStatus(states[i + 1]).build();
             assertDoesNotThrow(() -> policy.validate(project, request));
         }
+    }
+
+    @Test
+    void repairCanReconcileLastInboundAfterAnEarlierShipment() {
+        ProjectBaseDO project = ProjectBaseDO.builder()
+                .projectType(ProjectTypeEnum.REPAIR.getType())
+                .status(ProjectMainStatusEnum.PARTIAL_INBOUND.getStatus()).build();
+        ProjectLifecycleTransitionReqDTO request = ProjectLifecycleTransitionReqDTO.builder()
+                .targetStatus(ProjectMainStatusEnum.PARTIAL_OUTBOUND.getStatus())
+                .actionType("product_inbound_reconcile").build();
+
+        assertDoesNotThrow(() -> policy.validate(project, request));
+        request.setActionType("product_outbound_reconcile");
+        assertThrows(ServiceException.class, () -> policy.validate(project, request));
+
+        project.setProjectType(ProjectTypeEnum.PROCESS.getType());
+        request.setActionType("product_inbound_reconcile");
+        assertThrows(ServiceException.class, () -> policy.validate(project, request));
+    }
+
+    @Test
+    void repairCanReconcileAnInboundReversalAfterAnEarlierShipment() {
+        ProjectBaseDO project = ProjectBaseDO.builder()
+                .projectType(ProjectTypeEnum.REPAIR.getType())
+                .status(ProjectMainStatusEnum.PARTIAL_OUTBOUND.getStatus()).build();
+        ProjectLifecycleTransitionReqDTO request = ProjectLifecycleTransitionReqDTO.builder()
+                .targetStatus(ProjectMainStatusEnum.PARTIAL_INBOUND.getStatus())
+                .actionType("product_inbound_reconcile").build();
+
+        assertDoesNotThrow(() -> policy.validate(project, request));
+        request.setActionType("product_outbound_reconcile");
+        assertThrows(ServiceException.class, () -> policy.validate(project, request));
+
+        project.setProjectType(ProjectTypeEnum.PROCESS.getType());
+        request.setActionType("product_inbound_reconcile");
+        assertThrows(ServiceException.class, () -> policy.validate(project, request));
     }
 
     private void assertAllowed(ProjectMainStatusEnum current, ProjectMainStatusEnum target) {

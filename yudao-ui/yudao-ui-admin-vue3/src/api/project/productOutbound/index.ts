@@ -74,9 +74,9 @@ export const ProjectProductOutboundApi = {
     })
   },
 
-  getOutbound: async (id: string) => {
+  getOutbound: async (id: string, suppressBusinessError = false) => {
     return await request.get<ProjectProductOutboundVO>({
-      url: '/project/product-outbound/get', params: { id }
+      url: '/project/product-outbound/get', params: { id }, suppressBusinessError
     })
   },
 

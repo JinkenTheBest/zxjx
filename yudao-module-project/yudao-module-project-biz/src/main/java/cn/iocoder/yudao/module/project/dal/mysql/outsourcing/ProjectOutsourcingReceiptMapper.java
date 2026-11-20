@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingReceiptDO;
+import cn.iocoder.yudao.module.project.enums.outsourcing.ProjectOutsourcingDocumentStatusEnum;
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReceiptPageDTO;
 import com.baomidou.mybatisplus.core.plugins.IgnoreStrategy;
 import com.baomidou.mybatisplus.core.plugins.InterceptorIgnoreHelper;
@@ -97,6 +98,29 @@ public interface ProjectOutsourcingReceiptMapper extends BaseMapperX<ProjectOuts
                 IgnoreStrategy.builder().tenantLine(true).dataPermission(true).build(),
                 () -> selectListByOrderIdAndTenantIdForUpdate(orderId, tenantId));
     }
+
+    default List<ProjectOutsourcingReceiptDO> selectVisibleConfirmedForReconciliation(Long projectId, Long orderId) {
+        return selectList(new LambdaQueryWrapperX<ProjectOutsourcingReceiptDO>()
+                .eq(ProjectOutsourcingReceiptDO::getOrderId, orderId)
+                .eq(ProjectOutsourcingReceiptDO::getProjectId, projectId)
+                .eq(ProjectOutsourcingReceiptDO::getTenantId, TenantContextHolder.getRequiredTenantId())
+                .eq(ProjectOutsourcingReceiptDO::getStatus, ProjectOutsourcingDocumentStatusEnum.CONFIRMED.getStatus())
+                .orderByAsc(ProjectOutsourcingReceiptDO::getId));
+    }
+
+    /** 对账命令已经授权并锁定订单，按订单、项目和租户读取结算事实。 */
+    default List<ProjectOutsourcingReceiptDO> selectConfirmedForReconciliationForUpdate(Long projectId, Long orderId) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        return InterceptorIgnoreHelper.execute(
+                IgnoreStrategy.builder().tenantLine(true).dataPermission(true).build(),
+                () -> selectConfirmedForReconciliationByTenantForUpdate(projectId, orderId, tenantId));
+    }
+
+    @Select("SELECT " + RECEIPT_COLUMNS + " FROM project_outsourcing_receipt "
+            + "WHERE order_id = #{orderId} AND project_id = #{projectId} AND tenant_id = #{tenantId} AND deleted = 0 "
+            + "AND status = 'CONFIRMED' ORDER BY id ASC FOR UPDATE")
+    List<ProjectOutsourcingReceiptDO> selectConfirmedForReconciliationByTenantForUpdate(
+            @Param("projectId") Long projectId, @Param("orderId") Long orderId, @Param("tenantId") Long tenantId);
 
     @Select("SELECT " + RECEIPT_COLUMNS + " FROM project_outsourcing_receipt "
             + "WHERE order_id = #{orderId} AND tenant_id = #{tenantId} AND deleted = 0 "

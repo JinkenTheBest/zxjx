@@ -100,7 +100,7 @@ PC新增客户列表、新增/编辑弹窗、客户详情。详情分基本信�
 | UI02-001 | 筛选/表单 | 客户名称 | 调整 | 现customerName；新增customerId关联 | 客户选择；表单必选；可改挂 | 保存稳定客户ID，不能继续只存自由文本 | [§1、2、5](superpowers/specs/2026-09-17-new-requirements-assessment.md) | [PH2-006](PHASE2_DEVELOPMENT_TASKS.md#ph2-006)、[PH2-008](PHASE2_DEVELOPMENT_TASKS.md#ph2-008)、[PH2-051](PHASE2_DEVELOPMENT_TASKS.md#ph2-051)、[PH2-052](PHASE2_DEVELOPMENT_TASKS.md#ph2-052) |
 | UI02-002 | 列表/详情 | 客户名称 | 调整 | 当前客户档案名称 | 只读；关联客户详情 | 改挂后历史统计归新客户，改名同步回显 | [§1、2、5](superpowers/specs/2026-09-17-new-requirements-assessment.md) | [PH2-006](PHASE2_DEVELOPMENT_TASKS.md#ph2-006)、[PH2-008](PHASE2_DEVELOPMENT_TASKS.md#ph2-008)、[PH2-051](PHASE2_DEVELOPMENT_TASKS.md#ph2-051)、[PH2-052](PHASE2_DEVELOPMENT_TASKS.md#ph2-052) |
 | UI02-003 | 表单 | 项目名称、项目类型、产品数量 | 已有保留 | projectName/projectType/productQty | 沿现有必填校验 | 类型区分加工与维修，不新增第三类 | [§1、2、5](superpowers/specs/2026-09-17-new-requirements-assessment.md) | [PH2-006](PHASE2_DEVELOPMENT_TASKS.md#ph2-006)、[PH2-008](PHASE2_DEVELOPMENT_TASKS.md#ph2-008)、[PH2-051](PHASE2_DEVELOPMENT_TASKS.md#ph2-051)、[PH2-052](PHASE2_DEVELOPMENT_TASKS.md#ph2-052) |
-| UI02-004 | 表单 | 产品数量 | 调整 | productQty | 生成工序后只读 | 后端同样禁止修改，不能只禁输入框 | [§1、2、5](superpowers/specs/2026-09-17-new-requirements-assessment.md) | [PH2-006](PHASE2_DEVELOPMENT_TASKS.md#ph2-006)、[PH2-008](PHASE2_DEVELOPMENT_TASKS.md#ph2-008)、[PH2-051](PHASE2_DEVELOPMENT_TASKS.md#ph2-051)、[PH2-052](PHASE2_DEVELOPMENT_TASKS.md#ph2-052) |
+| UI02-004 | 表单 | 项目类型、产品数量 | 2026-11-20 用户确认 | projectType/productQty | 新建必填，项目创建后只读 | PC、H5、小程序更新时省略两项，后端拒绝修改并兼容旧客户端提交等值 | [§1、2、5](superpowers/specs/2026-09-17-new-requirements-assessment.md) | [PH2-096](PHASE2_DEVELOPMENT_TASKS.md#ph2-096) |
 | UI02-005 | 表单 | 产品名称、规格型号、单位、项目金额 | 已有保留 | productName/specModel/productUnit/contractAmount | 沿当前表单校验 | 金额不代替项目实际利润收入 | [§1、2、5](superpowers/specs/2026-09-17-new-requirements-assessment.md) | [PH2-006](PHASE2_DEVELOPMENT_TASKS.md#ph2-006)、[PH2-008](PHASE2_DEVELOPMENT_TASKS.md#ph2-008)、[PH2-051](PHASE2_DEVELOPMENT_TASKS.md#ph2-051)、[PH2-052](PHASE2_DEVELOPMENT_TASKS.md#ph2-052) |
 | UI02-006 | 表单 | 开工日期、计划完工、自定义字段、备注 | 已有保留 | startDate/planFinishDate/customData/remark | 沿现有逻辑 | 不是本次新增字段 | [§1、2、5](superpowers/specs/2026-09-17-new-requirements-assessment.md) | [PH2-006](PHASE2_DEVELOPMENT_TASKS.md#ph2-006)、[PH2-008](PHASE2_DEVELOPMENT_TASKS.md#ph2-008)、[PH2-051](PHASE2_DEVELOPMENT_TASKS.md#ph2-051)、[PH2-052](PHASE2_DEVELOPMENT_TASKS.md#ph2-052) |
 | UI02-012 | 新建/编辑/详情 | 回厂日期 | 新增 | returnToFactoryDate | 年月日，选填，默认空，可修改和清空 | PC、uni-app H5及小程序同步；不参与状态和成本计算 | 2026-10-10用户确认 | [PH2-074](PHASE2_DEVELOPMENT_TASKS.md#ph2-074) |
@@ -110,7 +110,7 @@ PC新增客户列表、新增/编辑弹窗、客户详情。详情分基本信�
 | UI02-010 | 详情 | 实际工费合计 | 新增展示 | 工序/追加/维修/返工有效人工成本 | 只读 | 不等于各个月份分摊基数累加 | [§1、2、5](superpowers/specs/2026-09-17-new-requirements-assessment.md) | [PH2-006](PHASE2_DEVELOPMENT_TASKS.md#ph2-006)、[PH2-008](PHASE2_DEVELOPMENT_TASKS.md#ph2-008)、[PH2-051](PHASE2_DEVELOPMENT_TASKS.md#ph2-051)、[PH2-052](PHASE2_DEVELOPMENT_TASKS.md#ph2-052) |
 | UI02-011 | 维修详情 | 普通工费记录、普通工费锁定提示 | 新增 | 维修工费记录/首批验收状态 | 按权限显示录入按钮 | 第一批提交即锁整个项目 | [§1、2、5](superpowers/specs/2026-09-17-new-requirements-assessment.md) | [PH2-006](PHASE2_DEVELOPMENT_TASKS.md#ph2-006)、[PH2-008](PHASE2_DEVELOPMENT_TASKS.md#ph2-008)、[PH2-051](PHASE2_DEVELOPMENT_TASKS.md#ph2-051)、[PH2-052](PHASE2_DEVELOPMENT_TASKS.md#ph2-052) |
 
-**按钮与交互：** 保留现有项目新增/编辑/查看；生成工序后数量不可改；维修不显示加工模板生成入口。费用滞后仍可通过各自入口入账，不增加项目状态回退按钮。
+**按钮与交互：** 保留现有项目新增/编辑/查看；项目类型和产品数量创建后只读；维修不显示加工模板生成入口。费用滞后仍可通过各自入口入账，不增加项目状态回退按钮。
 
 ### 当前代码已有字段（保留与改造基线）
 
@@ -972,6 +972,8 @@ D05已确认：维修每批一张独立INITIAL初验单，列表逐单展示，�
 ### 二期字段与处理规则
 
 本页对照：[需求§7](superpowers/specs/2026-09-17-new-requirements-assessment.md)；任务 [PH2-025](PHASE2_DEVELOPMENT_TASKS.md#ph2-025)、[PH2-026](PHASE2_DEVELOPMENT_TASKS.md#ph2-026)、[PH2-027](PHASE2_DEVELOPMENT_TASKS.md#ph2-027)。
+
+2026-11-20 确认（[PH2-097](PHASE2_DEVELOPMENT_TASKS.md#ph2-097)）：下表物料下拉和回填规则适用于历史采购。新采购表单改为手填物料名称、规格型号和单位，三项均必填，采购节点有权办理人可修改三项并定价。批准内容作为入库快照，仓库确认时再关联同租户匹配的档案。
 
 | 字段规则ID | 区域 | 字段 | 分类 | 当前标识／来源／建议标识 | 控件、必填与编辑规则 | 联动与业务规则 | 需求依据 | 任务对照 |
 |---|---|---|---|---|---|---|---|---|
@@ -3193,3 +3195,13 @@ PC驾驶舱核心指标下方独立显示公司成本合计、有效记录、全
 - 移动申请/审批单号为主标题，项目、归属、类型为辅助；验收/外协单号同样突出，长单号可换行。最新用户要求覆盖旧弱化长编号规则。
 - 验收申请PC/uni列表、详情保留status/result，状态明确标“原申请状态”（移动列表“原状态”）。新增currentProgress.inboundStatus/qualifiedQty/inboundQty/reworkStatus，本轮合格品显示已入库/合格数量及状态，关联返工显示当前返工记录状态。复验的来源返工不当作本轮新返工。
 - 统计为本轮口径，非整项目或整条跨轮汇总；草稿入库不计，已确认红冲扣减。历史检验结果不改变；缺数据/字段显示暂不可用，不能默认已完成。H5/微信共用组件。
+
+### 2026-11-20 项目利润与回款关闭（PH2-098）
+
+- PC、H5 和微信小程序的常规项目、客户与驾驶舱查询以项目金额减有效项目总成本计算利润。毛利率按项目金额计算，项目金额为零时显示「—」，驾驶舱整体毛利率按利润合计除以项目金额合计。
+- 常规经营界面移除回款入口、字段、趋势和导出。月度经营保留原订单截止口径与自然月成本，历史回款和审计数据保留。AI 的回款趋势分析停用，其余 AI 沿原流程。
+
+### 2026-11-20 外协对账最终总额与收货追溯（PH2-099）
+
+- PC、H5 和微信小程序新建对账时先选项目，再选本项目订单。按现有权限展示订单和收货基础信息、修好及未修好返回数量。确认后详情读取本次结算时冻结的收货快照，冲销后仍可追溯。
+- 新单录入最终含税应付总额，允许明确填写零元，调整原因不必填。备注沿原规则。确认按最终总额计入项目成本，冲销按原入账金额回转。已有草稿继续使用差额及其调整原因，历史确认单保持原账。

@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.project.controller.admin.report.vo.ProjectReportD
 import cn.iocoder.yudao.module.project.controller.admin.report.vo.ProjectReportDefRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.report.vo.ProjectReportDefSaveReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.config.ProjectListViewDefDO;
+import cn.iocoder.yudao.module.project.dal.mysql.config.ProjectListViewDefMapper;
 import cn.iocoder.yudao.module.project.service.config.ProjectListViewDefService;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
@@ -23,21 +24,26 @@ public class ProjectReportDefServiceImpl implements ProjectReportDefService {
 
     @Resource
     private ProjectListViewDefService projectListViewDefService;
+    @Resource
+    private ProjectListViewDefMapper projectListViewDefMapper;
 
     @Override
     public Long createReportDef(ProjectReportDefSaveReqVO createReqVO) {
+        ProjectReportReceiptClosure.requireAvailable(createReqVO.getReportCode());
         return projectListViewDefService.createListViewDef(toListViewSaveReqVO(createReqVO));
     }
 
     @Override
     public void updateReportDef(ProjectReportDefSaveReqVO updateReqVO) {
+        ProjectReportReceiptClosure.requireAvailable(updateReqVO.getReportCode());
         projectListViewDefService.updateListViewDef(toListViewSaveReqVO(updateReqVO));
     }
 
     @Override
     public PageResult<ProjectReportDefRespVO> getReportDefPage(ProjectReportDefPageReqVO pageReqVO) {
         PageResult<ProjectListViewDefDO> pageResult =
-                projectListViewDefService.getListViewDefPage(toListViewPageReqVO(pageReqVO));
+                projectListViewDefMapper.selectPageExcludingNormalizedCodes(toListViewPageReqVO(pageReqVO),
+                        ProjectReportReceiptClosure.CLOSED_REPORT_CODES);
         List<ProjectReportDefRespVO> list = pageResult.getList().stream()
                 .map(this::toReportDefRespVO)
                 .collect(Collectors.toList());
@@ -81,8 +87,8 @@ public class ProjectReportDefServiceImpl implements ProjectReportDefService {
                 .setOwnerType(listViewDef.getOwnerType())
                 .setOwnerId(listViewDef.getOwnerId())
                 .setDefaultFlag(listViewDef.getDefaultFlag())
-                .setFilterConfig(listViewDef.getFilterConfig())
-                .setSortConfig(listViewDef.getSortConfig())
+                .setFilterConfig(ProjectReportReceiptClosure.visibleConfig(listViewDef.getFilterConfig()))
+                .setSortConfig(ProjectReportReceiptClosure.visibleConfig(listViewDef.getSortConfig()))
                 .setPageSize(listViewDef.getPageSize());
     }
 

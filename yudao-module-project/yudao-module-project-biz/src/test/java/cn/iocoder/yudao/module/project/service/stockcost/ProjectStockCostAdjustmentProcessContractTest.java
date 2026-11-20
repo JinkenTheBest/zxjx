@@ -40,6 +40,47 @@ class ProjectStockCostAdjustmentProcessContractTest {
         cn.iocoder.yudao.framework.common.exception.ServiceException error=assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,()->gate.validateModel(model));
         assertTrue(error.getMessage().contains("同步"));
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"stock_cost_warehouse_check,仓库核对", "stock_cost_finance_post,财务审核"})
+    void misconfiguredStageReportsTheBusinessNameWithoutExposingTheNodeKey(String key, String name) {
+        org.flowable.bpmn.model.BpmnModel model = synchronousModel();
+        model.getMainProcess().removeFlowElement(key);
+        org.flowable.bpmn.model.UserTask replacement = new org.flowable.bpmn.model.UserTask();
+        replacement.setId("designer_generated_node");
+        model.getMainProcess().addFlowElement(replacement);
+
+        cn.iocoder.yudao.framework.common.exception.ServiceException error = assertThrows(
+                cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> new ProjectStockCostAdjustmentProcessGate().validateModel(model));
+        assertEquals(400, error.getCode());
+        assertEquals("库存成本调整流程失败：已发布的审批流程缺少“" + name + "”节点，请联系管理员修正流程配置", error.getMessage());
+    }
+
+    @Test void missingResultNodeIsReportedBeforeInvalidConnections() {
+        org.flowable.bpmn.model.BpmnModel model = synchronousModel();
+        model.getMainProcess().removeFlowElement(ProjectStockCostAdjustmentProcessGate.GATEWAY);
+        org.flowable.bpmn.model.UserTask finance = (org.flowable.bpmn.model.UserTask)
+                model.getFlowElement(ProjectStockCostAdjustmentProcessGate.FINANCE);
+        finance.getOutgoingFlows().get(0).setTargetRef("end");
+
+        cn.iocoder.yudao.framework.common.exception.ServiceException error = assertThrows(
+                cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> new ProjectStockCostAdjustmentProcessGate().validateModel(model));
+        assertEquals("库存成本调整流程失败：已发布的审批流程缺少“入账结果”节点，请联系管理员修正流程配置", error.getMessage());
+    }
+
+    @Test void reportsAllMissingFixedNodesWithChineseNames() {
+        org.flowable.bpmn.model.BpmnModel model = synchronousModel();
+        model.getMainProcess().removeFlowElement(ProjectStockCostAdjustmentProcessGate.WAREHOUSE);
+        model.getMainProcess().removeFlowElement(ProjectStockCostAdjustmentProcessGate.FINANCE);
+        model.getMainProcess().removeFlowElement(ProjectStockCostAdjustmentProcessGate.GATEWAY);
+
+        cn.iocoder.yudao.framework.common.exception.ServiceException error = assertThrows(
+                cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> new ProjectStockCostAdjustmentProcessGate().validateModel(model));
+        assertEquals("库存成本调整流程失败：已发布的审批流程缺少“仓库核对”、“财务审核”、“入账结果”节点，请联系管理员修正流程配置",
+                error.getMessage());
+    }
     private org.flowable.bpmn.model.BpmnModel synchronousModel(){
         org.flowable.bpmn.model.BpmnModel model=new org.flowable.bpmn.model.BpmnModel();org.flowable.bpmn.model.Process p=new org.flowable.bpmn.model.Process();p.setId("sync");model.addProcess(p);
         org.flowable.bpmn.model.StartEvent start=new org.flowable.bpmn.model.StartEvent();start.setId("start");p.addFlowElement(start);org.flowable.bpmn.model.EndEvent end=new org.flowable.bpmn.model.EndEvent();end.setId("end");p.addFlowElement(end);

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo;
 
+import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReconciliationReceiptSnapshotDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -37,7 +38,10 @@ public class ProjectOutsourcingReconciliationRespVO implements cn.iocoder.yudao.
     private BigDecimal companyLossCost;
     private BigDecimal vendorLossDeduction;
     private BigDecimal adjustmentAmount;
+    @JsonSerialize(using = ToStringSerializer.class)
     private BigDecimal payableAmount;
+    @JsonSerialize(using = ToStringSerializer.class)
+    private BigDecimal finalPayableAmount;
     private String requestId;
     private Long confirmedBy;
     private String confirmedByName;
@@ -51,6 +55,7 @@ public class ProjectOutsourcingReconciliationRespVO implements cn.iocoder.yudao.
     private List<Charge> charges;
     private List<Loss> losses;
     private List<CancelSnapshot> cancelSnapshots;
+    private List<ProjectOutsourcingReconciliationReceiptSnapshotDTO> receiptSnapshots;
     private String orderType;
     private List<InputQuantityFact> inputQuantityFacts;
     private List<LossAllocation> lossAllocations;
@@ -134,6 +139,7 @@ public class ProjectOutsourcingReconciliationRespVO implements cn.iocoder.yudao.
     public static class CostLedger {
         private Long id;
         private String costType;
+        @JsonSerialize(using = ToStringSerializer.class)
         private BigDecimal amount;
         private Boolean reverseFlag;
         private Long reverseSourceId;

@@ -71,7 +71,7 @@
           </div>
         </template>
       </div>
-    <template #footer><div class="outbound-document-actions"><span>打印当前单据，保留实际业务状态</span><div><StockDocumentPrintButton v-if="detail" title="成品出库单" :document-no="detail.outboundNo" :status="getStatusMeta(detail.status).label" :disabled="detailLoading || Boolean(detailErrorMessage)" :items="detail.items" :remark="detail.remark" :confirmed-by="detail.confirmUserName" :confirmed-at="displayDateTime(detail.confirmTime)" :fields="[{ label: '项目', value: detail.projectName }, { label: '客户', value: detail.customerName }, { label: '出库日期', value: displayDate(detail.outboundDate) }, { label: '车辆号', value: detail.vehicleNo }, { label: '创建时间', value: displayDateTime(detail.createTime) }]" /><el-button @click="detailVisible = false">关闭</el-button></div></div></template>
+    <template #footer><div class="outbound-document-actions"><span>打印当前单据，保留实际业务状态</span><div><StockDocumentPrintButton v-if="detail" title="成品出库单" :document-no="detail.outboundNo" :status="getStatusMeta(detail.status).label" :disabled="detailLoading || Boolean(detailErrorMessage)" :items="printItems" :remark="detail.remark" :confirmed-by="detail.confirmUserName" :confirmed-at="displayDateTime(detail.confirmTime)" :fields="[{ label: '项目', value: detail.projectName }, { label: '客户', value: detail.customerName }, { label: '出库日期', value: displayDate(detail.outboundDate) }, { label: '车辆号', value: detail.vehicleNo }, { label: '创建时间', value: displayDateTime(detail.createTime) }]" /><el-button @click="detailVisible = false">关闭</el-button></div></div></template>
     </el-dialog>
 
     <ProductOutboundForm :key="currentWarehouseId || 'unselected'" ref="formRef" @success="getList" />
@@ -117,7 +117,7 @@
 
 <script lang="ts" setup>
 import ProjectTechnicalFiles from '@/views/project/shared/ProjectTechnicalFiles.vue'
-import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import { formatDecimalDisplay, formatQuantityDisplay } from '@/utils/numberDisplay'
 import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
 import type { FormInstance } from 'element-plus'
 import { ProjectProductOutboundApi, normalizePositiveLong, type ProjectProductOutboundPageReqVO, type ProjectProductOutboundVO } from '@/api/project/productOutbound'
@@ -172,6 +172,10 @@ const detailLoading = ref(false)
 const detailErrorMessage = ref('')
 const detailId = ref<string>()
 const detail = ref<ProjectProductOutboundVO>()
+const printItems = computed(() => detail.value?.items.map(item => ({
+  ...item,
+  qty: formatQuantityDisplay(item.qty, '—')
+})) ?? [])
 const runLatestDetailRequest = createLatestRequest()
 const loadDetail = async (id: string, clearExisting = false) => {
   const warehouseId = currentWarehouseId.value, generation = warehouseContextGeneration

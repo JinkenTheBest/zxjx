@@ -199,7 +199,7 @@ const submitDraft = async () => {
     if (current !== generation || !visible.value || !has('submit')) return
     if (typeof result !== 'string' || !result.trim()) throw new Error('未确认提交流程结果，请重试')
     message.success('成本调整已提交审批'); emit('success', form.id); visible.value = false; closed()
-  } catch (cause) { if (current === generation) error.value = stockCostError('成本调整提交失败', cause) }
+  } catch (cause) { if (current === generation) error.value = stockCostError('成本调整提交失败', cause, { missingNodesAsRoles: true }) }
   finally { if (current === generation) busy.value = false }
 }
 watch(() => [has('query'), has('create'), has('update'), has('submit')], () => {

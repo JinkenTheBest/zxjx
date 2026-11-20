@@ -27,7 +27,7 @@ public class ProjectAiTaskExecutorServiceImpl implements ProjectAiTaskExecutorSe
     private static final String INVENTORY_WARNING_TRIGGER_TYPE = "inventory_warning";
     private static final String[] REPORT_CODES = {
             "overdue_projects", "project_progress", "project_status", "project_rank", "profit_rank",
-            "work_hours", "material", "expense", "cost_structure", "receipt_trend", "warning_list"
+            "work_hours", "material", "expense", "cost_structure", "warning_list"
     };
 
     @Resource
@@ -44,19 +44,26 @@ public class ProjectAiTaskExecutorServiceImpl implements ProjectAiTaskExecutorSe
                 result.incrementSkippedCount();
                 continue;
             }
+            if (ProjectAiReceiptTrendClosure.matchesTask(task.getBizType(), task.getBizId(), task.getTriggerType())) {
+                failTask(result, task, ProjectAiReceiptTrendClosure.MESSAGE);
+                continue;
+            }
             try {
                 executeTask(task);
                 result.incrementSuccessCount();
             } catch (Exception ignored) {
-                String failureMessage = FAILURE_CODE;
-                result.incrementFailedCount();
-                result.addFailureMessage(failureMessage);
-                log.error("[executePendingTasks][AI task execution failed, taskId={}, taskNo={}, failureCode={}]",
-                        task.getId(), task.getTaskNo(), FAILURE_CODE);
-                projectAiAnalysisService.markTaskFailed(task.getId(), failureMessage);
+                failTask(result, task, FAILURE_CODE);
             }
         }
         return result;
+    }
+
+    private void failTask(ProjectAiTaskExecuteResult result, ProjectAiAnalysisTaskDO task, String failureMessage) {
+        result.incrementFailedCount();
+        result.addFailureMessage(failureMessage);
+        log.error("[executePendingTasks][AI任务执行失败，任务ID={}，任务编号={}，原因={}]",
+                task.getId(), task.getTaskNo(), failureMessage);
+        projectAiAnalysisService.markTaskFailed(task.getId(), failureMessage);
     }
 
     private boolean claimTask(ProjectAiAnalysisTaskDO task) {

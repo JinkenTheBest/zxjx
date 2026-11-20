@@ -347,6 +347,23 @@ test('菜单管理与授权树从 1552 条开源菜单中只保留产品业务�
 test('角色和租户套餐保存时保留页面未展示的历史授权', async () => {
   assert.deepEqual(mergeManagedMenuIds([1, 2, 9000], [1, 2, 3], [1, 3]), [9000, 1, 3])
 
+  const menus = [
+    { id: 1, parentId: 0, path: '/system', name: '系统管理' },
+    { id: 2, parentId: 1, path: 'tenant', name: '租户管理' },
+    { id: 3, parentId: 2, component: 'system/tenant/index', name: '租户列表' },
+    { id: 4, parentId: 3, name: '新增租户' },
+    { id: 5, parentId: 1, path: 'user', component: 'system/user/index', name: '用户管理' },
+    { id: 6, parentId: 0, path: '/bpm', name: '原分组' },
+    { id: 7, parentId: 6, path: 'manager', name: '流程管理' }
+  ]
+  const roleMenus = filterBusinessMenuRecords(menus, { roleAssignment: true })
+  assert.deepEqual(roleMenus.map(({ id, name }) => [id, name]), [
+    [1, '组织与权限'], [5, '用户管理'], [6, '工作流程'], [7, '流程管理']
+  ])
+  const manageableIds = roleMenus.map(({ id }) => id)
+  assert.deepEqual(mergeManagedMenuIds([1, 2, 3], manageableIds, [5, 4]), [2, 3, 5])
+  assert.equal(filterBusinessMenuRecords(menus).some(({ id }) => id === 4), true)
+
   const [roleSource, tenantPackageSource, menuSource] = await Promise.all([
     read('src/views/system/role/RoleAssignMenuForm.vue'),
     read('src/views/system/tenantPackage/TenantPackageForm.vue'),

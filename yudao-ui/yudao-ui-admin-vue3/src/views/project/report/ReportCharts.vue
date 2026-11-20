@@ -10,13 +10,11 @@ import { formatGroupedDecimalDisplay } from '@/utils/numberDisplay'
 import type { EChartsOption } from 'echarts'
 import type { ProjectReportQueryRespVO } from '@/api/project/report'
 import { Echart } from '@/components/Echart'
-import { formatDisplayDate } from '@/utils/dateDisplay'
 import { formatCostType, normalizeDisplayReportCode } from '@/views/project/shared/businessDisplay'
 
 const props = defineProps<{ result: ProjectReportQueryRespVO }>()
 const definitions: Record<string, { dimension: string; label: string; value: string; title: string }> = {
   cost_structure: { dimension: '成本类型', label: 'cost_type', value: 'amount', title: '成本类型金额' },
-  receipt_trend: { dimension: '日期', label: 'receipt_date', value: 'receipt_amount', title: '回款金额趋势' },
   profit_rank: { dimension: '项目', label: 'project_name', value: 'profit_amount', title: '项目利润对比' }
 }
 const chart = computed(() => {
@@ -31,8 +29,7 @@ const chart = computed(() => {
     && section.rows.every(row => row.dimension === definition.dimension))
   if (!section) return undefined
   const points = section.rows.map(row => ({
-    label: code === 'receipt_trend' ? formatDisplayDate(row[definition.label], '')
-      : code === 'cost_structure' ? formatCostType(row[definition.label])
+    label: code === 'cost_structure' ? formatCostType(row[definition.label])
       : String(row.project_name ?? '').trim(),
     rawValue: row[definition.value],
     value: Number(row[definition.value])
@@ -41,7 +38,6 @@ const chart = computed(() => {
   if (points.some(point => !point.label || point.label === '—'
     || point.rawValue == null || String(point.rawValue).trim() === ''
     || !['string', 'number'].includes(typeof point.rawValue) || !Number.isFinite(point.value))) return undefined
-  if (code === 'receipt_trend') points.sort((left, right) => left.label.localeCompare(right.label))
   const isRing = code === 'cost_structure' && points.every(point => point.value >= 0) && points.some(point => point.value > 0)
   if (isRing) {
     const options: EChartsOption = {
@@ -59,9 +55,7 @@ const chart = computed(() => {
     xAxis: { type: 'category', data: points.map(point => point.label), axisLabel: { color: '#627087', width: 100, overflow: 'truncate' }, axisLine: { lineStyle: { color: '#e4e9f0' } }, axisTick: { show: false } },
     yAxis: { type: 'value', axisLabel: { color: '#627087' }, splitLine: { lineStyle: { color: '#edf1f6' } } },
     dataZoom: points.length > 10 ? [{ type: 'slider', startValue: 0, endValue: 9, height: 16, bottom: 10 }] : [],
-    series: code === 'receipt_trend'
-      ? [{ name: definition.title, type: 'line', data: points.map(point => point.value) }]
-      : [{ name: definition.title, type: 'bar', barMaxWidth: 28, data: points.map(point => point.value), itemStyle: { borderRadius: [3, 3, 0, 0] } }]
+    series: [{ name: definition.title, type: 'bar', barMaxWidth: 28, data: points.map(point => point.value), itemStyle: { borderRadius: [3, 3, 0, 0] } }]
   }
   return { title: definition.title, key: `${code}-${points.length}`, options }
 })

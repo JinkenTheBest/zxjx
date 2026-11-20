@@ -18,8 +18,6 @@ public class ProjectCustomerProjectRespVO {
     private BigDecimal productQty;
     private String productUnit;
     @JsonSerialize(using = ToStringSerializer.class)
-    private BigDecimal receivedAmount;
-    @JsonSerialize(using = ToStringSerializer.class)
     private BigDecimal totalCostAmount;
     @JsonSerialize(using = ToStringSerializer.class)
     private BigDecimal profitAmount;

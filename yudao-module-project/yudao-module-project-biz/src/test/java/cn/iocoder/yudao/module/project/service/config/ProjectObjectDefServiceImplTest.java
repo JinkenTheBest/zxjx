@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.service.config;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.project.controller.admin.config.vo.ProjectObjectDefPageReqVO;
@@ -8,6 +9,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.config.ProjectObjectDefDO;
 import cn.iocoder.yudao.module.project.dal.mysql.config.ProjectObjectDefMapper;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
+import cn.iocoder.yudao.module.project.service.stockcost.ProjectStockCostAdjustmentProcessGate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -48,6 +50,8 @@ class ProjectObjectDefServiceImplTest extends BaseMockitoUnitTest {
     private ProjectObjectDefMapper projectObjectDefMapper;
     @Mock
     private ProjectOperationLogService projectOperationLogService;
+    @Mock
+    private ProjectStockCostAdjustmentProcessGate stockCostProcessGate;
 
     @Test
     void testCreateObjectDef_successWithDefaults() {
@@ -104,6 +108,44 @@ class ProjectObjectDefServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(Boolean.TRUE, captor.getValue().getEnableProcess());
         assertEquals("project_cost_apply", captor.getValue().getDefaultProcessKey());
         assertEquals(1, captor.getValue().getStatus());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void invalidStockCostProcessCannotBeSaved(boolean update) {
+        ProjectObjectDefSaveReqVO reqVO = saveReqVO()
+                .setObjectCode(ProjectStockCostAdjustmentProcessGate.OBJECT)
+                .setDefaultProcessKey("gj").setEnableProcess(true);
+        if (update) {
+            reqVO.setId(100L);
+            when(projectObjectDefMapper.selectById(100L)).thenReturn(ProjectObjectDefDO.builder().id(100L).build());
+        }
+        String reason = "库存成本调整流程失败：已发布的审批流程缺少“入账结果”节点，请联系管理员修正流程配置";
+        when(stockCostProcessGate.definition("gj")).thenThrow(new ServiceException(400, reason));
+
+        ServiceException error = assertThrows(ServiceException.class, () -> {
+            if (update) {
+                projectObjectDefService.updateObjectDef(reqVO);
+            } else {
+                projectObjectDefService.createObjectDef(reqVO);
+            }
+        });
+        assertEquals(reason, error.getMessage());
+        verify(projectObjectDefMapper, never()).insert(any(ProjectObjectDefDO.class));
+        verify(projectObjectDefMapper, never()).updateById(any(ProjectObjectDefDO.class));
+    }
+
+    @Test
+    void disablingStockCostProcessDoesNotRequireValidModel() {
+        ProjectObjectDefSaveReqVO reqVO = saveReqVO().setId(100L)
+                .setObjectCode(ProjectStockCostAdjustmentProcessGate.OBJECT).setEnableProcess(false);
+        when(projectObjectDefMapper.selectById(100L)).thenReturn(ProjectObjectDefDO.builder().id(100L).build());
+        when(projectObjectDefMapper.updateById(any(ProjectObjectDefDO.class))).thenReturn(1);
+
+        projectObjectDefService.updateObjectDef(reqVO);
+
+        verifyNoInteractions(stockCostProcessGate);
+        verify(projectObjectDefMapper).updateById(any(ProjectObjectDefDO.class));
     }
 
     @Test

@@ -10,7 +10,7 @@
           <article><span>项目成本合计（元）</span><strong>{{ formatDecimalDisplay(detail.totalCostAmount) }}</strong></article>
           <article><span>项目利润合计（元）</span><strong>{{ formatDecimalDisplay(detail.profitAmount) }}</strong></article>
         </div>
-        <p class="customer-note">利润沿用已收金额减项目成本，按当前所属项目汇总。</p>
+        <p class="customer-note">项目利润按项目金额减总成本计算，并按客户当前所属项目汇总。</p>
       </template>
     </div>
     <div class="customer-section-heading customer-project-heading"><div><span class="customer-eyebrow">PROJECT PORTFOLIO</span><h3>所属项目</h3></div><p>点击项目名称查看详情</p></div>
@@ -28,8 +28,7 @@
         <el-table-column label="数量" align="right" min-width="100"><template #default="{ row }">{{ formatDecimalDisplay(row.productQty) }}</template></el-table-column>
         <el-table-column label="单位" prop="productUnit" width="70" />
         <el-table-column label="成本（元）" align="right" min-width="120"><template #default="{ row }">{{ formatDecimalDisplay(row.totalCostAmount) }}</template></el-table-column>
-        <el-table-column label="已收（元）" align="right" min-width="120"><template #default="{ row }">{{ formatDecimalDisplay(row.receivedAmount) }}</template></el-table-column>
-        <el-table-column label="利润（元）" align="right" min-width="120"><template #default="{ row }">{{ formatDecimalDisplay(row.profitAmount) }}</template></el-table-column>
+        <el-table-column label="项目利润（元）" align="right" min-width="120"><template #default="{ row }">{{ formatDecimalDisplay(row.profitAmount) }}</template></el-table-column>
       </el-table>
       <div class="customer-pagination"><Pagination v-model:page="query.pageNo" v-model:limit="query.pageSize" :total="total" @pagination="loadProjects" /></div>
     </template>

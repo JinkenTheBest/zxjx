@@ -2,7 +2,6 @@ package cn.iocoder.yudao.module.project.service.report;
 
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCostStructureRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCapacityRespVO;
-import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCustomerTrendRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardExpenseRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardMaterialRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardMonthlyCutoffRespVO;
@@ -11,12 +10,12 @@ import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDash
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProgressRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProjectRankRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProjectStatusRespVO;
-import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardReceiptTrendRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardReworkRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardWarningListRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardWorkHoursRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.report.vo.ProjectReportExportReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.report.vo.ProjectReportExportRowRespVO;
+import cn.iocoder.yudao.module.project.service.report.presentation.ProjectReportPresentationRegistry;
 import cn.iocoder.yudao.module.project.service.dashboard.ProjectDashboardService;
 import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectReworkStatusEnum;
@@ -35,7 +34,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -60,7 +58,8 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
 
     @Override
     public ProjectReportExportResult exportReport(ProjectReportExportReqVO reqVO) {
-        String reportCode = normalizeReportCode(reqVO == null ? null : reqVO.getReportCode());
+        String reportCode = ProjectReportReceiptClosure.normalizeCode(reqVO == null ? null : reqVO.getReportCode());
+        ProjectReportReceiptClosure.requireAvailable(reportCode);
         ProjectReportMonthRange period = ProjectReportMonthRange.of(reportCode,
                 reqVO == null ? null : reqVO.getStartMonth(), reqVO == null ? null : reqVO.getEndMonth());
         Long projectId = reqVO == null ? null : reqVO.getProjectId();
@@ -84,8 +83,6 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
                 return new ProjectReportExportResult("费用统计.xls", SHEET_NAME, buildExpenseRows(period, projectId));
             case "cost_structure":
                 return new ProjectReportExportResult("成本结构.xls", SHEET_NAME, buildCostStructureRows(period, projectId));
-            case "receipt_trend":
-                return new ProjectReportExportResult("回款趋势.xls", SHEET_NAME, buildReceiptTrendRows());
             case "overdue_projects":
                 return new ProjectReportExportResult("逾期项目.xls", SHEET_NAME, buildOverdueProjectRows());
             case "warning_list":
@@ -94,8 +91,6 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
                 return new ProjectReportExportResult("返工统计.xls", SHEET_NAME, buildReworkStatsRows());
             case "capacity_stats":
                 return new ProjectReportExportResult("工序生产统计.xls", SHEET_NAME, buildCapacityStatsRows());
-            case "customer_trend":
-                return new ProjectReportExportResult("客户趋势.xls", SHEET_NAME, buildCustomerTrendRows());
             case "monthly_cutoff":
                 return new ProjectReportExportResult("月度25日快照.xls", SHEET_NAME,
                         buildMonthlyCutoffRows(reqVO == null ? null : reqVO.getAsOfDate()));
@@ -169,15 +164,13 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
         emptyIfNull(profitRank.getRankList()).forEach(project -> rows.add(row("利润排行", "项目")
                 .setProjectCode(project.getProjectCode())
                 .setProjectName(project.getProjectName())
-                .setMetricName("利润金额")
+                .setMetricName("项目利润")
                 .setMetricValue(value(project.getProfitAmount()))
                 .setMetricUnit("元")
                 .setRemark("项目金额: " + value(project.getContractAmount())
-                        + ", 回款金额: " + value(project.getReceivedAmount())
                         + ", 成本金额: " + value(project.getTotalCostAmount())
-                        + ", 利润率: " + value(project.getProfitRate()))
+                        + ", 毛利率: " + ProjectReportPresentationRegistry.formatProfitRate(project.getProfitRate()))
                 .setAttributes(attributes("contract_amount", project.getContractAmount(),
-                        "received_amount", project.getReceivedAmount(),
                         "total_cost_amount", project.getTotalCostAmount(),
                         "profit_amount", project.getProfitAmount(), "profit_rate", project.getProfitRate()))));
         return rows;
@@ -293,24 +286,6 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
         return rows;
     }
 
-    private List<ProjectReportExportRowRespVO> buildReceiptTrendRows() {
-        ProjectDashboardReceiptTrendRespVO receiptTrend = projectDashboardService.getReceiptTrend();
-        List<ProjectReportExportRowRespVO> rows = new ArrayList<>();
-        emptyIfNull(receiptTrend.getTrendList()).forEach(item -> rows.add(row("回款趋势", "日期")
-                .setBizDate(item.getReceiptDate())
-                .setMetricName("回款金额")
-                .setMetricValue(value(item.getReceiptAmount()))
-                .setMetricUnit("元")
-                .setRemark("回款数量: " + value(item.getReceiptCount())
-                        + ", 总回款金额: " + value(receiptTrend.getTotalReceiptAmount())
-                        + ", 总回款数量: " + value(receiptTrend.getTotalReceiptCount()))
-                .setAttributes(attributes("receipt_date", item.getReceiptDate(),
-                        "receipt_amount", item.getReceiptAmount(), "receipt_count", item.getReceiptCount(),
-                        "total_receipt_amount", receiptTrend.getTotalReceiptAmount(),
-                        "total_receipt_count", receiptTrend.getTotalReceiptCount()))));
-        return rows;
-    }
-
     private List<ProjectReportExportRowRespVO> buildOverdueProjectRows() {
         ProjectDashboardOverdueRespVO overdueProjects = projectDashboardService.getOverdueProjects();
         List<ProjectReportExportRowRespVO> rows = new ArrayList<>();
@@ -413,22 +388,6 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
         return rows;
     }
 
-    private List<ProjectReportExportRowRespVO> buildCustomerTrendRows() {
-        ProjectDashboardCustomerTrendRespVO trend = projectDashboardService.getCustomerTrend();
-        List<ProjectReportExportRowRespVO> rows = new ArrayList<>();
-        emptyIfNull(trend.getTrendList()).forEach(item -> rows.add(row("客户趋势", "客户/日期")
-                .setBizDate(item.getReceiptDate())
-                .setItemName(item.getCustomerName())
-                .setMetricName("回款金额")
-                .setMetricValue(value(item.getReceiptAmount()))
-                .setMetricUnit("元")
-                .setRemark("回款数量: " + value(item.getReceiptCount()))
-                .setAttributes(attributes("receipt_date", item.getReceiptDate(),
-                          "customer_id", item.getCustomerId(), "customer_name", item.getCustomerName(), "receipt_amount", item.getReceiptAmount(),
-                        "receipt_count", item.getReceiptCount()))));
-        return rows;
-    }
-
     private List<ProjectReportExportRowRespVO> buildMonthlyCutoffRows(java.time.LocalDate asOfDate) {
         ProjectDashboardMonthlyCutoffRespVO cutoff = projectDashboardService.getMonthlyCutoff(asOfDate);
         String periodRemark = "期间: " + cutoff.getPeriodStart() + " 至 " + cutoff.getPeriodEnd()
@@ -442,23 +401,6 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
                 .setAttributes(attributes("period_start", cutoff.getPeriodStart(), "period_end", cutoff.getPeriodEnd(),
                         "reconstruction_mode", reconstructionModeName(cutoff.getReconstructionMode()),
                         "order_project_count", cutoff.getOrderProjectCount(), "order_amount", cutoff.getOrderAmount())));
-        rows.add(row("月度25日快照", "截止日")
-                .setBizDate(cutoff.getAsOfDate())
-                .setMetricName("已审批回款金额")
-                .setMetricValue(value(cutoff.getApprovedReceiptAmount()))
-                .setMetricUnit("元")
-                .setRemark(periodRemark)
-                .setAttributes(attributes("period_start", cutoff.getPeriodStart(), "period_end", cutoff.getPeriodEnd(),
-                        "reconstruction_mode", reconstructionModeName(cutoff.getReconstructionMode()),
-                        "approved_receipt_amount", cutoff.getApprovedReceiptAmount())));
-        rows.add(row("月度25日快照", "截止日")
-                .setBizDate(cutoff.getAsOfDate())
-                .setMetricName("已审批回款笔数")
-                .setMetricValue(value(cutoff.getApprovedReceiptCount()))
-                .setRemark(periodRemark)
-                .setAttributes(attributes("period_start", cutoff.getPeriodStart(), "period_end", cutoff.getPeriodEnd(),
-                        "reconstruction_mode", reconstructionModeName(cutoff.getReconstructionMode()),
-                        "approved_receipt_count", cutoff.getApprovedReceiptCount())));
         if (cutoff.getMonthlyProjectCostAmount() == null || cutoff.getCostPeriodStart() == null
                 || cutoff.getCostPeriodEnd() == null || cutoff.getMonthlyProjectCosts() == null
                 || cutoff.getMonthlyCustomerCosts() == null) {
@@ -508,10 +450,6 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
         return new ProjectReportExportRowRespVO()
                 .setReportName(reportName)
                 .setDimension(dimension);
-    }
-
-    private String normalizeReportCode(String reportCode) {
-        return reportCode == null ? "" : reportCode.trim().toLowerCase(Locale.ROOT).replace('-', '_');
     }
 
     private String value(BigDecimal value) {

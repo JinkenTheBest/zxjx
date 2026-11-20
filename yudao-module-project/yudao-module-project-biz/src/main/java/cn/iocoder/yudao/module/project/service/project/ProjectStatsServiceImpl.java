@@ -72,12 +72,12 @@ public class ProjectStatsServiceImpl implements ProjectStatsService {
     private void refreshCost(Long projectId) {
         ProjectBaseDO project = validateProjectExists(projectId);
         BigDecimal cost = defaultDecimal(projectCostLedgerMapper.sumAmountByProjectId(projectId));
-        BigDecimal profit = calculateProfitAmount(project.getReceivedAmount(), cost);
+        BigDecimal profit = ProjectProfitCalculator.amount(project.getContractAmount(), cost);
         int updatedRows = projectBaseMapper.updateById(ProjectBaseDO.builder()
                 .id(projectId)
                 .totalCostAmount(cost)
                 .profitAmount(profit)
-                .profitRate(calculateProfitRate(project.getReceivedAmount(), profit))
+                .profitRate(ProjectProfitCalculator.storedGrossRate(project.getContractAmount(), profit))
                 .build());
         if (updatedRows != 1) throw new IllegalStateException("项目成本及利润汇总更新失败");
     }
@@ -87,15 +87,12 @@ public class ProjectStatsServiceImpl implements ProjectStatsService {
     public void recalculateProjectReceipt(Long projectId) {
         ProjectBaseDO project = validateProjectExists(projectId);
         BigDecimal receivedAmount = defaultDecimal(projectReceiptRecordMapper.sumApprovedAmountByProjectId(projectId));
-        BigDecimal profitAmount = calculateProfitAmount(receivedAmount, project.getTotalCostAmount());
         int updatedRows = projectBaseMapper.updateById(ProjectBaseDO.builder()
                 .id(projectId)
                 .receivedAmount(receivedAmount)
-                .profitAmount(profitAmount)
-                .profitRate(calculateProfitRate(receivedAmount, profitAmount))
                 .build());
         if (updatedRows != 1) {
-            throw new IllegalStateException("项目回款及利润汇总更新失败");
+            throw new IllegalStateException("项目回款汇总更新失败");
         }
     }
 
@@ -103,25 +100,19 @@ public class ProjectStatsServiceImpl implements ProjectStatsService {
     @Transactional(rollbackFor = Exception.class)
     public void recalculateProjectProfit(Long projectId) {
         ProjectBaseDO project = validateProjectExists(projectId);
-        BigDecimal totalCostAmount = defaultDecimal(project.getTotalCostAmount());
-        updateProfit(projectId, defaultDecimal(project.getReceivedAmount()), totalCostAmount);
+        BigDecimal profitAmount = ProjectProfitCalculator.amount(project.getContractAmount(), project.getTotalCostAmount());
+        int updatedRows = projectBaseMapper.updateById(ProjectBaseDO.builder()
+                .id(projectId)
+                .profitAmount(profitAmount)
+                .profitRate(ProjectProfitCalculator.storedGrossRate(project.getContractAmount(), profitAmount))
+                .build());
+        if (updatedRows != 1) throw new IllegalStateException("项目利润汇总更新失败");
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void recalculateAll(Long projectId) {
-        validateProjectExists(projectId);
-        BigDecimal totalCostAmount = defaultDecimal(projectCostLedgerMapper.sumAmountByProjectId(projectId));
-        BigDecimal receivedAmount = defaultDecimal(projectReceiptRecordMapper.sumApprovedAmountByProjectId(projectId));
-        BigDecimal profitAmount = calculateProfitAmount(receivedAmount, totalCostAmount);
-        BigDecimal profitRate = calculateProfitRate(receivedAmount, profitAmount);
-        projectBaseMapper.updateById(ProjectBaseDO.builder()
-                .id(projectId)
-                .totalCostAmount(totalCostAmount)
-                .receivedAmount(receivedAmount)
-                .profitAmount(profitAmount)
-                .profitRate(profitRate)
-                .build());
+        refreshCost(projectId);
     }
 
     private ProjectBaseDO validateProjectExists(Long projectId) {
@@ -130,23 +121,6 @@ public class ProjectStatsServiceImpl implements ProjectStatsService {
             throw exception(PROJECT_NOT_EXISTS);
         }
         return project;
-    }
-
-    private void updateProfit(Long projectId, BigDecimal receivedAmount, BigDecimal totalCostAmount) {
-        BigDecimal profitAmount = calculateProfitAmount(receivedAmount, totalCostAmount);
-        projectBaseMapper.updateById(ProjectBaseDO.builder()
-                .id(projectId)
-                .profitAmount(profitAmount)
-                .profitRate(calculateProfitRate(receivedAmount, profitAmount))
-                .build());
-    }
-
-    private BigDecimal calculateProfitAmount(BigDecimal receivedAmount, BigDecimal totalCostAmount) {
-        return ProjectProfitCalculator.amount(receivedAmount, totalCostAmount);
-    }
-
-    private BigDecimal calculateProfitRate(BigDecimal receivedAmount, BigDecimal profitAmount) {
-        return ProjectProfitCalculator.rate(receivedAmount, profitAmount);
     }
 
     private BigDecimal defaultDecimal(BigDecimal value) {

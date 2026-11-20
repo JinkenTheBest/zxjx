@@ -1,16 +1,21 @@
 package cn.iocoder.yudao.module.project.service.warranty;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.project.controller.admin.warranty.vo.ProjectWarrantyActionReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.warranty.vo.ProjectWarrantyCreateReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.warranty.vo.ProjectWarrantyPageReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.delivery.ProjectDeliverySignoffDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.attachment.ProjectAttachmentRecordDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.warranty.ProjectWarrantyDO;
 import cn.iocoder.yudao.module.project.dal.mysql.attachment.ProjectAttachmentRecordMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.delivery.ProjectDeliverySignoffMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.warranty.ProjectWarrantyMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectDeliverySignoffStatusEnum;
+import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
+import cn.iocoder.yudao.module.project.enums.ProjectTypeEnum;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import org.junit.jupiter.api.Test;
@@ -30,6 +35,7 @@ import java.util.Map;
 
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.DELIVERY_SIGNOFF_STATUS_INVALID;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.ATTACHMENT_FILE_INVALID;
+import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_STATUS_PRECONDITION_FAILED;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.WARRANTY_NOT_EXISTS;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -37,8 +43,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -51,6 +59,8 @@ class ProjectWarrantyServiceImplTest {
     @Mock
     private ProjectDeliverySignoffMapper projectDeliverySignoffMapper;
     @Mock
+    private ProjectBaseMapper projectBaseMapper;
+    @Mock
     private ProjectAttachmentRecordMapper projectAttachmentRecordMapper;
     @Mock
     private ProjectOperationLogService projectOperationLogService;
@@ -59,7 +69,7 @@ class ProjectWarrantyServiceImplTest {
 
     @BeforeEach
     void allowExistingActionFixtures() {
-        when(projectAttachmentRecordMapper.selectListByProjectIdAndFileUrls(any(), any()))
+        lenient().when(projectAttachmentRecordMapper.selectListByProjectIdAndFileUrls(any(), anyList()))
                 .thenAnswer(invocation -> ((java.util.List<String>) invocation.getArgument(1)).stream()
                         .map(fileUrl -> ProjectAttachmentRecordDO.builder().fileUrl(fileUrl).build())
                         .collect(java.util.stream.Collectors.toList()));
@@ -68,6 +78,9 @@ class ProjectWarrantyServiceImplTest {
     @Test
     void createUsesSignoffSourceAndPersistsIndependentWarrantyCase() {
         when(projectDeliverySignoffMapper.selectById(200L)).thenReturn(signoff());
+        when(projectBaseMapper.selectByIdForUpdate(100L)).thenReturn(ProjectBaseDO.builder()
+                .id(100L).projectType(ProjectTypeEnum.REPAIR.getType())
+                .status(ProjectMainStatusEnum.WARRANTY.getStatus()).build());
         when(projectWarrantyMapper.selectBySignoffIdForUpdate(200L)).thenReturn(null);
         when(projectWarrantyMapper.insert(any(ProjectWarrantyDO.class))).thenAnswer(invocation -> {
             ProjectWarrantyDO warranty = invocation.getArgument(0);
@@ -89,8 +102,25 @@ class ProjectWarrantyServiceImplTest {
     }
 
     @Test
+    void createRejectsSignedRepairBatchBeforeProjectCompletesDeliveryAndSignoff() {
+        when(projectDeliverySignoffMapper.selectById(200L)).thenReturn(signoff());
+        when(projectBaseMapper.selectByIdForUpdate(100L)).thenReturn(ProjectBaseDO.builder()
+                .id(100L).projectType(ProjectTypeEnum.REPAIR.getType())
+                .status(ProjectMainStatusEnum.PENDING_ACCEPTANCE.getStatus()).build());
+
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> projectWarrantyService.createWarranty(30L, createRequest()));
+        assertEquals(PROJECT_STATUS_PRECONDITION_FAILED.getCode(), error.getCode());
+        assertEquals("新增质保记录失败：维修项目须整项目发齐并签齐", error.getMessage());
+
+        verify(projectWarrantyMapper, never()).insert(any(ProjectWarrantyDO.class));
+        verify(projectOperationLogService, never()).createOperationLog(any());
+    }
+
+    @Test
     void createWarrantyLogsReadableNonNullSnapshots() {
         when(projectDeliverySignoffMapper.selectById(200L)).thenReturn(signoff());
+        when(projectBaseMapper.selectByIdForUpdate(100L)).thenReturn(ProjectBaseDO.builder().id(100L).build());
         when(projectWarrantyMapper.selectBySignoffIdForUpdate(200L)).thenReturn(null);
         when(projectWarrantyMapper.insert(any(ProjectWarrantyDO.class))).thenAnswer(invocation -> {
             invocation.<ProjectWarrantyDO>getArgument(0).setId(300L);

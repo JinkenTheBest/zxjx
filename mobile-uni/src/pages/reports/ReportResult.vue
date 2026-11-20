@@ -31,14 +31,14 @@ const itemLabel = (value: unknown, dimension: unknown): string => {
 const formatValue = (row: Record<string, unknown>, field: string): string => {
   const value = row[field]
   if (value == null || value === '') return '—'
-  if (['biz_date', 'receipt_date', 'plan_finish_date', 'period_start', 'period_end'].includes(field)) return formatDate(value)
+  if (['biz_date', 'plan_finish_date', 'period_start', 'period_end'].includes(field)) return formatDate(value)
   if (['status', 'latest_status'].includes(field)) return businessStatusLabel(String(value))
   if (field === 'cost_type') return costLabel(value)
   if (field === 'source_type') return sourceLabel(value)
   if (field === 'item_name') return itemLabel(value,row.dimension ?? row.itemDimensions)
   if (field === 'warning_level') return ({ high: '高', medium: '中', low: '低' } as Record<string, string>)[String(value).toLowerCase()] || String(value)
   if (field === 'profit_rate') return displayProfitRate(value as string | number)
-  if (['progress_percent', 'task_progress_percent', 'profit_rate', 'rework_rate', 'completion_rate'].includes(field)) return `${formatNumber(value)}%`
+  if (['progress_percent', 'task_progress_percent', 'rework_rate', 'completion_rate'].includes(field)) return `${formatNumber(value)}%`
   return formatNumber(value)
 }
 </script>

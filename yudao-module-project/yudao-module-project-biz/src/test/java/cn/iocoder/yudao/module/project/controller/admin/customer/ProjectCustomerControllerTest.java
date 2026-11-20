@@ -4,10 +4,12 @@ import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonA
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.security.core.LoginUser;
 import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkServiceImpl;
 import cn.iocoder.yudao.module.project.dal.dataobject.customer.ProjectCustomerDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.controller.admin.customer.vo.ProjectCustomerRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.customer.vo.ProjectCustomerProjectRespVO;
 import cn.iocoder.yudao.module.project.service.customer.ProjectCustomerService;
@@ -116,16 +118,15 @@ class ProjectCustomerControllerTest {
     @Test
     void customerProjectDecimalsAreExactStringsThroughJackson() throws Exception {
         permissions.add("project:customer:query");
-        ProjectCustomerProjectRespVO project = new ProjectCustomerProjectRespVO();
-        project.setReceivedAmount(new BigDecimal("9999999999999999.99"));
+        ProjectCustomerProjectRespVO project = BeanUtils.toBean(ProjectBaseDO.builder().id(21L)
+                .receivedAmount(new BigDecimal("9999999999999999.99")).build(), ProjectCustomerProjectRespVO.class);
         project.setTotalCostAmount(new BigDecimal("0.00"));
         project.setProfitAmount(new BigDecimal("-9999999999999999.99"));
         project.setProductQty(new BigDecimal("99999999999999.9999"));
         when(statistics.getProjectPage(any())).thenReturn(new PageResult<>(Collections.singletonList(project), 1L));
         mvc.perform(get("/project/customer/project-page").param("customerId", "7"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.list[0].receivedAmount").isString())
-                .andExpect(jsonPath("$.data.list[0].receivedAmount").value("9999999999999999.99"))
+                .andExpect(jsonPath("$.data.list[0].receivedAmount").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.list[0].totalCostAmount").isString())
                 .andExpect(jsonPath("$.data.list[0].totalCostAmount").value("0.00"))
                 .andExpect(jsonPath("$.data.list[0].profitAmount").isString())

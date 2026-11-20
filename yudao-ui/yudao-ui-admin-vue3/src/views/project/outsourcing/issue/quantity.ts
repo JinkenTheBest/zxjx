@@ -27,6 +27,14 @@ export const isPositiveQuantity = (value: string | number) => {
   }
 }
 
+export const hasFractionalQuantity = (value: string | number) => {
+  try {
+    return toScaledQuantity(value) % 10000n !== 0n
+  } catch {
+    return false
+  }
+}
+
 export interface IssueQuantityInput {
   plannedQuantity: string | number
   cancelledQuantity: string | number

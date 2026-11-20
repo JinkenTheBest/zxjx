@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.project.service.project.ProjectResponseNameAssemb
 import cn.iocoder.yudao.module.project.service.purchase.ProjectPurchaseInboundService;
 import cn.iocoder.yudao.module.project.service.purchase.ProjectPurchaseInboundDetailQueryService;
 import cn.iocoder.yudao.module.project.dal.mysql.purchase.ProjectPurchaseInboundDetailQueryMapper;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import org.apache.ibatis.annotations.Select;
 import org.junit.jupiter.api.AfterEach;
 import org.mybatis.spring.SqlSessionTemplate;
@@ -64,6 +65,7 @@ abstract class ProjectPurchaseInboundAccessMySqlSupport extends ProjectPurchaseI
         session.getConfiguration().addMapper(ProjectPurchaseInboundDetailQueryMapper.class);
         ProjectPurchaseInboundDetailQueryService detail=new ProjectPurchaseInboundDetailQueryService();
         set(detail,"inboundService",service);set(detail,"mapper",session.getMapper(ProjectPurchaseInboundDetailQueryMapper.class));
+        set(detail,"adminUserApi",mock(AdminUserApi.class));
         context.getBeanFactory().registerSingleton("detailQueryService",proxy(detail));
         context.register(Security.class,ProjectPurchaseInboundController.class,ProjectInboundQueryController.class); context.refresh();
         controller=context.getBean(ProjectPurchaseInboundController.class); union=context.getBean(ProjectInboundQueryController.class);

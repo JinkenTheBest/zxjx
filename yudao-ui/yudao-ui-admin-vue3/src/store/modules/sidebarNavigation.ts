@@ -16,7 +16,7 @@ const absolutePath = (parent: string, path: string) => {
 const visibleNavigation = (routes: AppRouteRecordRaw[], parent = ''): AppRouteRecordRaw[] =>
   routes.flatMap((route) => {
     const path = absolutePath(parent, route.path)
-    if (route.meta?.hidden || path === '/project/material') return []
+    if (route.meta?.hidden || path === '/project/material' || path === '/system/tenant') return []
     const children = route.children ? visibleNavigation(route.children, path) : undefined
     if (route.children?.length && !children?.length) return []
     return [{ ...route, path, meta: { ...route.meta, menuPath: route.meta?.menuPath || path }, ...(children ? { children } : {}) }]

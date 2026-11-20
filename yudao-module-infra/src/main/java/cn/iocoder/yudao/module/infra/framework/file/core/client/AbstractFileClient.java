@@ -39,7 +39,7 @@ public abstract class AbstractFileClient<Config extends FileClientConfig> implem
      */
     public final void init() {
         doInit();
-        log.debug("[init][配置({}) 初始化完成]", config);
+        log.debug("[init][文件配置编号({})，客户端({}) 初始化完成]", id, getClass().getSimpleName());
     }
 
     /**
@@ -52,7 +52,7 @@ public abstract class AbstractFileClient<Config extends FileClientConfig> implem
         if (config.equals(this.originalConfig)) {
             return;
         }
-        log.info("[refresh][配置({})发生变化，重新初始化]", config);
+        log.info("[refresh][文件配置编号({})，客户端({}) 发生变化，重新初始化]", id, getClass().getSimpleName());
         this.config = config;
         this.originalConfig = config;
         // 初始化

@@ -337,15 +337,15 @@ class ProjectAcceptanceBatchMySqlIT extends BaseDbUnitTest {
                 updateFirst.getId(),
                 () -> projectBaseService.updateProject(projectUpdateReq(updateFirst, "120.0000")),
                 () -> projectAcceptanceService.createAcceptance(31L,
-                        initialReq("ACC-IT-RACE-SECOND", updateFirst.getId(), "120.0000", "0.0000")));
+                        initialReq("ACC-IT-RACE-SECOND", updateFirst.getId(), "100.0000", "0.0000")));
 
-        assertNull(updateFirstOutcomes.get(0));
+        assertServiceCode(PROJECT_PRODUCT_QUANTITY_CHANGE_FORBIDDEN, updateFirstOutcomes.get(0));
         assertNull(updateFirstOutcomes.get(1));
-        assertBigDecimal("120.0000", projectBaseMapper.selectById(updateFirst.getId()).getProductQty());
+        assertBigDecimal("100.0000", projectBaseMapper.selectById(updateFirst.getId()).getProductQty());
         ProjectAcceptanceRecordDO stored =
                 projectAcceptanceRecordMapper.selectByAcceptanceNo("ACC-IT-RACE-SECOND");
         assertNotNull(stored);
-        assertBigDecimal("120.0000", stored.getBatchQty());
+        assertBigDecimal("100.0000", stored.getBatchQty());
         assertEquals(ProjectAcceptanceProgressEnum.COMPLETED.getProgress(),
                 projectBaseMapper.selectById(updateFirst.getId()).getAcceptanceStatus());
     }

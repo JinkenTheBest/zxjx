@@ -29,13 +29,18 @@ export const getApplicationProcessConfig = async (objectCode: string) => {
 
 export const saveApplicationProcessConfig = async (config: ApplicationProcessConfig) => {
   if (config.id != null) {
-    const saved = await request.put<boolean>({ url: '/project/object-def/update', data: config })
+    const saved = await request.put<boolean>({
+      url: '/project/object-def/update',
+      data: config,
+      suppressBusinessError: true
+    })
     if (saved !== true) throw new Error('审批流程设置未保存，请重试')
     return
   }
   const id = await request.post<string | number>({
     url: '/project/object-def/create',
-    data: config
+    data: config,
+    suppressBusinessError: true
   })
   if (!/^[1-9]\d*$/.test(String(id ?? ''))) {
     throw new Error('未取得流程设置保存结果，请重新加载后确认')

@@ -38,8 +38,10 @@ import java.util.Collections;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -179,6 +181,29 @@ class ProjectAcceptanceApplicationDataPermissionMyBatisTest extends BaseDbUnitTe
     private void updateApplication(long id, String status, String applyTime) {
         jdbcTemplate.update("UPDATE project_acceptance_application SET status = ?, apply_time = ? WHERE id = ?",
                 status, Timestamp.valueOf(applyTime), id);
+    }
+
+    @Test
+    void reinspectionLockChecksOnlyThePendingApplicationForTheSameSourceAndTenant() {
+        long projectId = VISIBLE_PROJECT_ID;
+        long reworkId = 701L;
+        long sourceId = 801L;
+        String insert = "INSERT INTO project_acceptance_application "
+                + "(id, project_id, rework_id, source_acceptance_id, acceptance_type, status, deleted, tenant_id) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        jdbcTemplate.update(insert, 201L, projectId, reworkId, sourceId, "reinspection", "completed", 0, TENANT_ID);
+        jdbcTemplate.update(insert, 202L, projectId, reworkId, sourceId, "reinspection", "submitted", 1, TENANT_ID);
+        jdbcTemplate.update(insert, 203L, projectId, reworkId, sourceId, "reinspection", "submitted", 0, TENANT_ID + 1);
+        jdbcTemplate.update(insert, 204L, projectId, reworkId, sourceId + 1, "reinspection", "submitted", 0, TENANT_ID);
+        jdbcTemplate.update(insert, 205L, projectId, reworkId + 1, sourceId, "reinspection", "submitted", 0, TENANT_ID);
+        jdbcTemplate.update(insert, 206L, HIDDEN_PROJECT_ID, reworkId, sourceId, "reinspection", "submitted", 0, TENANT_ID);
+        jdbcTemplate.update(insert, 207L, projectId, reworkId, sourceId, "initial", "submitted", 0, TENANT_ID);
+
+        assertFalse(applicationMapper.existsPendingReinspectionForUpdate(projectId, reworkId, sourceId));
+        updateApplication(201L, "submitted", "2026-11-16 15:00:00");
+        assertTrue(applicationMapper.existsPendingReinspectionForUpdate(projectId, reworkId, sourceId));
+        updateApplication(201L, "processing", "2026-11-16 15:05:00");
+        assertTrue(applicationMapper.existsPendingReinspectionForUpdate(projectId, reworkId, sourceId));
     }
 
     private void insertApplication(long id, long projectId) {

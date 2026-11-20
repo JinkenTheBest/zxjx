@@ -3,7 +3,6 @@ package cn.iocoder.yudao.module.project.service.report;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCostStructureRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCapacityRespVO;
-import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCustomerTrendRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardExpenseRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardOverdueRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardMonthlyCutoffRespVO;
@@ -11,7 +10,6 @@ import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDash
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProgressRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProjectRankRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProjectStatusRespVO;
-import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardReceiptTrendRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardReworkRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardWarningListRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardWorkHoursRespVO;
@@ -25,6 +23,8 @@ import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 
@@ -65,16 +65,17 @@ class ProjectReportExportServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testExportReport_workHoursNamesAreBatchedWithoutChangingMetrics() {
         ProjectDashboardWorkHoursRespVO.DeptWorkHoursRespVO deptHours =
-                new ProjectDashboardWorkHoursRespVO.DeptWorkHoursRespVO().setDeptId(40L)
-                        .setWorkHours(new BigDecimal("4.5000")).setReportCount(2L);
+                new ProjectDashboardWorkHoursRespVO.DeptWorkHoursRespVO().setDeptId(40L);
+        deptHours.setWorkHours(new BigDecimal("4.5000")).setReportCount(2L);
         ProjectDashboardWorkHoursRespVO.UserWorkHoursRespVO userHours =
-                new ProjectDashboardWorkHoursRespVO.UserWorkHoursRespVO().setUserId(30L)
-                        .setWorkHours(new BigDecimal("2.2500")).setReportCount(1L);
+                new ProjectDashboardWorkHoursRespVO.UserWorkHoursRespVO().setUserId(30L);
+        userHours.setWorkHours(new BigDecimal("2.2500")).setReportCount(1L);
+        ProjectDashboardWorkHoursRespVO.ProjectWorkHoursRespVO projectHours =
+                new ProjectDashboardWorkHoursRespVO.ProjectWorkHoursRespVO();
+        projectHours.setProjectId(10L).setProjectCode("XM-10").setProjectName("检修项目")
+                .setWorkHours(new BigDecimal("4.5000")).setReportCount(2L);
         ProjectDashboardWorkHoursRespVO workHours = new ProjectDashboardWorkHoursRespVO()
-                .setProjectWorkHoursList(Collections.singletonList(
-                        new ProjectDashboardWorkHoursRespVO.ProjectWorkHoursRespVO().setProjectId(10L)
-                                .setProjectCode("XM-10").setProjectName("检修项目")
-                                .setWorkHours(new BigDecimal("4.5000")).setReportCount(2L)))
+                .setProjectWorkHoursList(Collections.singletonList(projectHours))
                 .setDeptWorkHoursList(Arrays.asList(deptHours, deptHours))
                 .setUserWorkHoursList(Arrays.asList(userHours, userHours));
         AdminUserRespDTO user = new AdminUserRespDTO();
@@ -237,7 +238,6 @@ class ProjectReportExportServiceImplTest extends BaseMockitoUnitTest {
                                 .setProjectCode("PJ-021")
                                 .setProjectName("Hydraulic Upgrade")
                                 .setContractAmount(new BigDecimal("1000.00"))
-                                .setReceivedAmount(new BigDecimal("800.00"))
                                 .setTotalCostAmount(new BigDecimal("600.00"))
                                 .setProfitAmount(new BigDecimal("400.00"))
                                 .setProfitRate(new BigDecimal("0.4000"))));
@@ -253,50 +253,23 @@ class ProjectReportExportServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("项目", row.getDimension());
         assertEquals("PJ-021", row.getProjectCode());
         assertEquals("Hydraulic Upgrade", row.getProjectName());
-        assertEquals("利润金额", row.getMetricName());
+        assertEquals("项目利润", row.getMetricName());
         assertEquals("400.00", row.getMetricValue());
         assertEquals("元", row.getMetricUnit());
-        assertEquals("合同金额: 1000.00, 回款金额: 800.00, 成本金额: 600.00, 利润率: 0.4000",
+        assertEquals("项目金额: 1000.00, 成本金额: 600.00, 毛利率: 40.00%",
                 row.getRemark());
+        assertTrue(!row.getAttributes().containsKey("received_amount"));
         verify(projectDashboardService).getProfitRank();
     }
 
-    @Test
-    void testExportReport_receiptTrendBuildsDateRows() {
-        ProjectDashboardReceiptTrendRespVO receiptTrend = new ProjectDashboardReceiptTrendRespVO()
-                .setTotalReceiptAmount(new BigDecimal("500.00"))
-                .setTotalReceiptCount(3L)
-                .setTrendList(Arrays.asList(
-                        new ProjectDashboardReceiptTrendRespVO.ReceiptTrendItemRespVO()
-                                .setReceiptDate(LocalDate.of(2026, 7, 1))
-                                .setReceiptAmount(new BigDecimal("200.00"))
-                                .setReceiptCount(1L),
-                        new ProjectDashboardReceiptTrendRespVO.ReceiptTrendItemRespVO()
-                                .setReceiptDate(LocalDate.of(2026, 7, 2))
-                                .setReceiptAmount(new BigDecimal("300.00"))
-                                .setReceiptCount(2L)));
-        when(projectDashboardService.getReceiptTrend()).thenReturn(receiptTrend);
-
-        ProjectReportExportResult result = projectReportExportService.exportReport(
-                new ProjectReportExportReqVO().setReportCode("receipt-trend"));
-
-        assertEquals("回款趋势.xls", result.getFilename());
-        assertEquals(2, result.getRows().size());
-
-        ProjectReportExportRowRespVO first = result.getRows().get(0);
-        assertEquals("回款趋势", first.getReportName());
-        assertEquals("日期", first.getDimension());
-        assertEquals(LocalDate.of(2026, 7, 1), first.getBizDate());
-        assertEquals("回款金额", first.getMetricName());
-        assertEquals("200.00", first.getMetricValue());
-        assertEquals("元", first.getMetricUnit());
-        assertEquals("回款数量: 1, 总回款金额: 500.00, 总回款数量: 3", first.getRemark());
-
-        ProjectReportExportRowRespVO second = result.getRows().get(1);
-        assertEquals(LocalDate.of(2026, 7, 2), second.getBizDate());
-        assertEquals("300.00", second.getMetricValue());
-        assertEquals("回款数量: 2, 总回款金额: 500.00, 总回款数量: 3", second.getRemark());
-        verify(projectDashboardService).getReceiptTrend();
+    @ParameterizedTest
+    @ValueSource(strings = {"receipt-trend", " RECEIPT_TREND ", "customer-trend", " CUSTOMER_TREND "})
+    void closedReceiptAliasesFailBeforeUsingDashboard(String code) {
+        cn.iocoder.yudao.framework.common.exception.ServiceException error = assertThrows(
+                cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> projectReportExportService.exportReport(new ProjectReportExportReqVO().setReportCode(code)));
+        assertTrue(error.getMessage().contains("报表已关闭"));
+        verifyNoInteractions(projectDashboardService);
     }
 
     @Test
@@ -531,11 +504,11 @@ class ProjectReportExportServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void testExportReport_capacityStatsBuildsProcessRows() {
+        ProjectDashboardCapacityRespVO.ProcessCapacityRespVO process =
+                new ProjectDashboardCapacityRespVO.ProcessCapacityRespVO().setTaskCount(2L).setFinishedTaskCount(1L);
+        process.setProcessCode("WELD").setProcessName("Welding").setReportCount(3L).setWorkHours(new BigDecimal("12"));
         ProjectDashboardCapacityRespVO capacity = new ProjectDashboardCapacityRespVO()
-                .setProcessList(Arrays.asList(new ProjectDashboardCapacityRespVO.ProcessCapacityRespVO()
-                        .setProcessCode("WELD").setProcessName("Welding")
-                        .setTaskCount(2L).setFinishedTaskCount(1L)
-                        .setReportCount(3L).setWorkHours(new BigDecimal("12"))));
+                .setProcessList(Collections.singletonList(process));
         when(projectDashboardService.getCapacityStats()).thenReturn(capacity);
 
         ProjectReportExportResult result = projectReportExportService.exportReport(
@@ -553,52 +526,29 @@ class ProjectReportExportServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void testExportReport_customerTrendBuildsDateCustomerRows() {
-        ProjectDashboardCustomerTrendRespVO trend = new ProjectDashboardCustomerTrendRespVO()
-                .setTrendList(Arrays.asList(new ProjectDashboardCustomerTrendRespVO.CustomerTrendItemRespVO()
-                        .setReceiptDate(LocalDate.of(2026, 7, 1)).setCustomerName("Customer A")
-                        .setReceiptAmount(new BigDecimal("150")).setReceiptCount(2L)));
-        when(projectDashboardService.getCustomerTrend()).thenReturn(trend);
-
-        ProjectReportExportResult result = projectReportExportService.exportReport(
-                new ProjectReportExportReqVO().setReportCode("customer-trend"));
-
-        assertEquals("客户趋势.xls", result.getFilename());
-        assertEquals(1, result.getRows().size());
-        ProjectReportExportRowRespVO row = result.getRows().get(0);
-        assertEquals("客户/日期", row.getDimension());
-        assertEquals(LocalDate.of(2026, 7, 1), row.getBizDate());
-        assertEquals("Customer A", row.getItemName());
-        assertEquals("回款金额", row.getMetricName());
-        assertEquals("150", row.getMetricValue());
-        assertEquals("回款数量: 2", row.getRemark());
-        verify(projectDashboardService).getCustomerTrend();
-    }
-
-    @Test
     void testExportReport_monthlyCutoffPassesAsOfDate() {
         LocalDate asOfDate = LocalDate.of(2026, 7, 25);
         ProjectDashboardMonthlyCutoffRespVO cutoff = new ProjectDashboardMonthlyCutoffRespVO()
                 .setAsOfDate(asOfDate).setPeriodStart(LocalDate.of(2026, 6, 26)).setPeriodEnd(asOfDate)
                 .setReconstructionMode("current_state_approximation")
                 .setOrderProjectCount(2L).setOrderAmount(new BigDecimal("300"))
-                .setApprovedReceiptCount(2L).setApprovedReceiptAmount(new BigDecimal("50"));
+                .setCostPeriodStart(asOfDate.withDayOfMonth(1)).setCostPeriodEnd(asOfDate.withDayOfMonth(31))
+                .setMonthlyProjectCostAmount(new BigDecimal("50"))
+                .setMonthlyProjectCosts(Collections.emptyList()).setMonthlyCustomerCosts(Collections.emptyList());
         when(projectDashboardService.getMonthlyCutoff(eq(asOfDate))).thenReturn(cutoff);
 
         ProjectReportExportResult result = projectReportExportService.exportReport(
                 new ProjectReportExportReqVO().setReportCode("monthly-cutoff").setAsOfDate(asOfDate));
 
         assertEquals("月度25日快照.xls", result.getFilename());
-        assertEquals(3, result.getRows().size());
+        assertEquals(2, result.getRows().size());
         assertEquals("订单项目数", result.getRows().get(0).getMetricName());
         assertEquals("2", result.getRows().get(0).getMetricValue());
         assertEquals(asOfDate, result.getRows().get(0).getBizDate());
-        assertEquals("已审批回款金额", result.getRows().get(1).getMetricName());
+        assertEquals("项目成本合计", result.getRows().get(1).getMetricName());
         assertEquals("50", result.getRows().get(1).getMetricValue());
-        assertEquals("期间: 2026-06-26 至 2026-07-25, 模式: 按当前状态近似重建",
-                result.getRows().get(1).getRemark());
-        assertEquals("已审批回款笔数", result.getRows().get(2).getMetricName());
-        assertEquals("2", result.getRows().get(2).getMetricValue());
+        assertEquals("期间: 2026-06-26 至 2026-07-25, 模式: 按当前状态近似重建, 订单金额: 300",
+                result.getRows().get(0).getRemark());
         verify(projectDashboardService).getMonthlyCutoff(eq(asOfDate));
     }
 
@@ -684,7 +634,9 @@ class ProjectReportExportServiceImplTest extends BaseMockitoUnitTest {
                                 .setSpecModel("high future_reason"),
                         new ProjectDashboardWarningListRespVO.WarningMaterialRespVO())));
         when(projectDashboardService.getMonthlyCutoff(null)).thenReturn(new ProjectDashboardMonthlyCutoffRespVO()
-                .setReconstructionMode("future_mode"));
+                .setReconstructionMode("future_mode").setCostPeriodStart(LocalDate.of(2026, 7, 1))
+                .setCostPeriodEnd(LocalDate.of(2026, 7, 31)).setMonthlyProjectCostAmount(BigDecimal.ZERO)
+                .setMonthlyProjectCosts(Collections.emptyList()).setMonthlyCustomerCosts(Collections.emptyList()));
 
         List<ProjectReportExportRowRespVO> warnings = projectReportExportService.exportReport(
                 new ProjectReportExportReqVO().setReportCode("warning_list")).getRows();
@@ -694,7 +646,7 @@ class ProjectReportExportServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("预警等级: 未知等级, 原因: 未知原因, 当前库存: , 可用库存: , 安全库存: , 规格: high future_reason",
                 warnings.get(0).getRemark());
         assertEquals("预警等级: , 原因: , 当前库存: , 可用库存: , 安全库存: , 规格: ", warnings.get(1).getRemark());
-        assertTrue(cutoff.get(1).getRemark().endsWith("模式: 未知模式"));
+        assertTrue(cutoff.get(0).getRemark().contains("模式: 未知模式"));
     }
 
 }

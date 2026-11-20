@@ -30,7 +30,7 @@ public class ProjectMaterialSaveReqVO {
     @NotEmpty(message = "计量单位不能为空")
     private String unit;
 
-    @Schema(description = "安全库存", example = "10.0000")
+    @Schema(description = "安全库存（新设值为非负整数）", example = "10")
     private BigDecimal safeStock;
 
     @Schema(description = "最大库存", example = "100.0000")

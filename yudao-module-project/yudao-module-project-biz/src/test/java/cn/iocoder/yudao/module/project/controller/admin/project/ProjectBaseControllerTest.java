@@ -176,7 +176,9 @@ class ProjectBaseControllerTest extends BaseMockitoUnitTest {
 
     @Test
     void testSaveReqVO_productQtyRequiredAndPositive() {
-        assertProductQtyViolation(null, true);
+        assertProductQtyViolation(null, true, ProjectBaseSaveReqVO.Create.class);
+        assertProductQtyViolation(null, false);
+        assertProductQtyViolation(BigDecimal.ZERO, true, ProjectBaseSaveReqVO.Create.class);
         assertProductQtyViolation(BigDecimal.ZERO, true);
         assertProductQtyViolation(new BigDecimal("-0.0001"), true);
         assertProductQtyViolation(new BigDecimal("0.0001"), false);
@@ -255,10 +257,10 @@ class ProjectBaseControllerTest extends BaseMockitoUnitTest {
                 .build();
     }
 
-    private void assertProductQtyViolation(BigDecimal value, boolean expectedViolation) {
+    private void assertProductQtyViolation(BigDecimal value, boolean expectedViolation, Class<?>... groups) {
         ProjectBaseSaveReqVO reqVO = saveReqVO();
         setRequiredProperty(reqVO, "productQty", value);
-        Set<ConstraintViolation<ProjectBaseSaveReqVO>> violations = VALIDATOR.validate(reqVO);
+        Set<ConstraintViolation<ProjectBaseSaveReqVO>> violations = VALIDATOR.validate(reqVO, groups);
         boolean actualViolation = violations.stream()
                 .anyMatch(violation -> violation.getPropertyPath().toString().equals("productQty"));
         assertEquals(expectedViolation, actualViolation,

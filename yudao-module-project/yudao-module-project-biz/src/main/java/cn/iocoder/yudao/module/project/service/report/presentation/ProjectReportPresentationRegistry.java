@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.project.service.report.presentation;
 
 import cn.iocoder.yudao.module.project.controller.admin.report.vo.ProjectReportExportRowRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.report.vo.ProjectReportQueryRespVO;
+import cn.iocoder.yudao.module.project.service.report.ProjectReportReceiptClosure;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -18,13 +19,16 @@ import java.util.stream.Collectors;
 
 
 /**
- * Domain presentation contract for the thirteen user-facing project reports.
- * Legacy report identifiers stay accepted; only names, columns and granularity are reshaped here.
+ * Presentation contract for enabled project reports.
  */
 @Component
 public class ProjectReportPresentationRegistry {
 
     private static final Map<String, Definition> DEFINITIONS = buildDefinitions();
+
+    public static String formatProfitRate(BigDecimal ratio) {
+        return ratio == null ? "—" : ratio.movePointRight(2).setScale(2, RoundingMode.HALF_UP).toPlainString() + "%";
+    }
 
     public void decorate(String reportCode, ProjectReportQueryRespVO response,
                          List<ProjectReportExportRowRespVO> sourceRows, boolean grouped) {
@@ -115,10 +119,9 @@ public class ProjectReportPresentationRegistry {
                         card("返工记录", summaryValue(rows, "rework_count"), "次"),
                         card("返工成本", summaryValue(rows, "rework_cost_amount"), "元"));
             case "profit_rank":
-                return cards(card("合同金额", sum(rows, "项目", "contract_amount"), "元"),
-                        card("已回款", sum(rows, "项目", "received_amount"), "元"),
+                return cards(card("项目金额", sum(rows, "项目", "contract_amount"), "元"),
                         card("项目成本", sum(rows, "项目", "total_cost_amount"), "元"),
-                        card("回款利润", sum(rows, "项目", "profit_amount"), "元"));
+                        card("项目利润", sum(rows, "项目", "profit_amount"), "元"));
             case "material":
                 return cards(card("领料金额", sum(rows, "项目", "amount"), "元"),
                         card("领料数量", sum(rows, "项目", "quantity"), ""),
@@ -135,20 +138,10 @@ public class ProjectReportPresentationRegistry {
                 return cards(card("预警物料", count(rows, "物料"), "种"),
                         card("高风险", countValue(rows, "warning_level", "高"), "种"),
                         card("中风险", countValue(rows, "warning_level", "中"), "种"));
-            case "receipt_trend":
-                return cards(card("回款金额", sum(rows, "日期", "receipt_amount"), "元"),
-                        card("回款笔数", sum(rows, "日期", "receipt_count"), "笔"),
-                        card("统计日期", count(rows, "日期"), "天"));
-            case "customer_trend":
-                return cards(card("回款金额", sum(rows, "客户/日期", "receipt_amount"), "元"),
-                        card("回款笔数", sum(rows, "客户/日期", "receipt_count"), "笔"),
-                        card("客户数", distinct(rows, "客户/日期", "customer_name"), "家"));
             case "monthly_cutoff":
                 List<ProjectReportQueryRespVO.SummaryCardRespVO> monthly = new ArrayList<>();
                 addPresentCard(monthly, rows, "订单项目", "order_project_count", "个");
                 addPresentCard(monthly, rows, "订单金额", "order_amount", "元");
-                addPresentCard(monthly, rows, "已审批回款", "approved_receipt_amount", "元");
-                addPresentCard(monthly, rows, "回款笔数", "approved_receipt_count", "笔");
                 addPresentCard(monthly, rows, "自然月项目成本", "monthly_project_cost", "元");
                 return monthly;
             default:
@@ -173,7 +166,9 @@ public class ProjectReportPresentationRegistry {
         values.put("metric_value", row.getMetricValue());
         values.put("metric_unit", row.getMetricUnit());
         if (row.getAttributes() != null) {
-            values.putAll(row.getAttributes());
+            row.getAttributes().forEach((field, value) -> {
+                if (!ProjectReportReceiptClosure.isClosedField(field)) values.put(field, value);
+            });
         }
         return values;
     }
@@ -254,8 +249,8 @@ public class ProjectReportPresentationRegistry {
         put(values, definition("rework_stats", "返工质量分析", "查看返工项目、返工状态和返工成本，汇总项与项目明细分开展示。", "个统计项",
                 section("返工项目", "项目", "个项目", columns(column("project_code", "项目编号", 160), column("project_name", "项目名称", 180), column("rework_count", "返工次数", 100, "right"), column("latest_status", "最新状态", 110), column("rework_cost_amount", "返工成本", 120, "right"))),
                 section("返工状态", "返工状态", "种状态", columns(column("latest_status", "返工状态", 130), column("rework_count", "记录数", 100, "right"), column("rework_cost_amount", "返工成本", 120, "right")))), "rework_stats");
-        put(values, definition("profit_rank", "项目利润分析", "回款利润＝已回款－项目成本；合同金额单独展示，公司成本不计入。回款利润率以已回款为基数，尚未回款时暂记0%。", "个项目",
-                section("项目利润明细", "项目", "个项目", columns(column("project_code", "项目编号", 160), column("project_name", "项目名称", 180), column("contract_amount", "合同金额", 120, "right"), column("received_amount", "已回款", 120, "right"), column("total_cost_amount", "项目成本", 120, "right"), column("profit_amount", "回款利润", 120, "right"), column("profit_rate", "回款利润率", 100, "right")))), "profit_rank");
+        put(values, definition("profit_rank", "项目利润分析", "项目利润等于项目金额减有效项目总成本。毛利率按项目金额计算，金额为零时显示「—」。", "个项目",
+                section("项目利润明细", "项目", "个项目", columns(column("project_code", "项目编号", 160), column("project_name", "项目名称", 180), column("contract_amount", "项目金额", 120, "right"), column("total_cost_amount", "项目成本", 120, "right"), column("profit_amount", "项目利润", 120, "right"), column("profit_rate", "毛利率", 100, "right")))), "profit_rank");
         put(values, definition("material", "领料分析", "按项目和物料统计领料；金额按实际耗用批次当前有效价格精确汇总后四舍五入保留两位小数。", "个统计项",
                 section("按项目", "项目", "个项目", columns(column("project_code", "项目编号", 160), column("project_name", "项目名称", 180), column("quantity", "领料数量", 110, "right"), column("amount", "领料金额", 120, "right"), column("requisition_count", "申请单", 90, "right"), column("item_count", "明细数", 90, "right"))),
                 section("按物料", "物料", "种物料", columns(column("material_code", "物料编码", 150), column("material_name", "物料名称", 170), column("spec_model", "规格型号", 140), column("unit", "单位", 80), column("quantity", "领料数量", 110, "right"), column("amount", "领料金额", 120, "right"), column("item_count", "明细数", 90, "right")))), "material");
@@ -267,11 +262,7 @@ public class ProjectReportPresentationRegistry {
                 section("业务来源", "来源类型", "种来源", columns(column("source_type", "业务来源", 150), column("amount", "成本金额", 120, "right"), column("ledger_count", "台账记录", 100, "right")))), "cost_structure");
         put(values, definition("warning_list", "库存预警", "查看低于或接近安全库存的物料、缺口和预警原因。", "种物料",
                 section("预警物料", "物料", "种物料", columns(column("material_code", "物料编码", 150), column("material_name", "物料名称", 170), column("spec_model", "规格型号", 140), column("warning_level", "预警等级", 100), column("warning_reason", "预警原因", 210), column("current_stock", "当前库存", 110, "right"), column("available_stock", "可用库存", 110, "right"), column("safe_stock", "安全库存", 110, "right"), column("stock_gap", "库存缺口", 110, "right"), column("unit", "单位", 80)))), "warning_list");
-        put(values, definition("receipt_trend", "回款趋势", "按回款日期查看已审批回款金额和笔数的变化。", "个日期",
-                section("回款日期明细", "日期", "个日期", columns(column("receipt_date", "回款日期", 120), column("receipt_amount", "回款金额", 130, "right"), column("receipt_count", "回款笔数", 100, "right")))), "receipt_trend");
-        put(values, definition("customer_trend", "客户回款分析", "按客户和回款日期查看已审批回款金额与笔数。", "条客户日期明细",
-                section("客户回款明细", "客户/日期", "条明细", columns(column("receipt_date", "回款日期", 120), column("customer_name", "客户名称", 180), column("receipt_amount", "回款金额", 130, "right"), column("receipt_count", "回款笔数", 100, "right")))), "customer_trend");
-        put(values, definition("monthly_cutoff", "月度经营快照", "订单与回款沿截止周期；项目和客户成本按所选日期所在自然月的当前有效金额统计。各分区独立筛选，不应相加。", "个指标",
+        put(values, definition("monthly_cutoff", "月度经营快照", "订单按截止周期统计。项目和客户成本按所选日期所在自然月的有效金额统计，各分区独立筛选。", "个指标",
                 section("截止日经营指标", "截止日", "个指标", columns(column("biz_date", "截止日", 120), column("period_start", "期间开始", 120), column("period_end", "期间结束", 120), column("metric_name", "经营指标", 170), column("metric_value", "数值", 130, "right"), column("metric_unit", "单位", 80), column("reconstruction_mode", "统计口径", 190))),
                 section("自然月成本合计", "自然月成本", "个指标", columns(column("period_start", "月份开始", 120), column("period_end", "月份结束", 120), column("metric_name", "经营指标", 170), column("amount", "成本金额（元）", 140, "right"))),
                 section("按项目查看自然月成本", "项目成本", "个项目", columns(column("project_code", "项目编号", 140), column("project_name", "项目名称", 160), column("customer_name", "当前客户", 150), column("amount", "成本金额（元）", 140, "right"))),

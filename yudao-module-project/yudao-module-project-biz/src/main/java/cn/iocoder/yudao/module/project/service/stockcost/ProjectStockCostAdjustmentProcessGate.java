@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.project.service.stockcost;
 
 import cn.hutool.core.bean.BeanUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -35,6 +36,7 @@ public class ProjectStockCostAdjustmentProcessGate {
         require(actor!=null && actor>0 && permissionApi.hasAnyPermissions(actor,"project:stock-cost-adjustment:"+action),"当前操作人没有成本调整"+name+"权限");
     }
     public ProcessDefinition definition(String key) {
+        require(StrUtil.isNotBlank(key),"请选择已发布的审批流程");
         ProcessDefinition d=repositoryService.createProcessDefinitionQuery().processDefinitionKey(key)
                 .processDefinitionTenantId(String.valueOf(tenant())).latestVersion().singleResult();
         require(d!=null && !d.isSuspended(),"审批流程未发布或已停用，请完成配置后提交");
@@ -44,22 +46,34 @@ public class ProjectStockCostAdjustmentProcessGate {
         require(model!=null,"审批流程模型不存在，请完成配置");
         org.flowable.bpmn.model.Process p=model.getMainProcess();
         require(p!=null,"审批流程模型不存在");
-        List<UserTask> tasks=p.findFlowElementsOfType(UserTask.class);
-        require(tasks.size()==2,"请配置仓库核对、财务审核两个业务人工节点");
-        for(String key:Arrays.asList(WAREHOUSE,FINANCE)) {
-            FlowElement element=p.getFlowElement(key);require(element instanceof UserTask,"缺少固定阶段节点："+key);
-            UserTask task=(UserTask)element;synchronous(task);
+        FlowElement warehouseNode = p.getFlowElement(WAREHOUSE);
+        FlowElement financeNode = p.getFlowElement(FINANCE);
+        FlowElement resultNode = p.getFlowElement(GATEWAY);
+        Map<String, String> missingNodes = new LinkedHashMap<>();
+        if (!(warehouseNode instanceof UserTask)) missingNodes.put(WAREHOUSE, "仓库核对");
+        if (!(financeNode instanceof UserTask)) missingNodes.put(FINANCE, "财务审核");
+        if (!(resultNode instanceof ExclusiveGateway)) missingNodes.put(GATEWAY, "入账结果");
+        if (!missingNodes.isEmpty()) {
+            String names = "“" + String.join("”、“", missingNodes.values()) + "”";
+            log.warn("库存成本调整流程校验失败：缺少{}节点，固定节点编号为{}", names, missingNodes.keySet());
+            throw new ServiceException(400,
+                    "库存成本调整流程失败：已发布的审批流程缺少" + names + "节点，请联系管理员修正流程配置");
+        }
+        UserTask warehouse = (UserTask) warehouseNode;
+        UserTask finance = (UserTask) financeNode;
+        require(p.findFlowElementsOfType(UserTask.class).size()==2,"请配置仓库核对、财务审核两个业务人工节点");
+        for(UserTask task:Arrays.asList(warehouse,finance)) {
+            synchronous(task);
             require(task.getLoopCharacteristics()==null && !task.isAsynchronous() && task.getSkipExpression()==null,"业务阶段须逐轮同步人工办理");
             require(Objects.equals(1,BpmnModelUtils.parseApproveType(task)),"成本调整业务节点必须配置人工审批");
             require(BpmnModelUtils.parseRejectHandlerType(task)==BpmUserTaskRejectHandlerTypeEnum.FINISH_PROCESS_INSTANCE,"拒绝必须结束原申请，重核使用结果回路");
             Integer empty=BpmnModelUtils.parseAssignEmptyHandlerType(task), same=BpmnModelUtils.parseAssignStartUserHandlerType(task);
             require(!Objects.equals(empty,1) && !Objects.equals(empty,2) && !Objects.equals(same,2) && !Objects.equals(same,3),"成本调整节点不能配置自动办理");
         }
-        UserTask warehouse=(UserTask)p.getFlowElement(WAREHOUSE),finance=(UserTask)p.getFlowElement(FINANCE);
         require(warehouse.getOutgoingFlows().size()==1 && FINANCE.equals(warehouse.getOutgoingFlows().get(0).getTargetRef()),"仓库核对后必须进入财务审核");
         require(finance.getOutgoingFlows().size()==1 && GATEWAY.equals(finance.getOutgoingFlows().get(0).getTargetRef()),"财务审核后必须进入结果网关");
-        FlowElement element=p.getFlowElement(GATEWAY);require(element instanceof ExclusiveGateway,"缺少成本调整结果排他网关");
-        ExclusiveGateway gateway=(ExclusiveGateway)element;synchronous(gateway);require(gateway.getOutgoingFlows().size()==2,"结果网关须有入账结束和回仓重核两条分支");
+        ExclusiveGateway gateway = (ExclusiveGateway) resultNode;
+        synchronous(gateway);require(gateway.getOutgoingFlows().size()==2,"结果网关须有入账结束和回仓重核两条分支");
         boolean posted=false,recheck=false;
         for(SequenceFlow flow:gateway.getOutgoingFlows()) {
             String expression=flow.getConditionExpression()==null?"":flow.getConditionExpression().replaceAll("\\s+","").replace('"','\'');

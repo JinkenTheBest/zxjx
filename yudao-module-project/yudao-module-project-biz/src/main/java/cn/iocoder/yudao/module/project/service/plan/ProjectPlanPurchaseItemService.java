@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.service.plan;
 
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.project.controller.admin.plan.vo.ProjectPlanPurchaseItemVO;
@@ -45,11 +46,13 @@ public class ProjectPlanPurchaseItemService {
 
     public List<ProjectPlanPurchaseItemVO> getItems(Long planId) {
         List<ProjectPlanPurchaseItemVO> items = projectNames.fill(BeanUtils.toBean(itemMapper.selectListByPlanApprovalId(planId), ProjectPlanPurchaseItemVO.class));
-        if (items.isEmpty()) return items;
-        Map<Long, ProjectMaterialDO> materials = materialMapper.selectBatchIds(items.stream()
-                .map(ProjectPlanPurchaseItemVO::getMaterialId).distinct().collect(Collectors.toList())).stream()
+        List<Long> legacyMaterialIds = items.stream().filter(item -> !Boolean.TRUE.equals(item.getManualMaterial()))
+                .map(ProjectPlanPurchaseItemVO::getMaterialId).filter(Objects::nonNull).distinct().collect(Collectors.toList());
+        if (legacyMaterialIds.isEmpty()) return items;
+        Map<Long, ProjectMaterialDO> materials = materialMapper.selectBatchIds(legacyMaterialIds).stream()
                 .collect(Collectors.toMap(ProjectMaterialDO::getId, material -> material));
         for (ProjectPlanPurchaseItemVO item : items) {
+            if (Boolean.TRUE.equals(item.getManualMaterial())) continue;
             ProjectMaterialDO material = materials.get(item.getMaterialId());
             if (material != null) item.setSpecModel(material.getSpecModel());
         }
@@ -92,9 +95,9 @@ public class ProjectPlanPurchaseItemService {
         return names.getOrDefault(projects.iterator().next(), "项目名称不可用");
     }
 
-    public void replaceItems(Long planId, String planType, List<ProjectPlanPurchaseItemVO> items) {
+    public void replaceItems(Long planId, String planType, List<ProjectPlanPurchaseItemVO> items, boolean manualMaterial) {
         List<ProjectPlanPurchaseItemVO> accepted = isPurchase(planType) ? items : Collections.emptyList();
-        if (isPurchase(planType)) validateForApplication(accepted);
+        if (isPurchase(planType)) validateForApplication(accepted, manualMaterial);
         int previousCount = itemMapper.selectListByPlanApprovalId(planId).size();
         if (itemMapper.deleteByPlanApprovalId(planId) != previousCount) {
             throw new IllegalStateException("采购明细替换失败，请刷新后重试");
@@ -104,12 +107,16 @@ public class ProjectPlanPurchaseItemService {
             ProjectPlanPurchaseItemDO row = BeanUtils.toBean(item, ProjectPlanPurchaseItemDO.class);
             row.setId(null);
             row.setPlanApprovalId(planId);
+            row.setManualMaterial(manualMaterial);
+            if (!manualMaterial) row.setSpecModel(null);
             if (itemMapper.insert(row) != 1) throw new IllegalStateException("采购明细保存失败");
         }
     }
 
-    public void validateForSubmit(Long planId, String planType) {
-        if (isPurchase(planType)) validateForApplication(getItems(planId));
+    public void validateForSubmit(Long planId, String planType, boolean manualMaterial) {
+        if (!isPurchase(planType)) return;
+        List<ProjectPlanPurchaseItemDO> rows = itemMapper.selectListByPlanApprovalId(planId);
+        validateForApplication(BeanUtils.toBean(rows, ProjectPlanPurchaseItemVO.class), manualMaterial);
     }
 
     public void validateLockedPricing(Long planId, BigDecimal amount) {
@@ -121,25 +128,48 @@ public class ProjectPlanPurchaseItemService {
         return qty.multiply(unitPrice);
     }
 
-    public void validateForApplication(List<ProjectPlanPurchaseItemVO> items) {
+    public void validateForApplication(List<ProjectPlanPurchaseItemVO> items, boolean manualMaterial) {
         if (items == null || items.isEmpty()) throw exception0(BAD_REQUEST.getCode(), "采购计划至少填写一条物料明细");
         if (items.size() > 500) throw exception0(BAD_REQUEST.getCode(), "采购明细不能超过 500 条");
 
-        for (ProjectPlanPurchaseItemVO item : items) {
-            if (item == null || item.getMaterialId() == null) throw exception0(BAD_REQUEST.getCode(), "请选择采购物料");
+        for (int index = 0; index < items.size(); index++) {
+            ProjectPlanPurchaseItemVO item = items.get(index);
+            String node = "采购申请第" + (index + 1) + "行";
+            if (item == null) throw pricingInvalid(node, "采购明细不能为空");
             validateOwnership(item.getOwnerType(), item.getProjectId());
             if ("PROJECT".equals(item.getOwnerType()) && projectMapper.selectByIdForApplication(item.getProjectId()) == null)
                 throw ownershipInvalid("项目采购必须关联有效项目");
+            validateQuantity(item.getQty(), node);
+            if (item.getUnitPrice() != null) throw applicationInvalid("申请阶段不能填写单价");
+            if (manualMaterial) {
+                if (item.getMaterialId() != null) throw pricingInvalid(node, "手填物料不能指定物料档案");
+                item.setMaterialName(normalizeMaterialField(item.getMaterialName(), "物料名称", 200, node));
+                item.setSpecModel(normalizeMaterialField(item.getSpecModel(), "规格型号", 200, node));
+                item.setUnit(normalizeMaterialField(item.getUnit(), "单位", 32, node));
+                continue;
+            }
+            if (item.getMaterialId() == null) throw pricingInvalid(node, "请选择采购物料");
             ProjectMaterialDO material = materialMapper.selectById(item.getMaterialId());
             if (material == null || !CommonStatusEnum.ENABLE.getStatus().equals(material.getStatus())) {
                 throw exception0(BAD_REQUEST.getCode(), "采购物料不存在或已停用，请选择已启用的物料档案");
             }
-            validateQuantity(item.getQty(), "采购申请");
-            if (item.getUnitPrice() != null) throw applicationInvalid("申请阶段不能填写单价");
             item.setMaterialName(material.getMaterialName());
             item.setSpecModel(material.getSpecModel());
             item.setUnit(material.getUnit());
         }
+    }
+
+    public static String normalizeMaterialField(String value, String field, int maxLength, String node) {
+        String normalized = StrUtil.trim(value);
+        if (StrUtil.isBlank(normalized)) throw pricingInvalid(node, field + "不能为空");
+        if (normalized.length() > maxLength) throw pricingInvalid(node, field + "不能超过" + maxLength + "个字符");
+        return normalized;
+    }
+
+    public static void validateManualMaterial(String materialName, String specModel, String unit, String node) {
+        normalizeMaterialField(materialName, "物料名称", 200, node);
+        normalizeMaterialField(specModel, "规格型号", 200, node);
+        normalizeMaterialField(unit, "单位", 32, node);
     }
 
     public static void validatePricingComplete(List<ProjectPlanPurchaseItemVO> items, BigDecimal amount) {
@@ -149,6 +179,9 @@ public class ProjectPlanPurchaseItemService {
             ProjectPlanPurchaseItemVO item = items.get(index);
             String node = "采购审批第" + (index + 1) + "行";
             if (item == null) throw pricingInvalid(node, "采购明细不能为空");
+            if (Boolean.TRUE.equals(item.getManualMaterial())) {
+                validateManualMaterial(item.getMaterialName(), item.getSpecModel(), item.getUnit(), node);
+            }
             validateQuantity(item.getQty(), node);
             validatePrice(item.getUnitPrice(), node);
             total = total.add(lineAmount(item.getQty(), item.getUnitPrice()));

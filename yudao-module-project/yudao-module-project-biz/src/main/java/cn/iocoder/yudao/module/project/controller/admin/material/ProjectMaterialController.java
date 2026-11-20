@@ -8,6 +8,7 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialPageReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialOptionRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialRespVO;
+import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialSafeStockReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialSaveReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 import cn.iocoder.yudao.module.project.service.material.ProjectMaterialService;
@@ -78,6 +79,14 @@ public class ProjectMaterialController {
     @PreAuthorize("@ss.hasPermission('project:material:update')")
     public CommonResult<Boolean> updateMaterial(@Valid @RequestBody ProjectMaterialSaveReqVO updateReqVO) {
         projectMaterialService.updateMaterial(updateReqVO);
+        return success(true);
+    }
+
+    @PutMapping("/update-safe-stock")
+    @Operation(summary = "设置物料安全库存")
+    @PreAuthorize("@ss.hasPermission('project:material:update')")
+    public CommonResult<Boolean> updateSafeStock(@Valid @RequestBody ProjectMaterialSafeStockReqVO reqVO) {
+        projectMaterialService.updateSafeStock(reqVO.getId(), reqVO.getSafeStock());
         return success(true);
     }
 

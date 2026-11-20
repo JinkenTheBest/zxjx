@@ -1,8 +1,23 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { ReconciliationAmounts } from '@/api/outsourcing'
 import { formatNumber } from '@/domain/businessDisplay'
 
-defineProps<{ detail: ReconciliationAmounts; preview?: boolean }>()
+const props = defineProps<{ detail: ReconciliationAmounts; preview?: boolean }>()
+const amounts = computed(() => {
+  const detail = props.detail
+  const rows = [
+    { label: '服务费（含税）', value: detail.serviceGrossAmount },
+    { label: '服务费（未税）', value: detail.serviceNetAmount },
+    { label: '服务税额', value: detail.serviceTaxAmount }
+  ]
+  if (detail.finalPayableAmount != null) {
+    rows.push({ label: '最终含税应付总额', value: detail.finalPayableAmount })
+  } else {
+    rows.push({ label: '调整金额', value: detail.adjustmentAmount }, { label: '应付合计', value: detail.payableAmount })
+  }
+  return rows
+})
 const chargeLabel = (type?: string) => ({ SERVICE_FEE: '维修服务费', OTHER_ADJUSTMENT: '其他调整', LOSS_DEDUCTION: '供应商责任扣款' }[type || ''] || '费用明细')
 </script>
 
@@ -10,8 +25,8 @@ const chargeLabel = (type?: string) => ({ SERVICE_FEE: '维修服务费', OTHER_
   <view class="form-card zx-card info-section">
     <text class="info-section-title">{{ preview ? '预计费用组成' : '对账费用组成' }}</text>
     <view class="detail-list">
-      <view v-for="row in [['服务费（含税）', detail.serviceGrossAmount], ['服务费（未税）', detail.serviceNetAmount], ['服务税额', detail.serviceTaxAmount], ['调整金额', detail.adjustmentAmount], ['应付合计', detail.payableAmount]]" :key="String(row[0])" class="detail-row">
-        <text>{{ row[0] }}</text><text>{{ formatNumber(row[1]) }} 元</text>
+      <view v-for="row in amounts" :key="row.label" class="detail-row">
+        <text>{{ row.label }}</text><text>{{ formatNumber(row.value) }} 元</text>
       </view>
     </view>
     <view v-for="(charge, index) in detail.charges" :key="charge.id || index" class="charge-card">

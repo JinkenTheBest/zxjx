@@ -4,7 +4,7 @@
       <h1>{{ reportScope === 'company' ? '公司成本统计' : selectedReportName || '项目经营报表' }}</h1>
       <p>{{ reportScope === 'company' ? '独立查看公司支出，不计入项目成本和项目利润。' : reportResult?.description || selectedReport?.description || '先选报表，再查看汇总、分类与明细。' }}</p>
     </header>
-    <nav class="report-scope" aria-label="核算范围"><button :class="{ active: reportScope === 'project' }" @click="reportScope = 'project'"><strong>项目经营</strong><span>项目成本、回款与利润</span></button><button v-if="checkPermi(['project:company-cost:query'])" :class="{ active: reportScope === 'company' }" @click="reportScope = 'company'"><strong>公司成本</strong><span>独立支出分类与明细</span></button></nav><CompanyCostOverview v-if="reportScope === 'company'" /><div v-else class="report-layout">
+    <nav class="report-scope" aria-label="核算范围"><button :class="{ active: reportScope === 'project' }" @click="reportScope = 'project'"><strong>项目经营</strong><span>项目成本与利润</span></button><button v-if="checkPermi(['project:company-cost:query'])" :class="{ active: reportScope === 'company' }" @click="reportScope = 'company'"><strong>公司成本</strong><span>独立支出分类与明细</span></button></nav><CompanyCostOverview v-if="reportScope === 'company'" /><div v-else class="report-layout">
       <ReportDirectory :model-value="selectedReportCode" :groups="reportGroups" :loading="definitionsLoading" :error-message="definitionErrorMessage" @update:model-value="selectReport" @reload="loadDefinitions" />
       <main class="report-workspace">
         <section v-if="!selectedReportCode && !definitionsLoading" class="report-workspace__empty">
@@ -12,7 +12,7 @@
           <strong>请选择报表</strong>
         </section>
         <template v-if="selectedReportCode">
-          <ReportSummaryCards :cards="reportResult?.summaryCards" :loading="queryLoading" :report-code="reportResult?.reportCode || selectedReportCode" />
+          <ReportSummaryCards :cards="reportResult?.summaryCards" :loading="queryLoading" />
           <ReportCriteriaPanel :key="selectedReportCode" v-model:project-id="projectId" v-model:filters="filterDrafts" v-model:group-by="groupBy" v-model:sorts="sortDrafts" v-model:cutoff-date="asOfDate" v-model:month-range="monthRange" :report="selectedReport" :fields="selectedReport?.fields || []" :group-fields="groupFieldOptions" @run="runReportQuery">
             <template #actions>
               <el-button :disabled="definitionsLoading" :loading="queryLoading" class="report-query-button" type="warning" @click="runReportQuery">

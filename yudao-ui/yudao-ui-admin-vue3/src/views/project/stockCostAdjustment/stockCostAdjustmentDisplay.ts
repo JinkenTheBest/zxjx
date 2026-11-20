@@ -26,6 +26,7 @@ const reasons = [
   '请求幂等键无效，最多64个字符', '正式单价必须大于0且最多8位小数', '调整原因必须为1至500个字符', '办理人选择无效',
   '未确认保存结果', '未确认提交结果', '未确认审批结果', '未返回提交预览', '数值格式异常',
   '审批流程未发布或已停用，请完成配置后提交', '审批流程模型不存在，请完成配置', '审批流程模型不存在',
+  '请选择已发布的审批流程',
   '请配置仓库核对、财务审核两个业务人工节点', '业务阶段须逐轮同步人工办理',
   '成本调整业务节点必须配置人工审批', '拒绝必须结束原申请，重核使用结果回路', '成本调整节点不能配置自动办理',
   '仓库核对后必须进入财务审核', '财务审核后必须进入结果网关', '缺少成本调整结果排他网关',
@@ -34,15 +35,32 @@ const reasons = [
   '调整单不存在或不属于当前租户', '原采购入库批次或数量已变化', '原入库批次关联不完整',
   '事实读取失败，请重试或联系管理员核对', '当前申请存在重复办理任务', '任务不属于当前申请或当前用户'
 ]
-export const stockCostError = (node: string, cause: unknown): string => {
-  const message = typeof cause === 'string' ? cause : cause instanceof Error ? cause.message : ''
+const missingFixedNodes = /^已发布的审批流程缺少(?:“仓库核对”(?:、“财务审核”)?(?:、“入账结果”)?|“财务审核”(?:、“入账结果”)?|“入账结果”)节点，请联系管理员修正流程配置$/
+
+const stockCostErrorDetail = (message: string): string => {
   const normalized = message.replace(/ 当前数据没有变化，请根据提示调整后重试。$/, '')
   const prefix = /^库存成本调整(?:查询|流程|请求|展示|提交)?失败：/.exec(normalized)?.[0]
-  const known = prefix && reasons.find(reason => normalized === prefix + reason)
-  let reason = known || '服务暂时不可用，请稍后重试'
+  return prefix ? normalized.slice(prefix.length) : ''
+}
+
+export const stockCostMissingRoleMessage = (message: string): string | undefined => {
+  const detail = stockCostErrorDetail(message)
+  if (!missingFixedNodes.test(detail) && detail !== '缺少成本调整结果排他网关') return undefined
+  const roles: string[] = []
+  if (detail.includes('“仓库核对”')) roles.push('库管')
+  if (detail.includes('“财务审核”')) roles.push('财务')
+  return roles.length ? `审批流程缺少${roles.join('、')}角色` : '改价审批配置不完整'
+}
+
+export const stockCostError = (node: string, cause: unknown, options?: { missingNodesAsRoles: boolean }): string => {
+  const message = typeof cause === 'string' ? cause : cause instanceof Error ? cause.message : ''
+  const detail = stockCostErrorDetail(message)
+  const known = reasons.includes(detail) || missingFixedNodes.test(detail)
+  let reason = known ? detail : '服务暂时不可用，请稍后重试'
   if (!known && /没有.*权限|无权限|暂时不能进行|开通相应权限|permission|403/i.test(message)) reason = '没有操作权限，请联系管理员'
   else if (!known && /timeout|超时|等待时间过长|是否更新暂时无法确认/i.test(message)) reason = '操作结果暂时无法确认，请刷新核对后重试'
   else if (!known && /network|failed to fetch|网络/i.test(message)) reason = '网络异常，请检查连接后刷新核对'
   console.error(node + '：' + reason, cause)
-  return node + '：' + reason
+  const roleMessage = options?.missingNodesAsRoles ? stockCostMissingRoleMessage(message) : undefined
+  return roleMessage ?? `${node}：${reason}`
 }

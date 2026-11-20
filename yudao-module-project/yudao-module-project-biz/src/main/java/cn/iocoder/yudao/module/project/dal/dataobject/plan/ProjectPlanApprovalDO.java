@@ -42,6 +42,9 @@ public class ProjectPlanApprovalDO extends TenantBaseDO {
 
     private String planType;
 
+    /** 新建采购或转为采购后为 true，新建非采购为 false，历史申请为空。 */
+    private Boolean manualMaterialPurchase;
+
     private String supplier;
 
     private BigDecimal amount;

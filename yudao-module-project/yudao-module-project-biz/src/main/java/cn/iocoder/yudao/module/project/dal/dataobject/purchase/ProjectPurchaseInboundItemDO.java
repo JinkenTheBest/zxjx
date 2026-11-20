@@ -26,6 +26,7 @@ public class ProjectPurchaseInboundItemDO extends TenantBaseDO {
 
     private String warehouseName;
     private String materialName;
+    private String specModel;
     private String unit;
     private BigDecimal qty;
     private BigDecimal unitPrice;

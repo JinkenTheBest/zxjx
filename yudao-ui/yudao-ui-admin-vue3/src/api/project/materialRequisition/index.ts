@@ -208,7 +208,8 @@ const validateOutbound = (input: unknown, id?: string, warehouseId?: string): Pr
       const item = record(input)
       requireOutbound(validId(item.requisitionItemId) && validId(item.materialId) && !itemIds.has(item.requisitionItemId as string))
       itemIds.add(item.requisitionItemId as string)
-      requireOutbound(['materialCode', 'materialName', 'unit'].every(key => requiredText(item[key])) && nullableText(item.specModel))
+      requireOutbound(requiredText(item.materialCode) && requiredText(item.materialName)
+        && typeof item.unit === 'string' && nullableText(item.specModel))
       requireOutbound(validQuantity(item.qty) && Array.isArray(item.allocations) && item.allocations.length > 0)
       const batchIds = new Set<string>()
       for (const input of item.allocations as unknown[]) {

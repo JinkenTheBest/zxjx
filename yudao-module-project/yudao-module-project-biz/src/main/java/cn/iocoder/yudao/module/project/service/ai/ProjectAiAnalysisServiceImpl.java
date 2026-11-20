@@ -41,6 +41,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.MATERIAL_REQUISITION_ITEM_EMPTY;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.REPORT_CODE_UNSUPPORTED;
@@ -90,6 +91,9 @@ public class ProjectAiAnalysisServiceImpl implements ProjectAiAnalysisService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createTask(ProjectAiTaskCreateReqVO reqVO) {
+        if (ProjectAiReceiptTrendClosure.matchesTask(reqVO.getBizType(), reqVO.getBizId(), reqVO.getTriggerType())) {
+            throw invalidParamException(ProjectAiReceiptTrendClosure.MESSAGE);
+        }
         return taskLifecycleCoordinator.createTask(reqVO, REPORT_BIZ_ID_MAP.values());
     }
 
@@ -249,6 +253,9 @@ public class ProjectAiAnalysisServiceImpl implements ProjectAiAnalysisService {
     @Transactional(rollbackFor = Exception.class)
     public ProjectAiResultRespVO analyzeReport(String reportCode, String triggerReason) {
         String normalizedReportCode = normalizeReportCode(reportCode);
+        if (ProjectAiReceiptTrendClosure.REPORT_CODE.equals(normalizedReportCode)) {
+            throw invalidParamException(ProjectAiReceiptTrendClosure.MESSAGE);
+        }
         Long reportBizId = resolveReportBizId(normalizedReportCode);
         ProjectReportExportResult exportResult = projectReportExportService.exportReport(
                 new ProjectReportExportReqVO().setReportCode(normalizedReportCode));
@@ -671,7 +678,6 @@ public class ProjectAiAnalysisServiceImpl implements ProjectAiAnalysisService {
         map.put("project_rank", 7L);
         map.put("profit_rank", 8L);
         map.put("cost_structure", 9L);
-        map.put("receipt_trend", 10L);
         map.put("warning_list", 11L);
         return Collections.unmodifiableMap(map);
     }

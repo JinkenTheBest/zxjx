@@ -1,11 +1,14 @@
 package cn.iocoder.yudao.module.project.controller.admin.outsourcing;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo.ProjectOutsourcingActionReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo.ProjectOutsourcingReconciliationPreviewRespVO;
 import cn.iocoder.yudao.module.project.service.outsourcing.ProjectOutsourcingReconciliationPreviewService;
+import cn.iocoder.yudao.module.project.service.outsourcing.ProjectOutsourcingReconciliationContextService;
 import cn.iocoder.yudao.module.project.service.outsourcing.ProjectOutsourcingRepairSettlementPlanner;
 import cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo.ProjectOutsourcingReconciliationCreateReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo.ProjectOutsourcingReconciliationPageReqVO;
@@ -15,6 +18,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsour
 import cn.iocoder.yudao.module.project.service.outsourcing.ProjectOutsourcingReconciliationService;
 import cn.iocoder.yudao.module.project.service.outsourcing.ProjectOutsourcingResponseAssembler;
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingActionDTO;
+import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReconciliationContextDTO;
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReconciliationCreateDTO;
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReconciliationDetailDTO;
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReconciliationLossDTO;
@@ -36,6 +40,7 @@ import org.springframework.web.bind.annotation.RestController;
 import javax.annotation.Resource;
 import javax.validation.Valid;
 import javax.validation.constraints.Positive;
+import javax.validation.constraints.Size;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -62,6 +67,32 @@ public class ProjectOutsourcingReconciliationController {
     @Resource
     private ProjectOutsourcingReconciliationPreviewService previewService;
 
+    @Resource
+    private ProjectOutsourcingReconciliationContextService contextService;
+
+    @Resource(name = "ss")
+    private SecurityFrameworkService securityService;
+
+    @GetMapping("/order-options")
+    @Operation(summary = "查询可创建外协对账的项目订单选项")
+    @PreAuthorize("@ss.hasAnyPermissions('project:outsourcing-reconciliation:create', 'project:outsourcing-reconciliation:update')")
+    public CommonResult<PageResult<ProjectOutsourcingReconciliationContextDTO.Order>> getOrderOptions(
+            @RequestParam("projectId") @Positive Long projectId,
+            @RequestParam(value = "orderNo", required = false) @Size(max = 64) String orderNo,
+            @Valid PageParam page) {
+        return success(contextService.getOrderOptions(projectId, orderNo, page));
+    }
+
+    @GetMapping("/order-context")
+    @Operation(summary = "按现有查询权限读取外协对账所关联的订单与收货")
+    @PreAuthorize("@ss.hasAnyPermissions('project:outsourcing-reconciliation:create', 'project:outsourcing-reconciliation:update')")
+    public CommonResult<ProjectOutsourcingReconciliationContextDTO> getOrderContext(
+            @RequestParam("orderId") @Positive Long orderId) {
+        return success(contextService.getOrderContext(orderId,
+                securityService.hasPermission("project:outsourcing-order:query"),
+                securityService.hasPermission("project:outsourcing-receipt:query")));
+    }
+
     @GetMapping("/preview")
     @Operation(summary = "预览已保存对账草稿费用，不入账")
     public CommonResult<ProjectOutsourcingReconciliationPreviewRespVO> previewReconciliation(
@@ -71,6 +102,7 @@ public class ProjectOutsourcingReconciliationController {
         ProjectOutsourcingReconciliationPreviewRespVO response = BeanUtils.toBean(
                 plan.getSummary(), ProjectOutsourcingReconciliationPreviewRespVO.class);
         response.setReconciliationId(id);
+        response.setFinalPayableAmount(plan.getFinalPayableAmount());
         response.setCharges(BeanUtils.toBean(plan.getCharges(), ProjectOutsourcingReconciliationRespVO.Charge.class));
         return success(response);
     }
@@ -136,6 +168,11 @@ public class ProjectOutsourcingReconciliationController {
                 ProjectOutsourcingReconciliationRespVO.Loss.class));
         response.setCancelSnapshots(BeanUtils.toBean(detail.getCancelSnapshots(),
                 ProjectOutsourcingReconciliationRespVO.CancelSnapshot.class));
+        if (detail.getReceiptSnapshots() != null
+                && securityService.hasPermission("project:outsourcing-reconciliation:query")
+                && securityService.hasPermission("project:outsourcing-receipt:query")) {
+            response.setReceiptSnapshots(detail.getReceiptSnapshots());
+        }
         response.setInputQuantityFacts(BeanUtils.toBean(detail.getInputQuantityFacts(),
                 ProjectOutsourcingReconciliationRespVO.InputQuantityFact.class));
         response.setLossAllocations(toLossAllocations(detail));

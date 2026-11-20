@@ -21,7 +21,8 @@ public interface ProjectOutsourcingReconciliationMapper extends BaseMapperX<Proj
 
     String COLUMNS = "id, reconciliation_no, order_id, project_id, status, active_slot, "
             + "service_gross_amount, service_net_amount, service_tax_amount, company_loss_cost, "
-            + "vendor_loss_deduction, adjustment_amount, payable_amount, request_id, confirmed_by, "
+            + "vendor_loss_deduction, adjustment_amount, payable_amount, final_payable_amount, "
+            + "receipt_snapshot_json, request_id, confirmed_by, "
             + "confirmed_at, reverse_request_id, reversed_by, reversed_at, reverse_reason, remark, "
             + "creator, create_time, updater, update_time, deleted, tenant_id";
 
@@ -99,13 +100,24 @@ public interface ProjectOutsourcingReconciliationMapper extends BaseMapperX<Proj
                               LocalDateTime confirmedAt) {
         return markConfirmedForTenant(id, serviceGrossAmount, serviceNetAmount, serviceTaxAmount,
                 companyLossCost, vendorLossDeduction, payableAmount, requestId, operatorUserId,
-                confirmedAt, TenantContextHolder.getRequiredTenantId());
+                confirmedAt, null, TenantContextHolder.getRequiredTenantId());
+    }
+
+    default int markConfirmedWithReceiptSnapshot(Long id, java.math.BigDecimal serviceGrossAmount,
+            java.math.BigDecimal serviceNetAmount, java.math.BigDecimal serviceTaxAmount,
+            java.math.BigDecimal companyLossCost, java.math.BigDecimal vendorLossDeduction,
+            java.math.BigDecimal payableAmount, String requestId, Long operatorUserId,
+            LocalDateTime confirmedAt, String receiptSnapshotJson) {
+        return markConfirmedForTenant(id, serviceGrossAmount, serviceNetAmount, serviceTaxAmount,
+                companyLossCost, vendorLossDeduction, payableAmount, requestId, operatorUserId,
+                confirmedAt, receiptSnapshotJson, TenantContextHolder.getRequiredTenantId());
     }
 
     @Update("UPDATE project_outsourcing_reconciliation SET status = 'CONFIRMED', "
             + "service_gross_amount = #{serviceGrossAmount}, service_net_amount = #{serviceNetAmount}, "
             + "service_tax_amount = #{serviceTaxAmount}, company_loss_cost = #{companyLossCost}, "
             + "vendor_loss_deduction = #{vendorLossDeduction}, payable_amount = #{payableAmount}, "
+            + "receipt_snapshot_json = #{receiptSnapshotJson,jdbcType=VARCHAR}, "
             + "request_id = #{requestId}, confirmed_by = #{operatorUserId}, confirmed_at = #{confirmedAt}, "
             + "updater = #{operatorUserId} WHERE id = #{id} AND tenant_id = #{tenantId} "
             + "AND deleted = 0 AND status = 'DRAFT' AND active_slot = 1")
@@ -117,7 +129,8 @@ public interface ProjectOutsourcingReconciliationMapper extends BaseMapperX<Proj
             @Param("vendorLossDeduction") java.math.BigDecimal vendorLossDeduction,
             @Param("payableAmount") java.math.BigDecimal payableAmount,
             @Param("requestId") String requestId, @Param("operatorUserId") Long operatorUserId,
-            @Param("confirmedAt") LocalDateTime confirmedAt, @Param("tenantId") Long tenantId);
+            @Param("confirmedAt") LocalDateTime confirmedAt,
+            @Param("receiptSnapshotJson") String receiptSnapshotJson, @Param("tenantId") Long tenantId);
 
     default int markReversed(Long id, String requestId, Long operatorUserId,
                              LocalDateTime reversedAt, String reason) {

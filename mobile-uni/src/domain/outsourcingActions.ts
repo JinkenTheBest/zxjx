@@ -31,6 +31,9 @@ export function requireOutsourcingSuccess(result: unknown): void {
 export function outsourcingUpdatePayload(type: OutsourcingType, id: string, data: Record<string, unknown>): Record<string, unknown> {
   if (type === 'vendor' || type === 'order') return { ...data, id }
   const common = { id, requestId: data.requestId, remark: data.remark }
-  if (type === 'reconciliation') return { ...common, adjustmentAmount: data.adjustmentAmount, adjustmentReason: data.adjustmentReason }
+  if (type === 'reconciliation') {
+    if (data.finalPayableAmount !== undefined) return { ...common, finalPayableAmount: data.finalPayableAmount }
+    return { ...common, adjustmentAmount: data.adjustmentAmount, adjustmentReason: data.adjustmentReason }
+  }
   return { ...common, items: data.items }
 }

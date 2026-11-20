@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.service.outsourcing;
 
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingIssueItemDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingOrderDO;
@@ -20,16 +21,19 @@ import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingR
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingReconciliationMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingVirtualOutflowAllocationMapper;
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReconciliationDetailDTO;
+import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReconciliationReceiptSnapshotDTO;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -87,6 +91,31 @@ class ProjectOutsourcingReconciliationDetailServiceTest extends BaseMockitoUnitT
                 service.getReconciliationDetail(1L).getInputQuantityFacts().get(0);
 
         assertFact(fact, 11L, "3.0000", "0.0000", "0.0000", "2.5000", "0.2500", "0.2500");
+    }
+
+    @Test
+    void reversedManualDetailReadsFrozenReceiptAndQuantitiesWithoutLiveReturnReads() {
+        arrangeHeader("REPAIR", Arrays.asList(input(11L), output(21L, 11L)));
+        LocalDateTime confirmedAt = LocalDateTime.of(2026, 11, 20, 8, 30);
+        ProjectOutsourcingReconciliationReceiptSnapshotDTO receipt = new ProjectOutsourcingReconciliationReceiptSnapshotDTO()
+                .setId(987654321012345678L).setReceiptNo("RCPT-1").setStatus("CONFIRMED").setConfirmedAt(confirmedAt)
+                .setItems(Arrays.asList(
+                        new ProjectOutsourcingReconciliationReceiptSnapshotDTO.Item()
+                                .setId(201L).setOrderItemId(21L).setItemType("REPAIRED_RETURN").setQuantity(new BigDecimal("3.0000")),
+                        new ProjectOutsourcingReconciliationReceiptSnapshotDTO.Item()
+                                .setId(202L).setOrderItemId(11L).setItemType("UNUSED_INPUT_RETURN").setQuantity(new BigDecimal("2.0000"))));
+        ProjectOutsourcingReconciliationDO document = reconciliationMapper.selectVisibleById(1L);
+        document.setStatus("REVERSED");
+        document.setFinalPayableAmount(new BigDecimal("280.00"));
+        document.setReceiptSnapshotJson(JsonUtils.toJsonString(Collections.singletonList(receipt)));
+
+        ProjectOutsourcingReconciliationDetailDTO detail = service.getReconciliationDetail(1L);
+
+        assertEquals(Collections.singletonList(receipt), detail.getReceiptSnapshots());
+        assertFact(detail.getInputQuantityFacts().get(0), 11L,
+                "5.0000", "0.0000", "2.0000", "3.0000", "0.0000", "0.0000");
+        assertFalse(JsonUtils.toJsonString(document).contains("RCPT-1"));
+        verifyNoInteractions(issueItemMapper, receiptItemMapper);
     }
 
     @Test

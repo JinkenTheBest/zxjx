@@ -4,7 +4,6 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardAiInsightsRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCostStructureRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCapacityRespVO;
-import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCustomerTrendRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardExpenseRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardMaterialRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardMonthlyCutoffRespVO;
@@ -13,7 +12,6 @@ import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDash
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProgressRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProjectRankRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProjectStatusRespVO;
-import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardReceiptTrendRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardReworkRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardSummaryRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardWarningListRespVO;
@@ -86,13 +84,6 @@ public class ProjectDashboardController {
         return success(projectDashboardService.getCostStructure());
     }
 
-    @GetMapping("/receipt-trend")
-    @Operation(summary = "Get project dashboard receipt trend")
-    @PreAuthorize("@ss.hasPermission('project:dashboard:query')")
-    public CommonResult<ProjectDashboardReceiptTrendRespVO> getReceiptTrend() {
-        return success(projectDashboardService.getReceiptTrend());
-    }
-
     @GetMapping("/warning-list")
     @Operation(summary = "Get project dashboard inventory warning list")
     @PreAuthorize("@ss.hasPermission('project:dashboard:query')")
@@ -147,13 +138,6 @@ public class ProjectDashboardController {
     @PreAuthorize("@ss.hasPermission('project:dashboard:query')")
     public CommonResult<ProjectDashboardCapacityRespVO> getCapacityStats() {
         return success(projectDashboardService.getCapacityStats());
-    }
-
-    @GetMapping("/customer-trend")
-    @Operation(summary = "Get approved receipt trend by customer")
-    @PreAuthorize("@ss.hasPermission('project:dashboard:query')")
-    public CommonResult<ProjectDashboardCustomerTrendRespVO> getCustomerTrend() {
-        return success(projectDashboardService.getCustomerTrend());
     }
 
     @GetMapping("/monthly-cutoff")

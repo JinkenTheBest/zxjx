@@ -1,11 +1,15 @@
 package cn.iocoder.yudao.module.project.service.customer;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.project.controller.admin.customer.vo.*;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -21,7 +25,13 @@ class ProjectCustomerStatisticsServiceTest extends BaseMockitoUnitTest {
     @Mock private ProjectBaseMapper projects;
     @Mock private ProjectCustomerService customers;
 
-    @Test void sumsEachVisibleProjectOnceUsingReceiptMinusCostAndEmptyCustomerIsZero() {
+    @BeforeAll
+    static void initializeProjectQueryColumns() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(),
+                "ProjectCustomerStatisticsServiceTest"), ProjectBaseDO.class);
+    }
+
+    @Test void sumsEachVisibleProjectOnceUsingProjectAmountMinusCostAndEmptyCustomerIsZero() {
         when(projects.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
                 .thenReturn(Arrays.asList(project(1L, "150", "50"), project(2L, "10", "30")));
         ProjectCustomerRespVO first = customer(7L), empty = customer(8L);
@@ -57,8 +67,9 @@ class ProjectCustomerStatisticsServiceTest extends BaseMockitoUnitTest {
     }
 
     private ProjectCustomerRespVO customer(Long id) { ProjectCustomerRespVO row = new ProjectCustomerRespVO(); row.setId(id); return row; }
-    private ProjectBaseDO project(Long id, String received, String cost) {
-        return ProjectBaseDO.builder().id(id).customerId(7L).receivedAmount(new BigDecimal(received))
+    private ProjectBaseDO project(Long id, String projectAmount, String cost) {
+        return ProjectBaseDO.builder().id(id).customerId(7L).contractAmount(new BigDecimal(projectAmount))
+                .receivedAmount(new BigDecimal("30"))
                 .totalCostAmount(new BigDecimal(cost)).profitAmount(new BigDecimal("9999")).build();
     }
     private void decimal(String expected, BigDecimal actual) { assertNotNull(actual); assertEquals(0, new BigDecimal(expected).compareTo(actual)); }

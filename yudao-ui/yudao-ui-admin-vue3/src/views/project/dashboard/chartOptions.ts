@@ -1,11 +1,6 @@
 import { formatGroupedDecimalDisplay } from '@/utils/numberDisplay'
 import type { EChartsOption } from 'echarts'
-import { formatDisplayDate } from '@/utils/dateDisplay'
-import type {
-  CostStructureResult,
-  ProjectStatusResult,
-  ReceiptTrendResult
-} from '@/api/project/dashboard'
+import type { CostStructureResult, ProjectStatusResult } from '@/api/project/dashboard'
 import {
   formatMoney,
   getStatusLabel,
@@ -77,91 +72,6 @@ export const createStatusOptions = (data?: ProjectStatusResult): EChartsOption =
         name: getStatusLabel(item.status),
         value: toNumber(item.count)
       }))
-    }
-  ]
-})
-
-export const createReceiptOptions = (data?: ReceiptTrendResult): EChartsOption => ({
-  ...getMotion(),
-  color: ['#2878e8', '#d8a43f'],
-  grid: { top: 42, right: 46, bottom: 28, left: 56 },
-  legend: {
-    top: 0,
-    right: 0,
-    itemWidth: 9,
-    itemHeight: 9,
-    textStyle: { color: textColor, fontSize: 10 }
-  },
-  tooltip: {
-    ...tooltipSurface,
-    trigger: 'axis',
-    axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(40, 120, 232, 0.05)' } }
-  },
-  xAxis: {
-    type: 'category',
-    data: (data?.trendList || []).map((item) => formatDisplayDate(item.receiptDate, item.receiptDate == null || item.receiptDate === '' ? '-' : '日期异常')),
-    axisLine: { lineStyle: { color: gridLine } },
-    axisTick: { show: false },
-    axisLabel: { color: textColor, fontSize: 10 }
-  },
-  yAxis: [
-    {
-      type: 'value',
-      name: '金额',
-      nameTextStyle: { color: textColor, fontSize: 9 },
-      axisLabel: {
-        color: textColor,
-        fontSize: 9,
-        formatter: (value: number) => formatMoney(value)
-      },
-      splitLine: { lineStyle: { color: gridLine, type: 'dashed' } }
-    },
-    {
-      type: 'value',
-      name: '笔数',
-      minInterval: 1,
-      nameTextStyle: { color: textColor, fontSize: 9 },
-      axisLabel: { color: textColor, fontSize: 9 },
-      splitLine: { show: false }
-    }
-  ],
-  series: [
-    {
-      name: '到账金额',
-      type: 'bar',
-      barMaxWidth: 22,
-      itemStyle: {
-        borderRadius: [5, 5, 0, 0],
-        color: {
-          type: 'linear',
-          x: 0,
-          y: 0,
-          x2: 0,
-          y2: 1,
-          colorStops: [
-            { offset: 0, color: '#2878e8' },
-            { offset: 1, color: '#75aaf0' }
-          ]
-        }
-      },
-      tooltip: {
-        valueFormatter: (value) => `¥ ${formatGroupedDecimalDisplay(value)}`
-      },
-      data: (data?.trendList || []).map((item) => toNumber(item.receiptAmount))
-    },
-    {
-      name: '到账笔数',
-      type: 'line',
-      yAxisIndex: 1,
-      smooth: 0.35,
-      symbol: 'circle',
-      symbolSize: 6,
-      lineStyle: { width: 2, color: '#d8a43f' },
-      itemStyle: { color: '#d8a43f', borderColor: '#fff', borderWidth: 2 },
-      tooltip: {
-        valueFormatter: (value) => `${toNumber(value)} 笔`
-      },
-      data: (data?.trendList || []).map((item) => toNumber(item.receiptCount))
     }
   ]
 })

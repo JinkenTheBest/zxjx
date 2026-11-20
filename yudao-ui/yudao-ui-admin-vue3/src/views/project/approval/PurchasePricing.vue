@@ -2,13 +2,13 @@
   <section class="purchase-pricing">
     <PurchaseItems v-model="draft" readonly :pricing="enabled" :disabled="saving || disabled" />
     <div v-if="enabled" class="purchase-pricing__actions">
-      <p class="purchase-pricing__hint">填写全部正单价（最多八位小数），整单按原精度汇总后四舍五入至两位；先保存价格，再通过审批。</p>
-      <el-alert v-if="error" class="purchase-pricing__feedback" type="error" show-icon :closable="false" title="采购价格未保存或刷新未完成" :description="error" />
+      <p class="purchase-pricing__hint"><template v-if="hasManualMaterial">请确认物料名称、规格型号和单位。</template>填写全部正单价（最多八位小数），整单按原精度汇总后四舍五入至两位。保存采购定价后即可办理审批。</p>
+      <el-alert v-if="error" class="purchase-pricing__feedback" type="error" show-icon :closable="false" title="采购定价未保存或刷新未完成" :description="error" />
       <div v-else-if="success && !blocked" role="status" aria-live="polite">
-        <el-alert class="purchase-pricing__feedback" type="success" show-icon :closable="false" title="采购价格已保存" description="采购金额已更新，可以继续办理下方审批。" />
+        <el-alert class="purchase-pricing__feedback" type="success" show-icon :closable="false" title="采购定价已保存" description="采购明细与金额已更新，可以继续办理下方审批。" />
       </div>
       <div class="purchase-pricing__buttons">
-        <el-button :loading="saving" :disabled="saving || disabled" type="primary" @click="save">保存采购价格</el-button>
+        <el-button :loading="saving" :disabled="saving || disabled" type="primary" @click="save">保存采购定价</el-button>
       </div>
     </div>
   </section>
@@ -17,7 +17,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import PurchaseItems from '../planApproval/PurchaseItems.vue'
 import { ProjectPlanApprovalApi, type ProjectPlanPurchaseItem } from '@/api/project/planApproval'
-import { validatePurchasePricing } from '../planApproval/purchaseItems'
+import { manualMaterialValues, validatePurchasePricing } from '../planApproval/purchaseItems'
 import { ProjectApprovalApi, type ProjectApprovalTaskDetailVO } from '@/api/project/approval'
 const props = defineProps<{ items: ProjectPlanPurchaseItem[]; taskId: string; processInstanceId: string; enabled: boolean; disabled?: boolean }>()
 const emit = defineEmits<{ refreshed: [detail: ProjectApprovalTaskDetailVO] }>()
@@ -27,12 +27,17 @@ const saving = ref(false)
 const error = ref('')
 const success = ref(false)
 let generation = 0
-const prices = (items: ProjectPlanPurchaseItem[]) => JSON.stringify(items.map(item => [item.id, item.unitPrice]))
-const blocked = computed(() => props.enabled && (saving.value || !!error.value || prices(draft.value) !== saved.value || !!validatePurchasePricing(draft.value)))
+const hasManualMaterial = computed(() => draft.value.some(item => item.manualMaterial === true))
+const pricingRows = (items: ProjectPlanPurchaseItem[]) => items.map(item => ({
+  id: String(item.id), unitPrice: String(item.unitPrice),
+  ...(item.manualMaterial === true ? manualMaterialValues(item) : {})
+}))
+const pricingSignature = (items: ProjectPlanPurchaseItem[]) => JSON.stringify(pricingRows(items))
+const blocked = computed(() => props.enabled && (saving.value || !!error.value || pricingSignature(draft.value) !== saved.value || !!validatePurchasePricing(draft.value)))
 watch(() => [props.taskId, props.processInstanceId, props.items, props.enabled] as const, (current, previous) => {
   generation += 1
   draft.value = props.items.map(item => ({ ...item }))
-  saved.value = prices(draft.value)
+  saved.value = pricingSignature(draft.value)
   saving.value = false
   error.value = ''
   if (!previous || current[0] !== previous[0] || current[1] !== previous[1]) success.value = false
@@ -49,7 +54,7 @@ const save = async () => {
   saving.value = true
   let persisted = false
   try {
-    const result = await ProjectPlanApprovalApi.savePurchasePricing({ taskId, items: draft.value.map(item => ({ id: String(item.id), unitPrice: String(item.unitPrice) })) })
+    const result = await ProjectPlanApprovalApi.savePurchasePricing({ taskId, items: pricingRows(draft.value) })
     if (current !== generation) return
     if (result !== true) throw new Error('定价命令未返回成功')
     persisted = true
@@ -57,7 +62,7 @@ const save = async () => {
     if (current !== generation) return
     if (!detail.purchaseItems?.length) throw new Error('采购明细刷新结果缺失')
     draft.value = detail.purchaseItems.map(item => ({ ...item }))
-    saved.value = prices(draft.value)
+    saved.value = pricingSignature(draft.value)
     success.value = true
     emit('refreshed', detail)
   } catch (cause) {

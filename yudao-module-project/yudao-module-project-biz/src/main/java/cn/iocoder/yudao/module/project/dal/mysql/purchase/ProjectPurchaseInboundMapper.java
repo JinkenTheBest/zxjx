@@ -6,6 +6,8 @@ import cn.iocoder.yudao.module.project.dal.dataobject.purchase.ProjectPurchaseIn
 import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.ProjectPurchaseInboundPageReqVO;
 import org.apache.ibatis.annotations.Mapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import static cn.iocoder.yudao.module.project.enums.ProjectInboundStatusEnum.CONFIRMED;
 @Mapper
@@ -27,11 +29,22 @@ public interface ProjectPurchaseInboundMapper extends BaseMapperX<ProjectPurchas
                 .orderByDesc(ProjectPurchaseInboundDO::getId));
     }
     default List<ProjectPurchaseInboundDO> selectConfirmedByPlanProject(Long planId, Long projectId) {
-        return selectList(new LambdaQueryWrapperX<ProjectPurchaseInboundDO>()
-                .eq(ProjectPurchaseInboundDO::getPlanApprovalId, planId)
+        return selectList(confirmedByPlan(planId)
                 .eq(projectId != null, ProjectPurchaseInboundDO::getProjectId, projectId)
-                .isNull(projectId == null, ProjectPurchaseInboundDO::getProjectId)
-                .eq(ProjectPurchaseInboundDO::getStatus, CONFIRMED.getStatus()));
+                .isNull(projectId == null, ProjectPurchaseInboundDO::getProjectId));
+    }
+
+    default List<ProjectPurchaseInboundDO> selectConfirmedByPlanProjects(Long planId, Collection<Long> projectIds) {
+        if (projectIds.isEmpty()) return Collections.emptyList();
+        return selectList(confirmedByPlan(planId)
+                .in(ProjectPurchaseInboundDO::getProjectId, projectIds)
+                .select(ProjectPurchaseInboundDO::getId, ProjectPurchaseInboundDO::getProjectId));
+    }
+
+    static LambdaQueryWrapperX<ProjectPurchaseInboundDO> confirmedByPlan(Long planId) {
+        return new LambdaQueryWrapperX<ProjectPurchaseInboundDO>()
+                .eq(ProjectPurchaseInboundDO::getPlanApprovalId, planId)
+                .eq(ProjectPurchaseInboundDO::getStatus, CONFIRMED.getStatus());
     }
 
     /** 保留实体全部原更新策略，仅对已验证公司草稿显式清空项目外键。 */

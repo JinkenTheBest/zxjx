@@ -269,6 +269,26 @@ class ProjectOperationLogDataPermissionMyBatisTest extends BaseDbUnitTest {
     }
 
     @Test
+    void testProjectTimelineHidesReceiptBeforePagingAndPreservesHistoricalLog() {
+        long projectId = 9404L;
+        insertProject(projectId, "P-LOG-RECEIPT", VISIBLE_DEPT_ID, TENANT_ID);
+        insertScopedLog(3001L, projectId, projectId, "project", "update",
+                "2026-07-30 10:00:00", TENANT_ID);
+        insertScopedLog(3002L, projectId, 4001L, "project_receipt_record", "receipt_record_confirm",
+                "2026-07-30 11:00:00", TENANT_ID);
+        DeptDataPermissionRespDTO permission = new DeptDataPermissionRespDTO().setAll(false)
+                .setDeptIds(Collections.singleton(VISIBLE_DEPT_ID)).setSelf(false);
+
+        PageResult<ProjectOperationLogDO> page = selectProjectAs(permission, projectId,
+                new PageParam().setPageNo(1).setPageSize(1));
+
+        assertEquals(1L, page.getTotal());
+        assertEquals(Collections.singletonList(3001L), page.getList().stream()
+                .map(ProjectOperationLogDO::getId).collect(Collectors.toList()));
+        assertEquals(1L, selectAs(permission, request(projectId, "project_receipt_record", 4001L)).getTotal());
+    }
+
+    @Test
     void testContractScopeRequiresNullProjectAndVoidActionAndKeepsTenantFilter() {
         PageParam pageParam = new PageParam().setPageNo(1).setPageSize(1);
 

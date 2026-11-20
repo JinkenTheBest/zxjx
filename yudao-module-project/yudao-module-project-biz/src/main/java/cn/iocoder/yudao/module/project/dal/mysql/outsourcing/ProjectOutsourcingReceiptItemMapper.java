@@ -58,6 +58,33 @@ public interface ProjectOutsourcingReceiptItemMapper extends BaseMapperX<Project
     List<ProjectOutsourcingReceiptItemDO> selectListByReceiptIdAndTenantIdForUpdate(
             @Param("receiptId") Long receiptId, @Param("tenantId") Long tenantId);
 
+    default List<ProjectOutsourcingReceiptItemDO> selectReconciliationTraceItems(
+            Collection<Long> receiptIds, boolean lock) {
+        if (receiptIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        if (!lock) {
+            return selectReconciliationTraceItemsByTenant(receiptIds, tenantId, false);
+        }
+        return InterceptorIgnoreHelper.execute(
+                IgnoreStrategy.builder().tenantLine(true).dataPermission(true).build(),
+                () -> selectReconciliationTraceItemsByTenant(receiptIds, tenantId, true));
+    }
+
+    @Select({"<script>",
+            "SELECT id, receipt_id, order_item_id, item_type, quantity, unit_snapshot",
+            "FROM project_outsourcing_receipt_item WHERE tenant_id = #{tenantId} AND deleted = 0 AND receipt_id IN",
+            "<foreach collection='receiptIds' item='receiptId' open='(' separator=',' close=')'>",
+            "#{receiptId}",
+            "</foreach>",
+            "ORDER BY receipt_id ASC, id ASC",
+            "<if test='lock'>FOR UPDATE</if>",
+            "</script>"})
+    List<ProjectOutsourcingReceiptItemDO> selectReconciliationTraceItemsByTenant(
+            @Param("receiptIds") Collection<Long> receiptIds, @Param("tenantId") Long tenantId,
+            @Param("lock") boolean lock);
+
     default List<ProjectOutsourcingReceiptItemDO> selectListByOrderItemId(Long orderItemId) {
         List<ProjectOutsourcingReceiptItemDO> rows = new ArrayList<>(
                 selectListByOrderItemIdAndTenantId(orderItemId, TenantContextHolder.getRequiredTenantId()));

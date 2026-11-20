@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectDeliverySignoffStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectOutboundStatusEnum;
+import cn.iocoder.yudao.module.project.enums.ProjectTypeEnum;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.project.service.config.ProjectCustomIndexService;
 import cn.iocoder.yudao.module.project.service.attachment.ProjectAttachmentRecordService;
@@ -234,6 +235,56 @@ class ProjectDeliverySignoffServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void testConfirmSignoff_repairBatchSignsWithoutAdvancingProjectWhileDeliveryIncomplete() {
+        ProjectDeliverySignoffDO pending = pendingSignoff();
+        when(projectDeliverySignoffMapper.selectById(100L)).thenReturn(pending);
+        when(projectDeliverySignoffMapper.selectByIdForUpdate(100L)).thenReturn(pending);
+        when(projectBaseMapper.selectByIdForUpdate(10L)).thenReturn(repairProject(ProjectMainStatusEnum.REWORKING));
+        when(projectProductOutboundMapper.selectByIdForUpdate(20L)).thenReturn(outbound(ProjectOutboundStatusEnum.CONFIRMED));
+        when(projectDeliverySignoffMapper.updateById(any(ProjectDeliverySignoffDO.class))).thenReturn(1);
+        when(projectProductOutboundMapper.updateById(any(ProjectProductOutboundDO.class))).thenReturn(1);
+
+        projectDeliverySignoffService.confirmSignoff(30L, 100L, "首批签收");
+
+        ArgumentCaptor<ProjectDeliverySignoffDO> signoffCaptor = ArgumentCaptor.forClass(ProjectDeliverySignoffDO.class);
+        ArgumentCaptor<ProjectProductOutboundDO> outboundCaptor = ArgumentCaptor.forClass(ProjectProductOutboundDO.class);
+        ArgumentCaptor<ProjectOperationLogCreateReqDTO> logCaptor = ArgumentCaptor.forClass(ProjectOperationLogCreateReqDTO.class);
+        verify(projectDeliverySignoffMapper).updateById(signoffCaptor.capture());
+        verify(projectProductOutboundMapper).updateById(outboundCaptor.capture());
+        verify(projectOperationLogService).createOperationLog(logCaptor.capture());
+        assertEquals(ProjectDeliverySignoffStatusEnum.SIGNED.getStatus(), signoffCaptor.getValue().getStatus());
+        assertEquals(ProjectOutboundStatusEnum.SIGNED.getStatus(), outboundCaptor.getValue().getStatus());
+        assertEquals(ProjectMainStatusEnum.REWORKING.getStatus(), logCaptor.getValue().getAfterSnapshot().get("projectStatus"));
+        verify(projectBaseMapper, never()).updateById(any(ProjectBaseDO.class));
+        verifyNoInteractions(projectLifecycleService);
+    }
+
+    @Test
+    void testConfirmSignoff_deliveredRepairWaitsForOtherOutboundSignoffBeforeWarranty() {
+        ProjectDeliverySignoffDO pending = pendingSignoff();
+        when(projectDeliverySignoffMapper.selectById(100L)).thenReturn(pending);
+        when(projectDeliverySignoffMapper.selectByIdForUpdate(100L)).thenReturn(pending);
+        when(projectBaseMapper.selectByIdForUpdate(10L)).thenReturn(repairProject(ProjectMainStatusEnum.DELIVERED));
+        when(projectProductOutboundMapper.selectByIdForUpdate(20L)).thenReturn(outbound(ProjectOutboundStatusEnum.CONFIRMED));
+        when(projectDeliverySignoffMapper.updateById(any(ProjectDeliverySignoffDO.class))).thenReturn(1);
+        when(projectProductOutboundMapper.updateById(any(ProjectProductOutboundDO.class))).thenReturn(1);
+        ProjectProductOutboundDO other = outbound(ProjectOutboundStatusEnum.CONFIRMED);
+        other.setId(21L);
+        when(projectProductOutboundMapper.selectListByProjectIdAndStatus(10L, Arrays.asList(
+                ProjectOutboundStatusEnum.CONFIRMED.getStatus(), ProjectOutboundStatusEnum.DELIVERED.getStatus())))
+                .thenReturn(Collections.singletonList(other));
+
+        projectDeliverySignoffService.confirmSignoff(30L, 100L, "分批签收");
+
+        ArgumentCaptor<ProjectProductOutboundDO> outboundCaptor = ArgumentCaptor.forClass(ProjectProductOutboundDO.class);
+        verify(projectProductOutboundMapper).updateById(outboundCaptor.capture());
+        assertEquals(20L, outboundCaptor.getValue().getId());
+        assertEquals(ProjectOutboundStatusEnum.SIGNED.getStatus(), outboundCaptor.getValue().getStatus());
+        verify(projectBaseMapper, never()).updateById(any(ProjectBaseDO.class));
+        verifyNoInteractions(projectLifecycleService);
+    }
+
+    @Test
     void testConfirmSignoff_repeatedSignedIsIdempotentWithoutSideEffects() {
         when(projectDeliverySignoffMapper.selectById(eq(100L))).thenReturn(signedSignoff());
         when(projectDeliverySignoffMapper.selectByIdForUpdate(eq(100L))).thenReturn(signedSignoff());
@@ -406,9 +457,9 @@ class ProjectDeliverySignoffServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setSignoffNo("QS-UPDATED");
         when(projectDeliverySignoffMapper.selectById(eq(100L))).thenReturn(pendingSignoff());
         when(projectBaseMapper.selectByIdForUpdate(eq(10L)))
-                .thenReturn(project(ProjectMainStatusEnum.DELIVERED));
+                .thenReturn(repairProject(ProjectMainStatusEnum.PARTIAL_INBOUND));
         when(projectProductOutboundMapper.selectByIdForUpdate(eq(20L)))
-                .thenReturn(outbound(ProjectOutboundStatusEnum.DELIVERED));
+                .thenReturn(outbound(ProjectOutboundStatusEnum.CONFIRMED));
         when(projectDeliverySignoffMapper.selectByIdForUpdate(eq(100L))).thenReturn(pendingSignoff());
         when(projectDeliverySignoffMapper.selectBySignoffNo(eq("QS-UPDATED"))).thenReturn(null);
         when(projectDeliverySignoffMapper.updateById(any(ProjectDeliverySignoffDO.class))).thenReturn(1);
@@ -451,7 +502,7 @@ class ProjectDeliverySignoffServiceImplTest extends BaseMockitoUnitTest {
         ProjectDeliverySignoffDO pending = pendingSignoff();
         when(projectDeliverySignoffMapper.selectById(eq(100L))).thenReturn(pending);
         when(projectBaseMapper.selectByIdForUpdate(eq(10L)))
-                .thenReturn(project(ProjectMainStatusEnum.DELIVERED));
+                .thenReturn(repairProject(ProjectMainStatusEnum.PARTIAL_OUTBOUND));
         when(projectDeliverySignoffMapper.selectByIdForUpdate(eq(100L))).thenReturn(pending);
         when(projectProductOutboundMapper.selectByIdForUpdate(eq(20L)))
                 .thenReturn(outbound(ProjectOutboundStatusEnum.DELIVERED));
@@ -1063,14 +1114,34 @@ class ProjectDeliverySignoffServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void testCreateSignoff_rejectsProjectNotDelivered() {
-        when(projectBaseMapper.selectByIdForUpdate(eq(10L)))
-                .thenReturn(project(ProjectMainStatusEnum.PARTIAL_OUTBOUND));
+        ProjectBaseDO process = project(ProjectMainStatusEnum.PARTIAL_OUTBOUND);
+        process.setProjectType(ProjectTypeEnum.PROCESS.getType());
+        when(projectBaseMapper.selectByIdForUpdate(eq(10L))).thenReturn(process);
 
         assertServiceException(() -> projectDeliverySignoffService.createSignoff(30L, signoffReq()),
                 PROJECT_STATUS_PRECONDITION_FAILED);
 
         verify(projectDeliverySignoffMapper, never()).insert(any(ProjectDeliverySignoffDO.class));
         verify(projectProductOutboundMapper, never()).updateById(any(ProjectProductOutboundDO.class));
+    }
+
+    @Test
+    void testCreateSignoff_repairAllowsConfirmedOutboundBeforeAcceptanceFinishes() {
+        when(projectBaseMapper.selectByIdForUpdate(10L))
+                .thenReturn(repairProject(ProjectMainStatusEnum.PENDING_ACCEPTANCE));
+        when(projectProductOutboundMapper.selectByIdForUpdate(20L)).thenReturn(outbound(ProjectOutboundStatusEnum.CONFIRMED));
+        doAnswer(invocation -> {
+            ProjectDeliverySignoffDO signoff = invocation.getArgument(0);
+            signoff.setId(100L);
+            return 1;
+        }).when(projectDeliverySignoffMapper).insert(any(ProjectDeliverySignoffDO.class));
+
+        assertEquals(100L, projectDeliverySignoffService.createSignoff(30L, signoffReq()));
+
+        ArgumentCaptor<ProjectDeliverySignoffDO> signoffCaptor = ArgumentCaptor.forClass(ProjectDeliverySignoffDO.class);
+        verify(projectDeliverySignoffMapper).insert(signoffCaptor.capture());
+        assertEquals(20L, signoffCaptor.getValue().getOutboundId());
+        assertEquals(ProjectDeliverySignoffStatusEnum.PENDING.getStatus(), signoffCaptor.getValue().getStatus());
     }
 
     @Test
@@ -1169,6 +1240,12 @@ class ProjectDeliverySignoffServiceImplTest extends BaseMockitoUnitTest {
                 .id(10L)
                 .status(status.getStatus())
                 .build();
+    }
+
+    private ProjectBaseDO repairProject(ProjectMainStatusEnum status) {
+        ProjectBaseDO project = project(status);
+        project.setProjectType(ProjectTypeEnum.REPAIR.getType());
+        return project;
     }
 
     private ProjectAttachmentRecordDO attachmentRecord(Long projectId, Long tenantId, String fileUrl) {

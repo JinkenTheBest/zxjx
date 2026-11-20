@@ -47,7 +47,6 @@ const projectPageComponents = new Set([
   'project/quality/acceptance/index',
   'project/quality/acceptanceapplication/index',
   'project/report/index',
-  'project/receiptrecord/index',
   'project/reworkrecord/index',
   'project/stockledger/index',
   'project/stockcostadjustment/index',
@@ -141,7 +140,6 @@ const projectWorkflowGroupDefinitions = [
     name: '财务报表',
     icon: 'ep:data-analysis',
     pages: new Set([
-      'receipt-record',
       'cost-ledger',
       'freight',
       'company-cost',
@@ -240,6 +238,12 @@ const isAllowedSystemPage = (route) => {
   )
 }
 
+const isTenantManagementMenu = (record) => {
+  const tenantSegment = /(?:^|\/)tenant(?:-?package)?(?:\/|$)/
+  return tenantSegment.test(normalizeComponent(record.path)) ||
+    tenantSegment.test(normalizeComponent(record.component))
+}
+
 const filterSystemChildren = (children = []) =>
   children.flatMap((child) => {
     const nested = filterSystemChildren(child.children || [])
@@ -324,6 +328,9 @@ const groupProjectChildren = (children = [], parentId = 0) => {
       .map((page) => {
         const namedPage = applyProjectPageDisplayName(page)
         const path = toProjectRoutePath(namedPage.path)
+        if (path === '/project/material') {
+          return { ...namedPage, path, menuPath: path, visible: false, redirect: '/project/warehouse' }
+        }
         return { ...namedPage, path, menuPath: path }
       })
     if (!groupedPages.length) return []
@@ -462,7 +469,7 @@ export const withWarehouseNavigation = (groupedRoutes = [], warehouses = []) => 
  * 过滤菜单管理与授权页面使用的平面菜单记录。
  * 允许页面的所有下级按钮权限会被保留；BPM 需要支持管理员自由配置，因此保留完整子树。
  */
-export const filterBusinessMenuRecords = (records = []) => {
+export const filterBusinessMenuRecords = (records = [], { roleAssignment = false } = {}) => {
   const recordsById = new Map(records.map((record) => [record.id, record]))
   const childrenByParentId = new Map()
   for (const record of records) {
@@ -472,6 +479,7 @@ export const filterBusinessMenuRecords = (records = []) => {
   }
 
   const allowedIds = new Set()
+  const hiddenIds = new Set()
   const roots = records.filter(
     (record) =>
       !recordsById.has(record.parentId) && businessRootNames.has(normalizeRootPath(record.path))
@@ -488,6 +496,10 @@ export const filterBusinessMenuRecords = (records = []) => {
     const pending = [...(childrenByParentId.get(root.id) || [])]
     while (pending.length) {
       const record = pending.shift()
+      if (roleAssignment && rootPath === '/system' && isTenantManagementMenu(record)) {
+        addDescendants(record.id, childrenByParentId, hiddenIds)
+        continue
+      }
       descendants.push(record)
       pending.push(...(childrenByParentId.get(record.id) || []))
     }
@@ -503,11 +515,12 @@ export const filterBusinessMenuRecords = (records = []) => {
     }
   }
 
-  const rootNamesById = new Map(
-    roots.map((root) => [root.id, businessRootNames.get(normalizeRootPath(root.path))])
-  )
+  const rootNamesById = new Map(roots.map((root) => {
+    const rootPath = normalizeRootPath(root.path)
+    return [root.id, roleAssignment && rootPath === '/bpm' ? '工作流程' : businessRootNames.get(rootPath)]
+  }))
   return records.flatMap((record) => {
-    if (!allowedIds.has(record.id)) return []
+    if (!allowedIds.has(record.id) || hiddenIds.has(record.id)) return []
     const rootName = rootNamesById.get(record.id)
     return [{ ...record, ...(rootName ? { name: rootName } : {}) }]
   })

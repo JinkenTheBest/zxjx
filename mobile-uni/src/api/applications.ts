@@ -46,6 +46,7 @@ export interface ApplicationItem {
   materialName?: string
   specModel?: string
   unit?: string
+  manualMaterial?: boolean
   qty?: string
   unitPrice?: string | null
   amount?: string
@@ -98,13 +99,22 @@ export interface MaterialApplicationSave {
   items: Array<{ materialId: string; warehouseId: string; qty: string; remark?: string }>
 }
 
+export interface PurchaseMaterialFields {
+  materialName: string
+  specModel: string
+  unit: string
+}
+
+type PurchaseItemSave = { ownerType: 'PROJECT' | 'COMPANY'; projectId?: string; qty: string }
+  & ({ materialId: string } | PurchaseMaterialFields)
+
 export interface PlanApplicationSave {
   id?: string
   planNo: string
   projectId?: string
   sourceId?: string
   planType: string
-  purchaseItems: Array<{ ownerType: 'PROJECT' | 'COMPANY'; projectId?: string; materialId: string; qty: string }>
+  purchaseItems: PurchaseItemSave[]
   supplier?: string
   amount?: string
   budget?: string
@@ -367,6 +377,20 @@ const purchaseQuantity = (value: unknown): bigint | undefined => {
   return result > 0n ? result : undefined
 }
 
+export const purchaseMaterialFields = (item: Partial<PurchaseMaterialFields>): PurchaseMaterialFields => ({
+  materialName: item.materialName?.trim() || '',
+  specModel: item.specModel?.trim() || '',
+  unit: item.unit?.trim() || ''
+})
+
+export const purchaseMaterialError = (item: Partial<PurchaseMaterialFields>): string => {
+  const { materialName, specModel, unit } = purchaseMaterialFields(item)
+  if (!materialName || materialName.length > 200) return '请填写不超过200个字符的物料名称'
+  if (!specModel || specModel.length > 200) return '请填写不超过200个字符的规格型号'
+  if (!unit || unit.length > 32) return '请填写不超过32个字符的单位'
+  return ''
+}
+
 const purchasePricePrecision = (value: unknown): bigint | undefined => {
   const text = String(value ?? '')
   if (!/^\d{1,16}(?:\.\d{1,8})?$/.test(text)) return undefined
@@ -405,7 +429,7 @@ export const purchaseTotalAmount = (items: ApplicationItem[]): string => {
   return `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`
 }
 
-export const savePurchasePricing = (data: { taskId: string; items: Array<{ id: string; unitPrice: string }> }) => request<boolean>({
+export const savePurchasePricing = (data: { taskId: string; items: Array<{ id: string; unitPrice: string } & Partial<PurchaseMaterialFields>> }) => request<boolean>({
   url: '/project/plan-approval/purchase-pricing', method: 'PUT', data, businessNode: '采购节点定价', preventDuplicate: true
 })
 

@@ -9,6 +9,7 @@ import BusinessState from '@/components/BusinessState.vue'
 import CustomFieldsEditor, { type CustomFieldEntry } from '@/components/CustomFieldsEditor.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { formatDate, formatNumber, fromCustomEntries, today } from '@/domain/businessDisplay'
+import { acceptanceQueryPermission } from '@/domain/acceptanceAccess'
 import { navigateTo } from '@/platform/navigation'
 import { normalizeLongId } from '@/domain/longId'
 import { requireSession } from '@/platform/pageAccess'
@@ -133,7 +134,7 @@ const enterReinspection = (item: ReworkRecord) => {
 }
 const openReinspectionApplication = async (item: ReworkRecord) => {
   const applicationId = currentRework(item.id)?.pendingReinspectionApplicationId
-  if (!applicationId || decidePermission('project:acceptance-application:query') !== 'allowed') return
+  if (!applicationId || decidePermission(acceptanceQueryPermission) !== 'allowed') return
   try {
     await navigateTo(`/pages/acceptances/detail?id=${applicationId}&mode=application`)
   } catch {
@@ -167,7 +168,7 @@ onShow(() => load())
       <view v-if="item.pendingReinspection" class="form-card zx-card info-section">
         <text class="info-section-title">后续办理</text>
         <text>复验申请已提交，等待检验人员办理。</text>
-        <view v-if="item.pendingReinspectionApplicationId && decidePermission('project:acceptance-application:query') === 'allowed'" class="business-actions">
+        <view v-if="item.pendingReinspectionApplicationId && decidePermission(acceptanceQueryPermission) === 'allowed'" class="business-actions">
           <button @click="openReinspectionApplication(item)">查看复验申请</button>
         </view>
       </view>

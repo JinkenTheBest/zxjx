@@ -11,7 +11,7 @@
           <span>{{ mode === 'create' ? 'NEW OUTSOURCING ORDER' : 'ORDER UPDATE' }}</span>
           <strong>{{ mode === 'create' ? '建立外协订单草稿' : '更新外协订单草稿' }}</strong>
         </div>
-        <p>发布前可编辑；发布后冻结供应商、项目产品、价格与税率快照。</p>
+        <p>发布前可编辑；发布后冻结供应商、项目产品和价格快照。</p>
       </div>
       <section v-if="errorMessage" class="order-form-state" role="alert">
         <span><Icon icon="ep:warning" :size="24" /></span>
@@ -125,17 +125,14 @@
         <el-table class="order-form-table" :data="repairInputs" border empty-text="请选择项目" max-height="420">
           <el-table-column label="项目产品" min-width="170" show-overflow-tooltip><template #default>{{ projectProduct ? (projectProduct.productName || '未命名产品') : '请选择项目' }}</template></el-table-column>
           <el-table-column label="单位" width="80"><template #default>{{ projectProduct?.productUnit || '—' }}</template></el-table-column>
-          <el-table-column label="项目数量" min-width="110" show-overflow-tooltip><template #default>{{ projectProduct?.productQty ?? '—' }}</template></el-table-column>
+          <el-table-column label="项目数量" min-width="110" show-overflow-tooltip><template #default>{{ formatQuantityDisplay(projectProduct?.productQty, '—') }}</template></el-table-column>
           <el-table-column label="送修数量" min-width="130">
             <template #default="{ row }">
-              <el-input v-model="row.plannedQuantity" inputmode="decimal" @change="syncRepairPair(row)" />
+              <el-input v-model="row.plannedQuantity" inputmode="numeric" @change="syncRepairPair(row)" />
             </template>
           </el-table-column>
           <el-table-column label="维修单价（含税）" min-width="150">
             <template #default="{ row }"><el-input v-if="row.itemRole === 'INPUT'" v-model="row.taxIncludedUnitPrice" inputmode="decimal" /><span v-else>不单独计费</span></template>
-          </el-table-column>
-          <el-table-column label="税率(%)" min-width="110">
-            <template #default="{ row }"><el-input v-if="row.itemRole === 'INPUT'" v-model="row.taxRate" inputmode="decimal" /><span v-else>—</span></template>
           </el-table-column>
         </el-table>
         </div>
@@ -204,6 +201,7 @@
 
 <script lang="ts" setup>
 import type { FormInstance, FormRules } from 'element-plus'
+import { formatQuantityDisplay } from '@/utils/numberDisplay'
 import {
   ProjectOutsourcingOrderApi,
   type ProjectOutsourcingOrderItemSaveReqVO,
@@ -239,6 +237,7 @@ let nextItemAlias = Date.now()
 interface EditableOrderItem extends ProjectOutsourcingOrderItemSaveReqVO {
   id: string
   unit?: string
+  originalPlannedQuantity?: string
 }
 
 interface EditableOrder {
@@ -282,7 +281,7 @@ const createItem = (
   id: String(++nextItemAlias),
   itemRole,
   unit: '',
-  plannedQuantity: '1.0000',
+  plannedQuantity: '1',
   settlementBasis: itemRole === 'OUTPUT' ? 'PROCESSED_OUTPUT' : 'FIXED',
   taxIncludedUnitPrice: '0.00',
   taxRate: '0.0000',
@@ -379,18 +378,23 @@ const loadOrder = async (id: string) => {
       plannedStartDate: data.plannedStartDate,
       plannedEndDate: data.plannedEndDate,
       remark: data.remark ?? '',
-      items: (data.items ?? []).map((item) => ({
-        id: item.id,
-        itemRole: item.itemRole,
-        returnOfItemId: item.returnOfItemId,
-
-        unit: item.unitSnapshot,
-        plannedQuantity: item.plannedQuantity,
-        settlementBasis: item.settlementBasis,
-        taxIncludedUnitPrice: item.taxIncludedUnitPrice,
-        taxRate: item.taxRate,
-        remark: item.remark
-      }))
+      items: (data.items ?? []).map((item) => {
+        const plannedQuantity = String(item.plannedQuantity ?? '')
+        const parts = decimalParts(plannedQuantity)
+        const hasFraction = /[1-9]/.test(parts?.fraction ?? '')
+        return {
+          id: item.id,
+          itemRole: item.itemRole,
+          returnOfItemId: item.returnOfItemId,
+          unit: item.unitSnapshot,
+          plannedQuantity: parts && !hasFraction ? parts.integer : plannedQuantity,
+          originalPlannedQuantity: hasFraction ? plannedQuantity : undefined,
+          settlementBasis: item.settlementBasis,
+          taxIncludedUnitPrice: String(item.taxIncludedUnitPriceText ?? item.taxIncludedUnitPrice ?? ''),
+          taxRate: String(item.taxRate ?? ''),
+          remark: item.remark
+        }
+      })
     })
     await loadProjectProduct(formData.projectId)
   } catch (error) {
@@ -449,6 +453,12 @@ const normalizeDecimal = (value: string) => {
   const normalizedFraction = fractionPart.replace(/0+$/, '')
   return normalizedFraction ? `${normalizedInteger}.${normalizedFraction}` : normalizedInteger
 }
+const unchangedFractionalQuantity = (item: EditableOrderItem) =>
+  item.originalPlannedQuantity !== undefined &&
+  normalizeDecimal(item.plannedQuantity) === normalizeDecimal(item.originalPlannedQuantity)
+    ? item.originalPlannedQuantity
+    : undefined
+
 const validateOrderItems = (orderType: ProjectOutsourcingOrderType, items: EditableOrderItem[]) => {
   if (items.length < 1 || items.length > 50) return '订单明细必须为 1 至 50 条'
   for (const [index, item] of items.entries()) {
@@ -456,7 +466,11 @@ const validateOrderItems = (orderType: ProjectOutsourcingOrderType, items: Edita
     if (item.plannedQuantity.trim().startsWith('-') || isZero(item.plannedQuantity)) {
       return `${line}计划数量必须大于 0`
     }
-    if (!hasDecimalShape(item.plannedQuantity, 14, 4)) return `${line}计划数量最多保留 4 位小数`
+    const validInteger = hasDecimalShape(item.plannedQuantity, 14, 0)
+    if (!validInteger &&
+        !(unchangedFractionalQuantity(item) !== undefined && hasDecimalShape(item.plannedQuantity, 14, 4))) {
+      return `${line}送修数量须为正整数，最多 14 位`
+    }
     if (item.taxIncludedUnitPrice.trim().startsWith('-')) return `${line}含税单价不能小于 0`
     if (!hasDecimalShape(item.taxIncludedUnitPrice, 14, 2)) {
       return `${line}含税单价最多保留 2 位小数`
@@ -510,7 +524,7 @@ const buildOrderSaveData = (): ProjectOutsourcingOrderSaveReqVO => {
       itemRole: item.itemRole,
       returnOfItemId: item.returnOfItemId,
 
-      plannedQuantity: item.plannedQuantity.trim(),
+      plannedQuantity: unchangedFractionalQuantity(item) ?? item.plannedQuantity.trim(),
       settlementBasis: item.settlementBasis,
       taxIncludedUnitPrice: item.taxIncludedUnitPrice.trim(),
       taxRate: item.taxRate.trim(),

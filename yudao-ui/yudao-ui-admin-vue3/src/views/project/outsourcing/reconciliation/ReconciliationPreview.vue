@@ -12,8 +12,8 @@
         <el-descriptions-item label="预计服务含税">{{ formatDecimalDisplay(preview.serviceGrossAmount) }}</el-descriptions-item>
         <el-descriptions-item label="预计服务未税">{{ formatDecimalDisplay(preview.serviceNetAmount) }}</el-descriptions-item>
         <el-descriptions-item label="预计服务税额">{{ formatDecimalDisplay(preview.serviceTaxAmount) }}</el-descriptions-item>
-        <el-descriptions-item label="调整金额">{{ formatDecimalDisplay(preview.adjustmentAmount) }}</el-descriptions-item>
-        <el-descriptions-item label="预计应付金额">{{ formatDecimalDisplay(preview.payableAmount) }}</el-descriptions-item>
+        <el-descriptions-item v-if="preview.finalPayableAmount == null" label="调整金额">{{ formatDecimalDisplay(preview.adjustmentAmount) }}</el-descriptions-item>
+        <el-descriptions-item :label="preview.finalPayableAmount == null ? '预计应付金额' : '最终含税应付金额'">{{ formatDecimalDisplay(preview.finalPayableAmount ?? preview.payableAmount) }}</el-descriptions-item>
       </el-descriptions>
       <el-table class="mt-12px" :data="preview.charges" border size="small" empty-text="暂无费用明细">
         <el-table-column label="费用类型" min-width="100">

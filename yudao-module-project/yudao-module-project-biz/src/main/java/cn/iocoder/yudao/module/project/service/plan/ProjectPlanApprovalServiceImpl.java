@@ -76,15 +76,17 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
     public Long createPlanApproval(Long loginUserId, Long loginDeptId, ProjectPlanApprovalSaveReqVO createReqVO) {
         validateOperatorUserId(loginUserId);
         validateOptionalRemark(createReqVO.getRemark());
-        if (!ProjectPlanPurchaseItemService.isPurchase(createReqVO.getPlanType())) {
+        boolean purchase = ProjectPlanPurchaseItemService.isPurchase(createReqVO.getPlanType());
+        if (!purchase) {
             validateProjectExists(createReqVO.getProjectId());
         }
         ProjectPlanApprovalDO planApproval = BeanUtils.toBean(createReqVO, ProjectPlanApprovalDO.class);
         planApproval.setPlanNo(validatePlanName(createReqVO.getPlanNo(), null));
-        if (ProjectPlanPurchaseItemService.isPurchase(createReqVO.getPlanType())) {
+        planApproval.setManualMaterialPurchase(purchase);
+        if (purchase) {
             ProjectPlanPurchaseItemService.validateApplicationAmount(createReqVO.getAmount());
             planApproval.setProjectId(null);
-            purchaseItemService.validateForApplication(createReqVO.getPurchaseItems());
+            purchaseItemService.validateForApplication(createReqVO.getPurchaseItems(), true);
             planApproval.setAmount(null);
         }
         planApproval.setStatus(ProjectApprovalStatusEnum.DRAFT.getStatus());
@@ -92,7 +94,8 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
         planApproval.setApplicantDeptId(loginDeptId);
         int insertedRows = projectPlanApprovalMapper.insert(planApproval);
         validateInsertedExactlyOne(insertedRows);
-        purchaseItemService.replaceItems(planApproval.getId(), planApproval.getPlanType(), createReqVO.getPurchaseItems());
+        purchaseItemService.replaceItems(planApproval.getId(), planApproval.getPlanType(), createReqVO.getPurchaseItems(),
+                Boolean.TRUE.equals(planApproval.getManualMaterialPurchase()));
         projectCustomIndexService.refreshIndex(PROCESS_KEY, planApproval.getId(), createReqVO.getCustomData());
         createOperationLog(planApproval, "plan_create", "创建计划审批", loginUserId, loginDeptId,
                 null, createReqVO.getRemark(), Collections.emptyMap(), buildSnapshot(planApproval));
@@ -110,11 +113,17 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
         ProjectPlanApprovalDO dbPlanApproval = validatePlanApprovalForUpdate(updateReqVO.getId());
         applicationActionPolicy.assertOwner(loginUserId, dbPlanApproval.getCreator());
         validateDraft(dbPlanApproval);
-        if (!ProjectPlanPurchaseItemService.isPurchase(updateReqVO.getPlanType())) {
+        boolean purchase = ProjectPlanPurchaseItemService.isPurchase(updateReqVO.getPlanType());
+        if (!purchase) {
             validateProjectExists(updateReqVO.getProjectId());
         }
         Map<String, Object> beforeSnapshot = buildSnapshot(dbPlanApproval);
         ProjectPlanApprovalDO updateObj = BeanUtils.toBean(updateReqVO, ProjectPlanApprovalDO.class);
+        updateObj.setManualMaterialPurchase(dbPlanApproval.getManualMaterialPurchase());
+        if (purchase && Boolean.FALSE.equals(updateObj.getManualMaterialPurchase())) {
+            updateObj.setManualMaterialPurchase(true);
+        }
+        boolean manualMaterial = Boolean.TRUE.equals(updateObj.getManualMaterialPurchase());
         updateObj.setPlanNo(validatePlanName(updateReqVO.getPlanNo(), dbPlanApproval.getId()));
         if (updateObj.getContent() == null) {
             updateObj.setContent(dbPlanApproval.getContent());
@@ -143,10 +152,10 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
         if (updateObj.getRemark() == null) {
             updateObj.setRemark(dbPlanApproval.getRemark());
         }
-        if (ProjectPlanPurchaseItemService.isPurchase(updateObj.getPlanType())) {
+        if (purchase) {
             ProjectPlanPurchaseItemService.validateApplicationAmount(updateReqVO.getAmount());
             updateObj.setProjectId(null);
-            purchaseItemService.validateForApplication(updateReqVO.getPurchaseItems());
+            purchaseItemService.validateForApplication(updateReqVO.getPurchaseItems(), manualMaterial);
             updateObj.setAmount(null);
         }
         updateObj.setStatus(dbPlanApproval.getStatus());
@@ -157,7 +166,7 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
         updateObj.setApproveTime(dbPlanApproval.getApproveTime());
         int updatedRows = projectPlanApprovalMapper.updateDraft(updateObj);
         validateUpdatedExactlyOne(updatedRows);
-        purchaseItemService.replaceItems(updateObj.getId(), updateObj.getPlanType(), updateReqVO.getPurchaseItems());
+        purchaseItemService.replaceItems(updateObj.getId(), updateObj.getPlanType(), updateReqVO.getPurchaseItems(), manualMaterial);
         projectCustomIndexService.refreshIndex(PROCESS_KEY, updateReqVO.getId(), updateObj.getCustomData());
         createOperationLog(updateObj, "plan_update", "更新计划审批", loginUserId, loginDeptId,
                 null, updateObj.getRemark(), beforeSnapshot, buildSnapshot(updateObj));
@@ -172,7 +181,7 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
         applicationActionPolicy.assertOwner(loginUserId, planApproval.getCreator());
         validateDraft(planApproval);
         Map<String, Object> beforeSnapshot = buildSnapshot(planApproval);
-        purchaseItemService.validateForSubmit(id, planApproval.getPlanType());
+        purchaseItemService.validateForSubmit(id, planApproval.getPlanType(), Boolean.TRUE.equals(planApproval.getManualMaterialPurchase()));
         if (ProjectPlanPurchaseItemService.isPurchase(planApproval.getPlanType())) {
             ProjectPlanPurchaseItemService.validateApplicationAmount(planApproval.getAmount());
             planApproval.setAmount(null);
@@ -210,7 +219,7 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
         Map<String, Object> beforeSnapshot = buildSnapshot(planApproval);
         int updatedRows = projectPlanApprovalMapper.deleteById(id);
         requireSingleRowWrite("deletePlanApproval.delete", updatedRows);
-        purchaseItemService.replaceItems(id, null, Collections.emptyList());
+        purchaseItemService.replaceItems(id, null, Collections.emptyList(), false);
         projectCustomIndexService.deleteIndex(PROCESS_KEY, id);
         Map<String, Object> afterSnapshot = new LinkedHashMap<>(beforeSnapshot);
         afterSnapshot.put("deleted", true);

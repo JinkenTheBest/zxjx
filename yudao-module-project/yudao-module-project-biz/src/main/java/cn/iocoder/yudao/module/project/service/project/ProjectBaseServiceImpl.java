@@ -11,9 +11,7 @@ import cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectBasePa
 import cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectBaseSaveReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectBaseStatusTransitionReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
-import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectProductInboundMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
-import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectAcceptanceRecordMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
 import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectTypeEnum;
@@ -49,6 +47,7 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_D
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_PRODUCT_QUANTITY_CHANGE_FORBIDDEN;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_PRODUCT_QUANTITY_INVALID;
+import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_TYPE_CHANGE_FORBIDDEN;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_TYPE_INVALID;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_STATUS_PRECONDITION_FAILED;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_STATUS_TRANSITION_INVALID;
@@ -64,13 +63,7 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
     @Resource
     private ProjectBaseMapper projectBaseMapper;
     @Resource
-    private cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTaskMapper projectProcessTaskMapper;
-    @Resource
     private ProjectCustomerAssociationService customerAssociationService;
-    @Resource
-    private ProjectAcceptanceRecordMapper projectAcceptanceRecordMapper;
-    @Resource
-    private ProjectProductInboundMapper projectProductInboundMapper;
     @Resource
     private ProjectReferenceGuardService projectReferenceGuardService;
     @Resource
@@ -97,7 +90,7 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
                 ? ProjectMainStatusEnum.PRODUCING.getStatus() : ProjectMainStatusEnum.OPENED.getStatus());
         project.setReceivedAmount(BigDecimal.ZERO);
         project.setTotalCostAmount(BigDecimal.ZERO);
-        ProjectProfitCalculator.refresh(project);
+        ProjectProfitCalculator.refreshStored(project);
         project.setProgressPercent(BigDecimal.ZERO);
         int insertedRows = projectBaseMapper.insert(project);
         if (insertedRows != 1) {
@@ -127,10 +120,21 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateProject(ProjectBaseSaveReqVO updateReqVO) {
-        validateProductQuantity(updateReqVO.getProductQty());
+        BigDecimal requestedQty = updateReqVO.getProductQty();
+        if (requestedQty != null) {
+            validateProductQuantity(requestedQty);
+        }
         validateProjectType(updateReqVO.getProjectType(), false);
         validateContractAmount(updateReqVO.getContractAmount());
         ProjectBaseDO dbProject = validateProjectExistsForUpdate(updateReqVO.getId());
+        if (updateReqVO.getProjectType() != null && !Objects.equals(updateReqVO.getProjectType(), dbProject.getProjectType())) {
+            log.warn("项目保存失败：项目类型在创建后不可修改，项目编号={}", dbProject.getId());
+            throw exception(PROJECT_TYPE_CHANGE_FORBIDDEN);
+        }
+        if (requestedQty != null && (dbProject.getProductQty() == null || requestedQty.compareTo(dbProject.getProductQty()) != 0)) {
+            log.warn("项目保存失败：产品数量在创建后不可修改，项目编号={}", dbProject.getId());
+            throw exception(PROJECT_PRODUCT_QUANTITY_CHANGE_FORBIDDEN);
+        }
         // 日期未传时沿用库中值，只校验本次实际修改的日期组合。
         LocalDate startDate = updateReqVO.getStartDate() != null ? updateReqVO.getStartDate() : dbProject.getStartDate();
         LocalDate planFinishDate = updateReqVO.getPlanFinishDate() != null
@@ -140,32 +144,20 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
             validateProjectDateOrder(startDate, planFinishDate);
         }
         ProjectCustomerDO customer = customerAssociationService.requireCustomer(updateReqVO.getCustomerId());
-        if (updateReqVO.getProductQty().compareTo(dbProject.getProductQty()) != 0) {
-            if (!projectProcessTaskMapper.selectGeneratedProjectIds(Collections.singletonList(dbProject.getId())).isEmpty()) {
-                log.warn("项目数量修改失败：项目已生成工序，项目编号={}", dbProject.getId());
-                throw exception(PROJECT_PRODUCT_QUANTITY_CHANGE_FORBIDDEN).setMessage("项目数量修改失败：已生成工序，产品数量不可修改");
-            }
-            boolean acceptanceExists = projectAcceptanceRecordMapper.existsByProjectId(updateReqVO.getId());
-            boolean inboundExists = projectProductInboundMapper.existsByProjectId(updateReqVO.getId());
-            if (acceptanceExists || inboundExists) {
-                throw exception(PROJECT_PRODUCT_QUANTITY_CHANGE_FORBIDDEN);
-            }
-        }
         if (StrUtil.isBlank(updateReqVO.getProjectCode())) {
             updateReqVO.setProjectCode(dbProject.getProjectCode());
         }
         validateProjectCodeUnique(updateReqVO.getId(), updateReqVO.getProjectCode());
         ProjectBaseDO updateObj = BeanUtils.toBean(updateReqVO, ProjectBaseDO.class);
         updateObj.setStatus(dbProject.getStatus());
-        if (updateReqVO.getProjectType() == null) {
-            updateObj.setProjectType(dbProject.getProjectType());
-        }
+        updateObj.setProjectType(dbProject.getProjectType());
+        updateObj.setProductQty(dbProject.getProductQty());
         updateObj.setReceivedAmount(dbProject.getReceivedAmount());
         updateObj.setTotalCostAmount(dbProject.getTotalCostAmount());
         if (updateObj.getContractAmount() == null) {
             updateObj.setContractAmount(dbProject.getContractAmount());
         }
-        ProjectProfitCalculator.refresh(updateObj);
+        ProjectProfitCalculator.refreshStored(updateObj);
         updateObj.setProgressPercent(dbProject.getProgressPercent());
         // 仅项目表单明确清空该日期时写入NULL，避免全局ALWAYS策略影响其它局部更新。
         int updatedRows = updateObj.getReturnToFactoryDate() == null && dbProject.getReturnToFactoryDate() != null

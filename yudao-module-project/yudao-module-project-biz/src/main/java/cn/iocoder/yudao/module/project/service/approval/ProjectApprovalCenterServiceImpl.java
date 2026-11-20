@@ -200,6 +200,14 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
         reqVO.setProcessInstanceId(processInstanceId);
         reqVO.setTaskId(taskId);
         BpmApprovalDetailRespVO approvalDetail = bpmProcessInstanceService.getApprovalDetail(userId, reqVO);
+        List<ProjectMaterialRequisitionRespVO.Item> materialItems = Collections.emptyList();
+        if (APPLICATION_TYPE_MATERIAL_REQUISITION.equals(application.getApplicationType())) {
+            ProjectMaterialRequisitionDO requisition =
+                    materialRequisitionService.validateMaterialRequisition(application.getApplicationId());
+            // 终审可能在首次读取摘要与读取审批详情之间提交，使用后读到的单据状态。
+            application.setApprovalStatus(requisition.getApprovalStatus());
+            materialItems = buildMaterialItems(requisition);
+        }
         ProjectAiResultRespVO aiResult = buildAiResult(application);
         application.setAiRiskLevel(aiResult == null ? null : aiResult.getRiskLevel());
         return new ProjectApprovalTaskDetailRespVO()
@@ -208,7 +216,7 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
                 .setHistoryTasks(buildHistoryTasks(processInstanceId))
                 .setVersionChain(buildVersionChain(application))
                 .setAiResult(aiResult)
-                .setMaterialItems(buildMaterialItems(application))
+                .setMaterialItems(materialItems)
                 .setCanPricePurchase(APPLICATION_TYPE_PLAN_APPROVAL.equals(application.getApplicationType())
                         && approvalDetail != null && approvalDetail.getTodoTask() != null
                         && (StrUtil.isBlank(taskId) || taskId.equals(approvalDetail.getTodoTask().getId()))
@@ -217,15 +225,10 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
                         ? purchaseItemService.getItems(application.getApplicationId()) : Collections.emptyList());
     }
 
-    private List<ProjectMaterialRequisitionRespVO.Item> buildMaterialItems(ProjectApprovalTaskRespVO application) {
-        if (!APPLICATION_TYPE_MATERIAL_REQUISITION.equals(application.getApplicationType())) {
-            return Collections.emptyList();
-        }
-        ProjectMaterialRequisitionRespVO response = BeanUtils.toBean(
-                materialRequisitionService.validateMaterialRequisition(application.getApplicationId()),
-                ProjectMaterialRequisitionRespVO.class);
+    private List<ProjectMaterialRequisitionRespVO.Item> buildMaterialItems(ProjectMaterialRequisitionDO requisition) {
+        ProjectMaterialRequisitionRespVO response = BeanUtils.toBean(requisition, ProjectMaterialRequisitionRespVO.class);
         response.setItems(BeanUtils.toBean(
-                materialRequisitionService.getMaterialRequisitionItemList(application.getApplicationId()),
+                materialRequisitionService.getMaterialRequisitionItemList(requisition.getId()),
                 ProjectMaterialRequisitionRespVO.Item.class));
         return materialResponseAssembler.fill(response).getItems();
     }

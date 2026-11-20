@@ -107,9 +107,12 @@ abstract class ProjectPurchaseInboundCompanyMySqlSupport {
             jdbc.execute(tableDdl(schema, table));
         }
         jdbc.execute(tableDdl(read("db/project_phase2_company_cost_migration_20260924.sql"), "project_company_cost"));
-        jdbc.execute("CREATE TABLE project_warehouse(id BIGINT PRIMARY KEY,code VARCHAR(64),name VARCHAR(200),status INT,creator VARCHAR(64),updater VARCHAR(64),create_time DATETIME,update_time DATETIME,deleted BIT DEFAULT 0,tenant_id BIGINT DEFAULT 1)");
-        // 已有PH2-025/026来源契约；本包不修改这些迁移或生产表。
-        jdbc.execute("ALTER TABLE project_plan_purchase_item ADD owner_type VARCHAR(16) NULL, MODIFY unit_price DECIMAL(18,2) NULL");
+        jdbc.execute("CREATE TABLE project_warehouse(id BIGINT PRIMARY KEY,code VARCHAR(64),name VARCHAR(200),initial_price_required BIT(1) NOT NULL DEFAULT b'1',status INT,creator VARCHAR(64),updater VARCHAR(64),create_time DATETIME,update_time DATETIME,deleted BIT DEFAULT 0,tenant_id BIGINT DEFAULT 1)");
+        // 在测试基线补齐采购来源字段，存量明细的手填标记仍为空。
+        jdbc.execute("ALTER TABLE project_plan_approval ADD manual_material_purchase BIT(1) NULL DEFAULT NULL");
+        jdbc.execute("ALTER TABLE project_plan_purchase_item ADD owner_type VARCHAR(16) NULL, MODIFY unit_price DECIMAL(18,2) NULL, "
+                + "ADD manual_material BIT(1) NULL DEFAULT NULL, ADD spec_model VARCHAR(200) NULL DEFAULT NULL, MODIFY material_id BIGINT NULL DEFAULT NULL");
+        jdbc.execute("ALTER TABLE project_purchase_inbound_item ADD spec_model VARCHAR(200) NULL DEFAULT NULL, MODIFY material_id BIGINT NULL DEFAULT NULL");
         jdbc.execute("ALTER TABLE project_base ADD customer_id BIGINT NULL");
         login(1L);
         jdbc.update("INSERT INTO project_base(id,project_code,project_name,owner_user_id,owner_dept_id,tenant_id) VALUES(200,'P200','项目甲',7,7,1),(300,'P300','其他租户',7,7,2)");

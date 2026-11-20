@@ -57,9 +57,9 @@ const visibleSections = computed(() => props.result?.sections?.filter(section =>
 watch(() => props.result, () => { selectedSection.value = '' })
 const normalizedCode = computed(() => normalizeDisplayReportCode(props.reportCode))
 const fallbackColumns = computed(() => getVisibleBusinessReportColumns(props.reportCode, props.result?.columns ?? []))
-const dateFields = new Set(['biz_date', 'receipt_date', 'plan_finish_date', 'period_start', 'period_end'])
-const moneyFields = new Set(['amount', 'contract_amount', 'received_amount', 'total_cost_amount', 'profit_amount', 'rework_cost_amount', 'receipt_amount', 'order_amount', 'approved_receipt_amount'])
-const percentFields = new Set(['progress_percent', 'task_progress_percent', 'profit_rate', 'rework_rate', 'completion_rate'])
+const dateFields = new Set(['biz_date', 'plan_finish_date', 'period_start', 'period_end'])
+const moneyFields = new Set(['amount', 'contract_amount', 'total_cost_amount', 'profit_amount', 'rework_cost_amount', 'order_amount'])
+const percentFields = new Set(['progress_percent', 'task_progress_percent', 'rework_rate', 'completion_rate'])
 
 const formatSummary = (value: unknown) => {
   if (value == null || value === '') return '—'

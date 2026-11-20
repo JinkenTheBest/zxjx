@@ -7,13 +7,18 @@ import cn.iocoder.yudao.module.project.controller.admin.warranty.vo.ProjectWarra
 import cn.iocoder.yudao.module.project.controller.admin.warranty.vo.ProjectWarrantyPageReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.delivery.ProjectDeliverySignoffDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.attachment.ProjectAttachmentRecordDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.warranty.ProjectWarrantyDO;
 import cn.iocoder.yudao.module.project.dal.mysql.attachment.ProjectAttachmentRecordMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.delivery.ProjectDeliverySignoffMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.warranty.ProjectWarrantyMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectDeliverySignoffStatusEnum;
+import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
+import cn.iocoder.yudao.module.project.enums.ProjectTypeEnum;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -30,14 +35,18 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.WARRANTY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.WARRANTY_PERSISTENCE_FAILED;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.WARRANTY_SIGNOFF_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.DELIVERY_SIGNOFF_STATUS_INVALID;
+import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_NOT_EXISTS;
+import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_STATUS_PRECONDITION_FAILED;
 
 @Service
 @Validated
+@Slf4j
 public class ProjectWarrantyServiceImpl implements ProjectWarrantyService {
 
     private static final String OBJECT_CODE = "project_warranty";
@@ -48,6 +57,8 @@ public class ProjectWarrantyServiceImpl implements ProjectWarrantyService {
     private ProjectWarrantyMapper projectWarrantyMapper;
     @Resource
     private ProjectDeliverySignoffMapper projectDeliverySignoffMapper;
+    @Resource
+    private ProjectBaseMapper projectBaseMapper;
     @Resource
     private ProjectAttachmentRecordMapper projectAttachmentRecordMapper;
     @Resource
@@ -67,9 +78,19 @@ public class ProjectWarrantyServiceImpl implements ProjectWarrantyService {
         if (!ProjectDeliverySignoffStatusEnum.SIGNED.getStatus().equals(signoff.getStatus())) {
             throw exception(DELIVERY_SIGNOFF_STATUS_INVALID);
         }
+        ProjectBaseDO project = projectBaseMapper.selectByIdForUpdate(signoff.getProjectId());
+        if (project == null) {
+            throw exception(PROJECT_NOT_EXISTS);
+        }
         ProjectWarrantyDO existing = projectWarrantyMapper.selectBySignoffIdForUpdate(signoff.getId());
         if (existing != null) {
             return existing.getId();
+        }
+        if (ProjectTypeEnum.REPAIR.getType().equals(project.getProjectType())
+                && !StrUtil.equalsAny(project.getStatus(), ProjectMainStatusEnum.WARRANTY.getStatus(),
+                ProjectMainStatusEnum.COMPLETED.getStatus())) {
+            log.warn("新增质保记录失败：维修项目未发齐或签齐，项目编号={}", project.getId());
+            throw exception0(PROJECT_STATUS_PRECONDITION_FAILED.getCode(), "新增质保记录失败：维修项目须整项目发齐并签齐");
         }
         ProjectWarrantyStateMachine.State state = startState(signoff);
         ProjectWarrantyDO warranty = fromState(null, state);

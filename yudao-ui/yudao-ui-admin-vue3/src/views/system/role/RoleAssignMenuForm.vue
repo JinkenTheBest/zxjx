@@ -82,7 +82,7 @@ const open = async (row: RoleApi.RoleVO) => {
   dialogVisible.value = true
   resetForm()
   // 加载 Menu 列表。注意，必须放在前面，不然下面 setChecked 没数据节点
-  const manageableMenus = filterBusinessMenuRecords(await MenuApi.getMenuList({}))
+  const manageableMenus = filterBusinessMenuRecords(await MenuApi.getMenuList({}), { roleAssignment: true })
   manageableMenuIds.value = manageableMenus.map((menu) => menu.id)
   menuOptions.value = handleTree(groupBusinessPermissionMenuRecords(manageableMenus))
   // 设置数据

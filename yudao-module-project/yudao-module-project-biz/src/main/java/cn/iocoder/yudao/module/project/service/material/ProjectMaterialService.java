@@ -6,12 +6,15 @@ import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMater
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 
 import javax.validation.Valid;
+import java.math.BigDecimal;
 
 public interface ProjectMaterialService {
 
     Long createMaterial(@Valid ProjectMaterialSaveReqVO createReqVO);
 
     void updateMaterial(@Valid ProjectMaterialSaveReqVO updateReqVO);
+
+    void updateSafeStock(Long id, BigDecimal safeStock);
 
     void deleteMaterial(Long id, Long operatorUserId, String reason);
 

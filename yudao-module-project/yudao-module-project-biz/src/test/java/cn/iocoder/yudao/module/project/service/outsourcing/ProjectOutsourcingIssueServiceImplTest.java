@@ -884,6 +884,137 @@ class ProjectOutsourcingIssueServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void testGetFractionalOrderItemIds_usesExistingFractionalFactsForInputsOnly() {
+        ProjectOutsourcingOrderDO order = order("PARTIALLY_RECEIVED");
+        order.setVirtualFlow(true);
+        order.setOrderType("REPAIR");
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order);
+        long largeId = 9007199254740993L;
+        ProjectOutsourcingOrderItemDO fractionalPlan = orderItem(largeId);
+        fractionalPlan.setPlannedQuantity(new BigDecimal("5.1234"));
+        ProjectOutsourcingOrderItemDO fractionalCancellation = orderItem(301L);
+        fractionalCancellation.setCancelledQuantity(new BigDecimal("0.5000"));
+        ProjectOutsourcingOrderItemDO fractionalIssue = orderItem(302L);
+        ProjectOutsourcingOrderItemDO wholeItem = orderItem(303L);
+        ProjectOutsourcingOrderItemDO output = orderItem(304L);
+        output.setItemRole("OUTPUT");
+        output.setPlannedQuantity(new BigDecimal("5.5000"));
+        when(orderItemMapper.selectListByOrderId(ORDER_ID)).thenReturn(Arrays.asList(
+                fractionalPlan, fractionalCancellation, fractionalIssue, wholeItem, output));
+        Map<Long, BigDecimal> confirmed = new LinkedHashMap<>();
+        confirmed.put(302L, new BigDecimal("2.2500"));
+        confirmed.put(303L, new BigDecimal("2.0000"));
+        when(issueItemMapper.sumConfirmedNetQuantityByOrderItemIds(Arrays.asList(largeId, 301L, 302L, 303L)))
+                .thenReturn(confirmed);
+
+        assertEquals(Arrays.asList("9007199254740993", "301", "302"),
+                service.getFractionalOrderItemIds(ORDER_ID));
+    }
+
+    @Test
+    void testGetFractionalOrderItemIds_rejectsAnInvisibleOrderBeforeReadingFacts() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(null);
+
+        assertServiceException(() -> service.getFractionalOrderItemIds(ORDER_ID), OUTSOURCING_ORDER_NOT_EXISTS);
+        verifyNoInteractions(orderItemMapper, issueItemMapper);
+    }
+
+    @Test
+    void testGetFractionalOrderItemIds_keepsPhysicalHistoryReadOnly() {
+        ProjectOutsourcingOrderDO order = order("RELEASED");
+        order.setVirtualFlow(false);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order);
+
+        assertThrows(ServiceException.class, () -> service.getFractionalOrderItemIds(ORDER_ID));
+        verifyNoInteractions(orderItemMapper, issueItemMapper);
+    }
+
+    @Test
+    void testCreateIssueDraft_rejectsFractionWithoutAnExistingOrderFact() {
+        arrangeCreate();
+        arrangeVirtualDraftOrder(orderItem());
+        lenient().when(issueItemMapper.sumConfirmedNetQuantityByOrderItemIdsForUpdate(
+                Collections.singletonList(ORDER_ITEM_ID)))
+                .thenReturn(Collections.singletonMap(ORDER_ITEM_ID, new BigDecimal("1.0000")));
+        ProjectOutsourcingIssueCreateDTO request = createRequest();
+        request.getItems().get(0).setQuantity(new BigDecimal("1.2500"));
+
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> service.createIssue(request, OPERATOR_ID));
+
+        assertEquals(OUTSOURCING_QUANTITY_INVALID.getCode(), error.getCode());
+        assertEquals("外协发料草稿保存失败：普通订单明细的发料数量须为正整数", error.getMessage());
+        verify(issueMapper, never()).insert(any(ProjectOutsourcingIssueDO.class));
+        verify(issueItemMapper, never()).insert(any(ProjectOutsourcingIssueItemDO.class));
+    }
+
+    @Test
+    void testCreateIssueDraft_allowsRemainingFractionFromLockedConfirmedNet() {
+        arrangeCreate();
+        arrangeVirtualDraftOrder(orderItem());
+        when(issueItemMapper.sumConfirmedNetQuantityByOrderItemIdsForUpdate(
+                Collections.singletonList(ORDER_ITEM_ID)))
+                .thenReturn(Collections.singletonMap(ORDER_ITEM_ID, new BigDecimal("4.7500")));
+        ProjectOutsourcingIssueCreateDTO request = createRequest();
+        request.getItems().get(0).setQuantity(new BigDecimal("0.2500"));
+
+        assertEquals(ISSUE_ID, service.createIssue(request, OPERATOR_ID));
+
+        InOrder order = inOrder(orderItemMapper, issueItemMapper, issueMapper);
+        order.verify(orderItemMapper).selectListByOrderIdForUpdate(ORDER_ID);
+        order.verify(issueItemMapper).sumConfirmedNetQuantityByOrderItemIdsForUpdate(
+                Collections.singletonList(ORDER_ITEM_ID));
+        order.verify(issueMapper).insert(any(ProjectOutsourcingIssueDO.class));
+    }
+
+    @Test
+    void testCreateIssueDraft_treatsOnlyTrailingZeroesAsIntegerWithoutExtraReads() {
+        arrangeCreate();
+        arrangeVirtualDraftOrder(orderItem());
+
+        assertEquals(ISSUE_ID, service.createIssue(createRequest(), OPERATOR_ID));
+
+        verify(issueItemMapper, never()).sumConfirmedNetQuantityByOrderItemIdsForUpdate(any());
+    }
+
+    @Test
+    void testUpdateIssueDraft_preservesTheSameStoredFractionWithoutExtraReads() {
+        arrangeUpdate();
+        arrangeVirtualDraftOrder(orderItem());
+        when(issueItemMapper.selectListByIssueIdForUpdate(ISSUE_ID))
+                .thenReturn(Collections.singletonList(issueItem().setQuantity(new BigDecimal("1.2500"))));
+        ProjectOutsourcingIssueUpdateDTO request = updateRequest();
+        request.getItems().get(0).setQuantity(new BigDecimal("1.25"));
+
+        service.updateIssue(request, OPERATOR_ID);
+
+        verify(issueItemMapper, never()).sumConfirmedNetQuantityByOrderItemIdsForUpdate(any());
+        ArgumentCaptor<ProjectOutsourcingIssueItemDO> saved = ArgumentCaptor.forClass(ProjectOutsourcingIssueItemDO.class);
+        verify(issueItemMapper).insert(saved.capture());
+        assertEquals(0, new BigDecimal("1.2500").compareTo(saved.getValue().getQuantity()));
+    }
+
+    @Test
+    void testUpdateIssueDraft_doesNotTransferAnExistingDraftFractionToAnotherOrderItem() {
+        arrangeUpdate();
+        long otherId = ORDER_ITEM_ID + 1;
+        arrangeVirtualDraftOrder(orderItem(), orderItem(otherId));
+        when(issueItemMapper.selectListByIssueIdForUpdate(ISSUE_ID))
+                .thenReturn(Collections.singletonList(issueItem().setQuantity(new BigDecimal("1.2500"))));
+        lenient().when(issueItemMapper.sumConfirmedNetQuantityByOrderItemIdsForUpdate(Collections.singletonList(otherId)))
+                .thenReturn(Collections.emptyMap());
+        ProjectOutsourcingIssueUpdateDTO request = updateRequest();
+        request.getItems().get(0).setOrderItemId(otherId).setQuantity(new BigDecimal("1.25"));
+
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> service.updateIssue(request, OPERATOR_ID));
+
+        assertEquals(OUTSOURCING_QUANTITY_INVALID.getCode(), error.getCode());
+        verify(issueMapper, never()).updateById(any(ProjectOutsourcingIssueDO.class));
+        verify(issueItemMapper, never()).deleteByIssueId(ISSUE_ID);
+    }
+
+    @Test
     void testOrderStatus_firstConfirmEntersInProgressAndLastReverseReturnsReleased() {
         arrangeConfirm();
         when(stockPostingService.postBatch(any(ProjectStockBatchPostReqDTO.class))).thenReturn(postResult());
@@ -942,6 +1073,12 @@ class ProjectOutsourcingIssueServiceImplTest extends BaseMockitoUnitTest {
             invocation.getArgument(0, ProjectOutsourcingIssueItemDO.class).setId(101L);
             return 1;
         });
+    }
+
+    private void arrangeVirtualDraftOrder(ProjectOutsourcingOrderItemDO... items) {
+        ProjectOutsourcingOrderDO order = order("RELEASED").setVirtualFlow(true).setOrderType("REPAIR");
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectListByOrderIdForUpdate(ORDER_ID)).thenReturn(Arrays.asList(items));
     }
 
     private void arrangeUpdate() {

@@ -66,6 +66,10 @@ public class ProjectOutsourcingIssueRespVO implements cn.iocoder.yudao.module.pr
         private BigDecimal cancelledQuantity;
         private BigDecimal confirmedNetQuantity;
         private BigDecimal remainingIssueQuantity;
+
+        public String getQuantityText() {
+            return quantity == null ? null : quantity.toPlainString();
+        }
     }
 
 }

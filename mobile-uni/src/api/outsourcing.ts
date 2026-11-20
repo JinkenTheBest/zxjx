@@ -11,18 +11,28 @@ export interface OutsourcingRow {
   items?: OutsourcingItem[]
   orderId?: string; planApprovalId?: string; vendorId?: string; taxNumber?: string; defaultTaxRate?: string
   serviceNetAmount?: string; serviceTaxAmount?: string; companyLossCost?: string; vendorLossDeduction?: string
-  adjustmentAmount?: string; charges?: OutsourcingCharge[]
+  adjustmentAmount?: string; finalPayableAmount?: string | null; charges?: OutsourcingCharge[]
+  receiptSnapshots?: OutsourcingReceiptTrace[] | null
 }
 export interface OutsourcingCharge {
   id?: string; chargeType?: string; settlementBasis?: string; quantity?: string
   taxIncludedUnitPrice?: string; taxRate?: string; grossAmount?: string; netAmount?: string; taxAmount?: string; remark?: string
 }
-export type ReconciliationAmounts = Pick<OutsourcingRow, 'serviceGrossAmount' | 'serviceNetAmount' | 'serviceTaxAmount' | 'companyLossCost' | 'vendorLossDeduction' | 'adjustmentAmount' | 'payableAmount' | 'charges' | 'productUnitSnapshot'>
+export type ReconciliationAmounts = Pick<OutsourcingRow, 'serviceGrossAmount' | 'serviceNetAmount' | 'serviceTaxAmount' | 'companyLossCost' | 'vendorLossDeduction' | 'adjustmentAmount' | 'finalPayableAmount' | 'payableAmount' | 'charges' | 'productUnitSnapshot'>
 export interface ReconciliationPreview extends ReconciliationAmounts { reconciliationId: string }
 export const getReconciliationPreview = (id: string) => request<ReconciliationPreview>({
   url: '/project/outsourcing/reconciliation/preview', query: { id }, businessNode: '外协对账费用预览'
 })
-export interface OutsourcingItem { id?: string; returnOfItemId?: string; orderItemId?: string; itemRole?: string; itemType?: string; plannedQuantity?: string; quantity?: string; taxIncludedUnitPrice?: string; taxRate?: string; materialNameSnapshot?: string; unitSnapshot?: string }
+export interface OutsourcingItem { id?: string; returnOfItemId?: string; orderItemId?: string; itemRole?: string; itemType?: string; plannedQuantity?: string; quantity?: string; quantityText?: string; taxIncludedUnitPrice?: string; taxRate?: string; materialNameSnapshot?: string; unitSnapshot?: string }
+export interface OutsourcingReceiptTrace {
+  id: string; receiptNo: string; status: string; remark?: string
+  createTime?: unknown; confirmedAt?: unknown; reversedAt?: unknown
+  items: Array<{ id: string; orderItemId: string; itemType: string; quantity: string; unitSnapshot?: string }>
+}
+export interface ReconciliationOrderContext {
+  order: OutsourcingRow
+  receipts: OutsourcingReceiptTrace[] | null
+}
 type RawRow = Omit<OutsourcingRow, 'id' | 'projectId'> & { id: unknown; projectId?: unknown }
 type RawPage = { list?: RawRow[]; records?: RawRow[]; total?: number }
 export interface PageResult { list: OutsourcingRow[]; total: number }
@@ -44,6 +54,18 @@ export const getOutsourcingPage = async (type: OutsourcingType, pageNo = 1, page
   return { list: (result.list || result.records || []).map(mapRow), total: Number(result.total || 0) }
 }
 export const getOutsourcingDetail = async (type: OutsourcingType, id: string) => mapRow(await request<RawRow>({ url: `${endpoints[type]}/get`, query: { id }, businessNode: `${labels[type]}详情读取` }))
+export const getReconciliationOrderOptions = async (projectId: string, pageNo: number, pageSize: number, orderNo?: string): Promise<PageResult> => {
+  const result = await request<RawPage>({
+    url: `${endpoints.reconciliation}/order-options`, query: { projectId, pageNo, pageSize, orderNo }, businessNode: '外协对账订单选项读取'
+  })
+  return { list: (result.list || []).map(mapRow), total: Number(result.total || 0) }
+}
+export const getReconciliationOrderContext = async (orderId: string): Promise<ReconciliationOrderContext> => {
+  const result = await request<{ order: RawRow; receipts: OutsourcingReceiptTrace[] | null }>({
+    url: `${endpoints.reconciliation}/order-context`, query: { orderId }, businessNode: '外协对账订单及收货读取'
+  })
+  return { order: mapRow(result.order), receipts: result.receipts }
+}
 export const createOutsourcing = (type: OutsourcingType, data: Record<string, unknown>) => request<string | number>({ url: `${endpoints[type]}/create`, method: 'POST', data, businessNode: `${labels[type]}创建`, preventDuplicate: true })
 export const updateOutsourcing = async (type: OutsourcingType, data: Record<string, unknown>) => requireOutsourcingSuccess(await request<boolean>({ url: `${endpoints[type]}/update`, method: 'PUT', data, businessNode: `${labels[type]}更新`, preventDuplicate: true }))
 export const performOutsourcingAction = async (type: OutsourcingType, action: Exclude<OutsourcingAction, 'update'>, id: string, reason: string, requestId: string) => requireOutsourcingSuccess(await request<boolean>({ url: `${endpoints[type]}/${action}`, method: action === 'delete' ? 'DELETE' : 'POST', query: { id }, data: { reason, requestId }, businessNode: `${labels[type]}${outsourcingActionLabels[action]}`, preventDuplicate: true }))

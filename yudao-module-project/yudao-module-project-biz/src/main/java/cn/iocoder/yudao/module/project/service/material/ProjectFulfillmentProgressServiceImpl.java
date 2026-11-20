@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceProgressEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceResultEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
+import cn.iocoder.yudao.module.project.enums.ProjectTypeEnum;
 import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleService;
 import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleTransitionReqDTO;
 import org.springframework.stereotype.Service;
@@ -63,9 +64,10 @@ public class ProjectFulfillmentProgressServiceImpl implements ProjectFulfillment
     public void validateInboundReady(Long projectId, List<ProjectProductInboundItemDO> items) {
         Map<Long, BigDecimal> requestedByAcceptanceId = groupRequestedQuantities(items);
         ProjectBaseDO project = validateProjectExistsForUpdate(projectId);
+        boolean repairUnderRework = isRepair(project) && ProjectMainStatusEnum.REWORKING.getStatus().equals(project.getStatus());
         if (!StrUtil.equalsAny(project.getStatus(), ProjectMainStatusEnum.PENDING_ACCEPTANCE.getStatus(),
                 ProjectMainStatusEnum.PENDING_INBOUND.getStatus(),
-                ProjectMainStatusEnum.PARTIAL_INBOUND.getStatus())) {
+                ProjectMainStatusEnum.PARTIAL_INBOUND.getStatus()) && !repairUnderRework) {
             throw exception(PROJECT_STATUS_PRECONDITION_FAILED);
         }
         for (Map.Entry<Long, BigDecimal> request : requestedByAcceptanceId.entrySet()) {
@@ -86,8 +88,16 @@ public class ProjectFulfillmentProgressServiceImpl implements ProjectFulfillment
     @Transactional(rollbackFor = Exception.class)
     public void validateOutboundReady(Long projectId) {
         ProjectBaseDO project = validateProjectExistsForUpdate(projectId);
+        boolean repairCanShipEarly = isRepair(project) && StrUtil.equalsAny(project.getStatus(),
+                ProjectMainStatusEnum.PENDING_ACCEPTANCE.getStatus(), ProjectMainStatusEnum.REWORKING.getStatus(),
+                ProjectMainStatusEnum.PARTIAL_INBOUND.getStatus());
         if (!StrUtil.equalsAny(project.getStatus(), ProjectMainStatusEnum.PENDING_OUTBOUND.getStatus(),
-                ProjectMainStatusEnum.PARTIAL_OUTBOUND.getStatus())) {
+                ProjectMainStatusEnum.PARTIAL_OUTBOUND.getStatus()) && !repairCanShipEarly) {
+            if (isRepair(project)) {
+                throw exception0(PROJECT_STATUS_PRECONDITION_FAILED.getCode(),
+                        "成品出库确认失败：当前维修项目状态为“{}”，无法确认出库",
+                        projectStatusName(project.getStatus()));
+            }
             throw exception0(PROJECT_STATUS_PRECONDITION_FAILED.getCode(),
                     "当前项目状态为“{}”，仅“待发货”或“部分发货”状态可确认出库，请先完成验收和成品入库",
                     projectStatusName(project.getStatus()));
@@ -129,25 +139,25 @@ public class ProjectFulfillmentProgressServiceImpl implements ProjectFulfillment
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void reconcileAfterAcceptance(Long projectId, Long operatorUserId) {
-        reconcile(projectId, operatorUserId, "acceptance_fulfillment_reconcile", "验收后履约状态回算");
+        reconcile(projectId, operatorUserId, "acceptance_fulfillment_reconcile", "验收后履约状态回算", false);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void reconcileAfterRework(Long projectId, Long operatorUserId) {
-        reconcile(projectId, operatorUserId, "rework_fulfillment_reconcile", "返修后履约状态回算");
+        reconcile(projectId, operatorUserId, "rework_fulfillment_reconcile", "返修后履约状态回算", false);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void reconcileAfterInbound(Long projectId, Long operatorUserId) {
-        reconcile(projectId, operatorUserId, "product_inbound_reconcile", "成品入库状态回算");
+        reconcile(projectId, operatorUserId, "product_inbound_reconcile", "成品入库状态回算", true);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void reconcileAfterOutbound(Long projectId, Long operatorUserId) {
-        reconcile(projectId, operatorUserId, "product_outbound_reconcile", "成品出库状态回算");
+        reconcile(projectId, operatorUserId, "product_outbound_reconcile", "成品出库状态回算", false);
     }
 
     private Map<Long, BigDecimal> groupRequestedQuantities(List<ProjectProductInboundItemDO> items) {
@@ -181,12 +191,13 @@ public class ProjectFulfillmentProgressServiceImpl implements ProjectFulfillment
         }
     }
 
-    private void reconcile(Long projectId, Long operatorUserId, String actionType, String actionName) {
+    private void reconcile(Long projectId, Long operatorUserId, String actionType, String actionName,
+            boolean inboundChanged) {
         if (operatorUserId == null) {
             throw new IllegalArgumentException("operatorUserId cannot be null");
         }
         ProjectBaseDO project = validateProjectExistsForUpdate(projectId);
-        ProjectMainStatusEnum targetStatus = resolveTargetStatus(project);
+        ProjectMainStatusEnum targetStatus = resolveTargetStatus(project, inboundChanged && isRepair(project));
         if (targetStatus.getStatus().equals(project.getStatus())) {
             return;
         }
@@ -200,26 +211,34 @@ public class ProjectFulfillmentProgressServiceImpl implements ProjectFulfillment
                 .build());
     }
 
-    private ProjectMainStatusEnum resolveTargetStatus(ProjectBaseDO project) {
-        if (projectReworkRecordMapper.existsActiveRectificationByProjectId(project.getId())) {
-            return ProjectMainStatusEnum.REWORKING;
+    private ProjectMainStatusEnum resolveTargetStatus(ProjectBaseDO project, boolean checkRepairInboundCoverage) {
+        ProjectMainStatusEnum qualityStatus = resolveOpenQualityStatus(project, checkRepairInboundCoverage);
+        if (qualityStatus != null && !checkRepairInboundCoverage) {
+            return qualityStatus;
         }
-        if (ProjectAcceptanceProgressEnum.PENDING.getProgress().equals(project.getAcceptanceStatus())
-                || ProjectAcceptanceProgressEnum.PARTIAL.getProgress().equals(project.getAcceptanceStatus())) {
-            return ProjectMainStatusEnum.PENDING_ACCEPTANCE;
-        }
-        if (!ProjectAcceptanceProgressEnum.COMPLETED.getProgress().equals(project.getAcceptanceStatus())
+        if ((qualityStatus == null && !ProjectAcceptanceProgressEnum.COMPLETED.getProgress().equals(project.getAcceptanceStatus()))
                 || !isPositiveDecimal18Scale4(project.getProductQty())) {
             throw exception(PROJECT_STATUS_PRECONDITION_FAILED);
         }
         BigDecimal inboundQty = defaultDecimal(projectProductInboundMapper
                 .sumConfirmedQtyByProjectIdForUpdate(project.getId()));
         validateAggregateQuantity(inboundQty, project.getProductQty());
-        if (inboundQty.compareTo(BigDecimal.ZERO) == 0) {
-            return ProjectMainStatusEnum.PENDING_INBOUND;
-        }
-        if (inboundQty.compareTo(project.getProductQty()) < 0) {
-            return ProjectMainStatusEnum.PARTIAL_INBOUND;
+        if (qualityStatus != null || inboundQty.compareTo(project.getProductQty()) < 0) {
+            // 维修项目验收未完成时也可发货。入库冲销仍须覆盖已经确认的出库数量。
+            if (checkRepairInboundCoverage) {
+                BigDecimal outboundQty = defaultDecimal(projectProductOutboundMapper
+                        .sumConfirmedQtyByProjectIdForUpdate(project.getId()));
+                if (outboundQty.compareTo(inboundQty) > 0) {
+                    throw exception0(PROJECT_STATUS_PRECONDITION_FAILED.getCode(),
+                            "成品入库状态回算失败：已确认出库数量{}超过有效入库数量{}",
+                            outboundQty.stripTrailingZeros().toPlainString(), inboundQty.stripTrailingZeros().toPlainString());
+                }
+                validateAggregateQuantity(outboundQty, inboundQty);
+            }
+            if (qualityStatus != null) {
+                return qualityStatus;
+            }
+            return inboundQty.signum() == 0 ? ProjectMainStatusEnum.PENDING_INBOUND : ProjectMainStatusEnum.PARTIAL_INBOUND;
         }
         BigDecimal outboundQty = defaultDecimal(projectProductOutboundMapper
                 .sumConfirmedQtyByProjectIdForUpdate(project.getId()));
@@ -229,6 +248,25 @@ public class ProjectFulfillmentProgressServiceImpl implements ProjectFulfillment
         }
         return outboundQty.compareTo(inboundQty) < 0
                 ? ProjectMainStatusEnum.PARTIAL_OUTBOUND : ProjectMainStatusEnum.DELIVERED;
+    }
+
+    private ProjectMainStatusEnum resolveOpenQualityStatus(ProjectBaseDO project, boolean repairInboundChanged) {
+        // 维修入库及其冲销不改变返工状态，沿用已锁项目状态，避免读到加锁前的事务快照。
+        boolean reworking = repairInboundChanged
+                ? ProjectMainStatusEnum.REWORKING.getStatus().equals(project.getStatus())
+                : projectReworkRecordMapper.existsActiveRectificationByProjectId(project.getId());
+        if (reworking) {
+            return ProjectMainStatusEnum.REWORKING;
+        }
+        if (StrUtil.equalsAny(project.getAcceptanceStatus(), ProjectAcceptanceProgressEnum.PENDING.getProgress(),
+                ProjectAcceptanceProgressEnum.PARTIAL.getProgress())) {
+            return ProjectMainStatusEnum.PENDING_ACCEPTANCE;
+        }
+        return null;
+    }
+
+    private boolean isRepair(ProjectBaseDO project) {
+        return ProjectTypeEnum.REPAIR.getType().equals(project.getProjectType());
     }
 
     private void validateAggregateQuantity(BigDecimal actual, BigDecimal maximum) {

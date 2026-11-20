@@ -97,6 +97,14 @@ public class ProjectOutsourcingIssueController {
         return success(true);
     }
 
+    @GetMapping("/fractional-order-items")
+    @Operation(summary = "读取有历史小数发料依据的订单明细")
+    @PreAuthorize("@ss.hasPermission('project:outsourcing-order:query') and "
+            + "@ss.hasAnyPermissions('project:outsourcing-issue:create', 'project:outsourcing-issue:update')")
+    public CommonResult<List<String>> getFractionalOrderItemIds(@RequestParam("orderId") @Positive Long orderId) {
+        return success(issueService.getFractionalOrderItemIds(orderId));
+    }
+
     @GetMapping("/get")
     @Operation(summary = "Get outsourcing issue")
     public CommonResult<ProjectOutsourcingIssueRespVO> getIssue(@RequestParam("id") @Positive Long id) {

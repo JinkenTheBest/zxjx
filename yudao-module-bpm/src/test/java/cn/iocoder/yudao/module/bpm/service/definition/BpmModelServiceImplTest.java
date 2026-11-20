@@ -231,6 +231,7 @@ class BpmModelServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void deployModel_completeBpmnAndSavedForm_delegatesDeployment() {
         BpmModelMetaInfoVO metaInfo = validMetaInfo(Collections.singletonList(MANAGER_ID));
+        metaInfo.setStartUserIds(Collections.emptyList());
         givenModel(metaInfo);
         BpmnModel bpmnModel = bpmnModel(true, true);
         BpmFormDO form = new BpmFormDO();
@@ -269,23 +270,24 @@ class BpmModelServiceImplTest extends BaseMockitoUnitTest {
     private BpmnModel bpmnModel(boolean hasStartEvent, boolean hasEndEvent) {
         BpmnModel bpmnModel = new BpmnModel();
         org.flowable.bpmn.model.Process process = new org.flowable.bpmn.model.Process();
-        StartEvent startEvent = new StartEvent("start");
-        UserTask userTask = new UserTask("approve");
+        StartEvent startEvent = new StartEvent();
+        startEvent.setId("start");
+        UserTask userTask = new UserTask();
+        userTask.setId("approve");
         userTask.setName("审批");
-        EndEvent endEvent = new EndEvent("end");
+        EndEvent endEvent = new EndEvent();
+        endEvent.setId("end");
         if (hasStartEvent) {
             process.addFlowElement(startEvent);
-            SequenceFlow startToTask = new SequenceFlow("start-to-approve");
-            startToTask.setSourceRef(startEvent.getId());
-            startToTask.setTargetRef(userTask.getId());
+            SequenceFlow startToTask = new SequenceFlow(startEvent.getId(), userTask.getId());
+            startToTask.setId("start-to-approve");
             process.addFlowElement(startToTask);
         }
         process.addFlowElement(userTask);
         if (hasEndEvent) {
             process.addFlowElement(endEvent);
-            SequenceFlow taskToEnd = new SequenceFlow("approve-to-end");
-            taskToEnd.setSourceRef(userTask.getId());
-            taskToEnd.setTargetRef(endEvent.getId());
+            SequenceFlow taskToEnd = new SequenceFlow(userTask.getId(), endEvent.getId());
+            taskToEnd.setId("approve-to-end");
             process.addFlowElement(taskToEnd);
         }
         bpmnModel.addProcess(process);

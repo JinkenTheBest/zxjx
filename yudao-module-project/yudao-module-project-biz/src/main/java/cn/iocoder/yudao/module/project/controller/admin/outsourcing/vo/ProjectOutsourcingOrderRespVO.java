@@ -57,6 +57,7 @@ public class ProjectOutsourcingOrderRespVO implements cn.iocoder.yudao.module.pr
         private String materialNameSnapshot;
         private String specModelSnapshot;
         private String unitSnapshot;
+        @JsonSerialize(using = ToStringSerializer.class)
         private BigDecimal plannedQuantity;
         private BigDecimal cancelledQuantity;
         private String settlementBasis;
@@ -64,6 +65,10 @@ public class ProjectOutsourcingOrderRespVO implements cn.iocoder.yudao.module.pr
         private BigDecimal taxIncludedUnitPrice;
         private BigDecimal taxRate;
         private String remark;
+
+        public String getTaxIncludedUnitPriceText() {
+            return taxIncludedUnitPrice == null ? null : taxIncludedUnitPrice.toPlainString();
+        }
     }
 
 }

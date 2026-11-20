@@ -34,7 +34,7 @@ public class ProjectCustomerStatisticsService {
             // 沿用 project_base 的租户及项目数据权限；不连接成本明细，避免一项目被重复计数。
             projects = projectMapper.selectList(new LambdaQueryWrapperX<ProjectBaseDO>()
                     .select(ProjectBaseDO::getId, ProjectBaseDO::getCustomerId,
-                            ProjectBaseDO::getReceivedAmount, ProjectBaseDO::getTotalCostAmount)
+                            ProjectBaseDO::getContractAmount, ProjectBaseDO::getTotalCostAmount)
                     .in(ProjectBaseDO::getCustomerId, byId.keySet()));
         } catch (DataAccessException ex) {
             log.error("客户经营汇总查询失败：项目数据读取异常", ex);
@@ -51,7 +51,7 @@ public class ProjectCustomerStatisticsService {
             customer.setProjectCount(customer.getProjectCount() + 1);
             customer.setTotalCostAmount(customer.getTotalCostAmount().add(cost));
             customer.setProfitAmount(customer.getProfitAmount()
-                    .add(ProjectProfitCalculator.amount(project.getReceivedAmount(), cost)));
+                    .add(ProjectProfitCalculator.amount(project.getContractAmount(), cost)));
         }
     }
 

@@ -1,12 +1,12 @@
 <template>
   <section class="purchase-items">
     <header><h3>采购物料明细</h3><el-button v-if="!readonly" plain type="primary" @click="addProject">新增分组</el-button></header>
-    <p v-if="!readonly">选择项目或公司归属添加物料，申请阶段不填写单价，金额待采购定价。</p>
+    <p v-if="!readonly">{{ newManualMaterial ? '选择项目或公司归属后填写物料名称、规格型号、单位和数量，金额待采购定价。' : '选择项目或公司归属添加物料，申请阶段不填写单价，金额待采购定价。' }}</p>
     <el-empty v-if="!groups.length" description="请添加采购分组" :image-size="60" />
     <section v-for="group in groups" :key="group.key" class="purchase-group">
       <header class="purchase-group__header">
         <div class="purchase-group__project">
-          <span v-if="readonly" class="purchase-name" :title="group.projectName">{{ group.ownerType === 'COMPANY' ? '公司采购' : group.ownerType === 'PROJECT' ? group.projectName || '项目名称不可用' : '归属未设置' }}</span>
+          <span v-if="readonly" class="purchase-name" :title="group.projectName">{{ group.label }}</span>
           <template v-else>
             <el-select class="purchase-owner" :model-value="group.ownerType" placeholder="选择归属" @update:model-value="setOwner(group.indexes, $event)"><el-option label="项目采购" value="PROJECT" /><el-option label="公司采购" value="COMPANY" /></el-select>
             <ProjectSelect v-if="group.ownerType === 'PROJECT'" :model-value="group.projectId" @update:model-value="setProject(group.indexes, $event)" />
@@ -17,11 +17,28 @@
       </header>
       <el-table :data="group.rows" border>
         <el-table-column type="index" label="#" width="48" />
-        <el-table-column label="物料" min-width="190"><template #default="{ row }"><span v-if="readonly" class="purchase-name" :title="row.item.materialName">{{ row.item.materialName || '名称不可用' }}</span><MaterialSelect v-else :model-value="String(row.item.materialId || '')" @update:model-value="setMaterial(row.index, $event)" @change="fillPrice(row.index, $event)" /></template></el-table-column>
-        <el-table-column prop="item.specModel" label="规格型号" min-width="120" show-overflow-tooltip><template #default="{ row }">{{ row.item.specModel || '—' }}</template></el-table-column>
-        <el-table-column label="采购数量" min-width="125"><template #default="{ row }"><span v-if="readonly">{{ formatDecimalDisplay(row.item.qty) }} {{ row.item.unit }}</span><el-input v-else :model-value="row.item.qty" inputmode="numeric" maxlength="14" placeholder="正整数数量" @update:model-value="update(row.index, 'qty', $event)"><template #suffix><span v-if="row.item.unit" class="purchase-unit" :title="row.item.unit">{{ row.item.unit }}</span></template></el-input></template></el-table-column>
+        <el-table-column label="物料" min-width="190">
+          <template #default="{ row }">
+            <el-input v-if="canEditManualMaterial(row.item)" :model-value="row.item.materialName" :disabled="disabled" maxlength="200" placeholder="请输入物料名称" @update:model-value="update(row.index, 'materialName', $event)" />
+            <span v-else-if="readonly" class="purchase-name" :title="row.item.materialName">{{ row.item.materialName || '名称不可用' }}</span>
+            <MaterialSelect v-else :model-value="String(row.item.materialId || '')" @update:model-value="setMaterial(row.index, $event)" @change="fillPrice(row.index, $event)" />
+          </template>
+        </el-table-column>
+        <el-table-column prop="item.specModel" label="规格型号" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">
+            <el-input v-if="canEditManualMaterial(row.item)" :model-value="row.item.specModel" :disabled="disabled" maxlength="200" placeholder="请输入规格型号" @update:model-value="update(row.index, 'specModel', $event)" />
+            <span v-else>{{ row.item.specModel || '—' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="hasManualMaterial" label="单位" min-width="100">
+          <template #default="{ row }">
+            <el-input v-if="canEditManualMaterial(row.item)" :model-value="row.item.unit" :disabled="disabled" maxlength="32" placeholder="请输入单位" @update:model-value="update(row.index, 'unit', $event)" />
+            <span v-else>{{ row.item.unit || '—' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="采购数量" min-width="125"><template #default="{ row }"><span v-if="readonly">{{ formatDecimalDisplay(row.item.qty) }} {{ hasManualMaterial ? '' : row.item.unit }}</span><el-input v-else :model-value="row.item.qty" inputmode="numeric" maxlength="14" placeholder="正整数数量" @update:model-value="update(row.index, 'qty', $event)"><template #suffix><span v-if="!hasManualMaterial && row.item.unit" class="purchase-unit" :title="row.item.unit">{{ row.item.unit }}</span></template></el-input></template></el-table-column>
         <el-table-column v-if="readonly" label="单价（元）" min-width="130"><template #default="{ row }"><el-input v-if="pricing" :model-value="row.item.unitPrice" :disabled="disabled" inputmode="decimal" placeholder="正单价，最多八位" @update:model-value="update(row.index, 'unitPrice', $event)" /><span v-else>{{ row.item.unitPrice == null || row.item.unitPrice === '' ? '待采购定价' : row.item.unitPrice }}</span></template></el-table-column>
-        <el-table-column label="金额（元）" min-width="115"><template #default="{ row }">{{ lineAmount(row.item) }}</template></el-table-column>
+        <el-table-column label="金额（元）" min-width="115"><template #default="{ row }">{{ formatPurchaseLineAmount(row.item) }}</template></el-table-column>
         <el-table-column v-if="!readonly" label="操作" width="70"><template #default="{ row }"><el-button link type="danger" @click="remove([row.index])">删除</el-button></template></el-table-column>
       </el-table>
       <el-button v-if="!readonly" class="purchase-group__add" plain :disabled="!group.ownerType || (group.ownerType === 'PROJECT' && !group.projectId)" @click="addMaterial(group.ownerType, group.projectId)">新增物料</el-button>
@@ -36,28 +53,15 @@ import type { ProjectMaterialVO } from '@/api/project/material'
 import MaterialSelect from '@/components/MaterialSelect/index.vue'
 import ProjectSelect from '@/components/ProjectSelect/index.vue'
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
-import { purchaseAmount, purchaseLineCents, formatPurchaseCents } from './purchaseItems'
-const props = withDefaults(defineProps<{ modelValue: ProjectPlanPurchaseItem[]; readonly?: boolean; pricing?: boolean; disabled?: boolean; projectId?: string; projectName?: string }>(), { readonly: false })
+import { formatPurchaseLineAmount, groupPurchaseItems, purchaseAmount } from './purchaseItems'
+const props = withDefaults(defineProps<{ modelValue: ProjectPlanPurchaseItem[]; readonly?: boolean; pricing?: boolean; disabled?: boolean; newManualMaterial?: boolean; projectId?: string; projectName?: string }>(), { readonly: false })
 const emit = defineEmits<{ 'update:modelValue': [items: ProjectPlanPurchaseItem[]] }>()
+const hasManualMaterial = computed(() => props.modelValue.some(item => item.manualMaterial === true))
+const canEditManualMaterial = (item: ProjectPlanPurchaseItem) => item.manualMaterial === true && (!props.readonly || props.pricing)
 let emptyGroupSequence = 0
-type DraftItem = ProjectPlanPurchaseItem & { _groupKey?: string }
-const groups = computed(() => {
-  const grouped = new Map<string, { key: string; ownerType?: 'PROJECT' | 'COMPANY'; projectId?: string; projectName?: string; indexes: number[]; items: ProjectPlanPurchaseItem[]; rows: { item: ProjectPlanPurchaseItem; index: number }[] }>()
-  props.modelValue.forEach((item, index) => {
-    const projectId = item.projectId == null ? undefined : String(item.projectId)
-    const key = item.ownerType === 'COMPANY' ? 'company' : item.ownerType === 'PROJECT' && projectId ? `project-${projectId}` : (item as DraftItem)._groupKey || `empty-${index}`
-    if (!grouped.has(key)) grouped.set(key, { key, ownerType: item.ownerType, projectId, projectName: item.projectName, indexes: [], items: [], rows: [] })
-    const group = grouped.get(key)!
-    group.indexes.push(index); group.items.push(item); group.rows.push({ item, index })
-  })
-  return [...grouped.values()]
-})
-const lineAmount = (item: ProjectPlanPurchaseItem) => {
-  const cents = purchaseLineCents(item)
-  return cents === undefined ? '待采购定价' : formatPurchaseCents(cents)
-}
+const groups = computed(() => groupPurchaseItems(props.modelValue))
 const addProject = () => addMaterial()
-const addMaterial = (ownerType?: 'PROJECT' | 'COMPANY', projectId?: string) => emit('update:modelValue', [...props.modelValue, { ownerType, projectId: ownerType === 'PROJECT' ? projectId : undefined, materialId: '', qty: '' }])
+const addMaterial = (ownerType?: 'PROJECT' | 'COMPANY', projectId?: string) => emit('update:modelValue', [...props.modelValue, { ownerType, projectId: ownerType === 'PROJECT' ? projectId : undefined, manualMaterial: props.newManualMaterial, qty: '' }])
 const setOwner = (indexes: number[], ownerType: 'PROJECT' | 'COMPANY') => {
   const emptyKey = `group-${++emptyGroupSequence}`
   emit('update:modelValue', props.modelValue.map((item, index) => indexes.includes(index) ? { ...item, ownerType, projectId: undefined, projectName: undefined, _groupKey: emptyKey } : item))
@@ -67,7 +71,7 @@ const setProject = (indexes: number[], projectId?: string) => {
   const emptyKey = `group-${++emptyGroupSequence}`
   emit('update:modelValue', props.modelValue.map((item, index) => indexes.includes(index) ? { ...item, projectId: projectId || '', projectName: undefined, _groupKey: emptyKey } : item))
 }
-const update = (index: number, key: 'qty' | 'unitPrice', value: string) => emit('update:modelValue', props.modelValue.map((item, i) => i === index ? { ...item, [key]: value } : item))
+const update = (index: number, key: 'qty' | 'unitPrice' | 'materialName' | 'specModel' | 'unit', value: string) => emit('update:modelValue', props.modelValue.map((item, i) => i === index ? { ...item, [key]: value } : item))
 const pendingPrices = new WeakSet<ProjectPlanPurchaseItem>()
 const setMaterial = (index: number, value: string) => {
   const items = props.modelValue.map((item, i) => {

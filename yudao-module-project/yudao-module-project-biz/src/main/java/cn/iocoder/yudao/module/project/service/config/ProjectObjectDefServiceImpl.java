@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.config.ProjectObjectDefDO;
 import cn.iocoder.yudao.module.project.dal.mysql.config.ProjectObjectDefMapper;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
+import cn.iocoder.yudao.module.project.service.stockcost.ProjectStockCostAdjustmentProcessGate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -34,6 +35,8 @@ public class ProjectObjectDefServiceImpl implements ProjectObjectDefService {
     @Resource
     private ProjectPurchaseProcessGate purchaseProcessGate;
     @Resource
+    private ProjectStockCostAdjustmentProcessGate stockCostProcessGate;
+    @Resource
     private ProjectOperationLogService projectOperationLogService;
 
     @Override
@@ -41,7 +44,7 @@ public class ProjectObjectDefServiceImpl implements ProjectObjectDefService {
         validateObjectCodeUnique(null, createReqVO.getObjectCode());
         ProjectObjectDefDO objectDef = BeanUtils.toBean(createReqVO, ProjectObjectDefDO.class);
         applyDefaults(objectDef);
-        purchaseProcessGate.validateBinding(objectDef);
+        validateProcessBinding(objectDef);
         projectObjectDefMapper.insert(objectDef);
         return objectDef.getId();
     }
@@ -53,7 +56,7 @@ public class ProjectObjectDefServiceImpl implements ProjectObjectDefService {
         validateObjectCodeUnique(updateReqVO.getId(), updateReqVO.getObjectCode());
         ProjectObjectDefDO updateObj = BeanUtils.toBean(updateReqVO, ProjectObjectDefDO.class);
         applyDefaults(updateObj);
-        purchaseProcessGate.validateBinding(updateObj);
+        validateProcessBinding(updateObj);
         int updatedRows = projectObjectDefMapper.updateById(updateObj);
         if (updatedRows != 1) {
             throw persistenceWriteFailure("updateObjectDef", updatedRows);
@@ -125,6 +128,14 @@ public class ProjectObjectDefServiceImpl implements ProjectObjectDefService {
         }
         if (objectDef.getStatus() == null) {
             objectDef.setStatus(0);
+        }
+    }
+
+    private void validateProcessBinding(ProjectObjectDefDO objectDef) {
+        purchaseProcessGate.validateBinding(objectDef);
+        if (ProjectStockCostAdjustmentProcessGate.OBJECT.equals(objectDef.getObjectCode())
+                && Boolean.TRUE.equals(objectDef.getEnableProcess())) {
+            stockCostProcessGate.definition(objectDef.getDefaultProcessKey());
         }
     }
 

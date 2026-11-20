@@ -2,14 +2,18 @@ package cn.iocoder.yudao.module.project.controller.admin.material;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import cn.iocoder.yudao.framework.common.biz.infra.logger.ApiErrorLogCommonApi;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.framework.web.core.handler.GlobalExceptionHandler;
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialPageReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialSaveReqVO;
+import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialSafeStockReqVO;
+import cn.iocoder.yudao.module.project.controller.admin.warehouse.vo.ProjectWarehouseStockRespVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 import cn.iocoder.yudao.module.project.service.material.ProjectMaterialService;
 import org.junit.jupiter.api.Test;
@@ -17,7 +21,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.ArgumentCaptor;
+import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.math.BigDecimal;
 import java.util.Collections;
@@ -27,9 +34,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class ProjectMaterialControllerTest extends BaseMockitoUnitTest {
 
@@ -62,6 +73,38 @@ class ProjectMaterialControllerTest extends BaseMockitoUnitTest {
         assertTrue(result.isSuccess());
         assertEquals(Boolean.TRUE, result.getData());
         verify(projectMaterialService).updateMaterial(eq(updateReqVO));
+    }
+
+    @Test
+    void safetyStockEndpointKeepsMaterialEditPermissionAndAcceptsWholeNumbersIncludingZero() throws Exception {
+        PreAuthorize permission = ProjectMaterialController.class.getMethod("updateSafeStock",
+                ProjectMaterialSafeStockReqVO.class).getAnnotation(PreAuthorize.class);
+        assertEquals("@ss.hasPermission('project:material:update')", permission.value());
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(projectMaterialController).build();
+        for (String value : new String[]{"0", "99999999999999"}) {
+            mvc.perform(put("/project/material/update-safe-stock").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"id\":\"9007199254740993\",\"safeStock\":\"" + value + "\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0))
+                    .andExpect(jsonPath("$.data").value(true));
+            verify(projectMaterialService).updateSafeStock(9007199254740993L, new BigDecimal(value));
+        }
+        ProjectWarehouseStockRespVO row = new ProjectWarehouseStockRespVO();
+        row.setSafeStock(new BigDecimal("99999999999999.9999"));
+        assertEquals("99999999999999.9999",
+                objectMapper.readTree(objectMapper.writeValueAsString(row)).get("safeStock").textValue());
+    }
+
+    @Test
+    void safetyStockEndpointRejectsInvalidThresholdsBeforeService() throws Exception {
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(projectMaterialController)
+                .setControllerAdvice(new GlobalExceptionHandler("material-safe-stock-test",
+                        mock(ApiErrorLogCommonApi.class))).build();
+        for (String value : new String[]{"null", "\"-1\"", "\"100000000000000\"", "\"1.25\""}) {
+            mvc.perform(put("/project/material/update-safe-stock").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"id\":\"10\",\"safeStock\":" + value + "}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(400));
+        }
+        org.mockito.Mockito.verifyNoInteractions(projectMaterialService);
     }
 
     @Test

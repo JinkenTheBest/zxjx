@@ -25,6 +25,9 @@ import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignReques
 import java.net.URI;
 import java.net.URL;
 import java.time.Duration;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_STORAGE_CREDENTIAL_REJECTED;
@@ -38,6 +41,9 @@ import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_STORAG
 public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
 
     private static final Duration EXPIRATION_DEFAULT = Duration.ofHours(24);
+    private static final Pattern ALIYUN_REGIONAL_ENDPOINT = Pattern.compile(
+            "(?:s3\\.)?oss-([a-z]{2}(?:-[a-z0-9]+)+?)(?:-internal)?\\."
+                    + Pattern.quote(S3FileClientConfig.ENDPOINT_ALIYUN));
 
     private S3Client client;
     private S3Presigner presigner;
@@ -213,20 +219,16 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
         }
 
         // 2.1 尝试从 endpoint 中解析 region
-        String endpoint = config.getEndpoint();
-        if (StrUtil.isEmpty(endpoint)) {
+        if (StrUtil.isEmpty(config.getEndpoint())) {
             return "us-east-1";
         }
 
-        // 2.2 移除协议头（http:// 或 https://）
-        String host = endpoint;
-        if (HttpUtil.isHttp(endpoint) || HttpUtil.isHttps(endpoint)) {
-            try {
-                host = URI.create(endpoint).getHost();
-            } catch (Exception e) {
-                // 解析失败，使用默认值
-                return "us-east-1";
-            }
+        // 2.2 先补全协议，再取不带端口的主机名
+        String host;
+        try {
+            host = URI.create(buildEndpoint()).getHost();
+        } catch (IllegalArgumentException e) {
+            return "us-east-1";
         }
         if (StrUtil.isEmpty(host)) {
             return "us-east-1";
@@ -244,15 +246,10 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
             // s3.amazonaws.com 或 s3-accelerate.amazonaws.com 使用默认值
             return "us-east-1";
         }
-        // 3.2 阿里云 OSS 格式：oss-cn-beijing.aliyuncs.com
-        if (host.contains(S3FileClientConfig.ENDPOINT_ALIYUN)) {
-            // 匹配 oss-{region}.aliyuncs.com 格式
-            if (host.startsWith("oss-") && host.contains("." + S3FileClientConfig.ENDPOINT_ALIYUN)) {
-                String regionPart = host.substring(4, host.indexOf("." + S3FileClientConfig.ENDPOINT_ALIYUN));
-                if (StrUtil.isNotEmpty(regionPart)) {
-                    return regionPart;
-                }
-            }
+        // 3.2 阿里云 OSS 和 S3 兼容 Endpoint 的内网后缀不属于签名区域
+        Matcher aliyunEndpoint = ALIYUN_REGIONAL_ENDPOINT.matcher(host.toLowerCase(Locale.ROOT));
+        if (aliyunEndpoint.matches()) {
+            return aliyunEndpoint.group(1);
         }
         // 3.3 腾讯云 COS 格式：cos.ap-shanghai.myqcloud.com
         if (host.contains(S3FileClientConfig.ENDPOINT_TENCENT)) {

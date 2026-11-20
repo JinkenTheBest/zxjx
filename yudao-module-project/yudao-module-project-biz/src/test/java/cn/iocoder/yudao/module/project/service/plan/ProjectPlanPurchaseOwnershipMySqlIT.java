@@ -60,28 +60,31 @@ class ProjectPlanPurchaseOwnershipMySqlIT extends BaseDbUnitTest {
     @AfterEach void clear() { TenantContextHolder.clear(); }
 
     @Test void mixedRowsPersistAndReadAndSubmitWithoutHeaderProject() {
+        seedLegacyDraft();
         replace(Arrays.asList(item("PROJECT", projectA), item("PROJECT", projectB), item("COMPANY", null)));
         List<ProjectPlanPurchaseItemVO> result = service.getItems(planId);
         assertEquals(3, result.size());
         assertEquals(Arrays.asList("PROJECT", "PROJECT", "COMPANY"), Arrays.asList(result.get(0).getOwnerType(), result.get(1).getOwnerType(), result.get(2).getOwnerType()));
         assertNull(result.get(2).getProjectId()); assertEquals("档案规格-A", result.get(2).getSpecModel());
-        assertDoesNotThrow(() -> service.validateForSubmit(planId, "purchase")); assertTrue(result.stream().allMatch(row -> row.getUnitPrice() == null));
+        assertDoesNotThrow(() -> service.validateForSubmit(planId, "purchase", false)); assertTrue(result.stream().allMatch(row -> row.getUnitPrice() == null));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM project_plan_purchase_item WHERE plan_approval_id=? AND owner_type='COMPANY' AND project_id IS NULL AND tenant_id=? AND deleted=0", Integer.class, planId, TENANT));
         replace(Collections.singletonList(item("COMPANY", null)));
-        assertEquals(1, service.getItems(planId).size()); assertDoesNotThrow(() -> service.validateForSubmit(planId, "purchase"));
+        assertEquals(1, service.getItems(planId).size()); assertDoesNotThrow(() -> service.validateForSubmit(planId, "purchase", false));
     }
 
     @Test void invalidReplacementLeavesExistingRowsAndInvalidPersistedOwnershipBlocksSubmit() {
+        seedLegacyDraft();
         replace(Collections.singletonList(item("PROJECT", projectA)));
         Long originalId = service.getItems(planId).get(0).getId();
         assertThrows(ServiceException.class, () -> replace(Collections.singletonList(item("COMPANY", projectA))));
         assertEquals(originalId, service.getItems(planId).get(0).getId());
         jdbc.update("UPDATE project_plan_purchase_item SET owner_type=NULL WHERE id=?", originalId);
-        assertThrows(ServiceException.class, () -> service.validateForSubmit(planId, "purchase"));
+        assertThrows(ServiceException.class, () -> service.validateForSubmit(planId, "purchase", false));
         assertNull(service.getItems(planId).get(0).getOwnerType());
     }
 
-    @Test void specificationAlwaysComesFromMaterialArchive() {
+    @Test void legacySpecificationComesFromMaterialArchive() {
+        seedLegacyDraft();
         ProjectPlanPurchaseItemVO item = item("COMPANY", null); item.setSpecModel("客户端伪造");
         replace(Collections.singletonList(item));
         assertEquals("档案规格-A", item.getSpecModel());
@@ -91,9 +94,9 @@ class ProjectPlanPurchaseOwnershipMySqlIT extends BaseDbUnitTest {
 
     @Test void rejectsOtherTenantAndDeletedProjectsWithoutWritingRows() {
         jdbc.update("UPDATE project_base SET tenant_id=? WHERE id=?", TENANT + 1, projectA);
-        assertThrows(ServiceException.class, () -> replace(Collections.singletonList(item("PROJECT", projectA))));
+        assertThrows(ServiceException.class, () -> replace(Collections.singletonList(manualItem(projectA)), true));
         jdbc.update("UPDATE project_base SET deleted=1 WHERE id=?", projectB);
-        assertThrows(ServiceException.class, () -> replace(Collections.singletonList(item("PROJECT", projectB))));
+        assertThrows(ServiceException.class, () -> replace(Collections.singletonList(manualItem(projectB)), true));
         assertEquals(0, service.getItems(planId).size());
     }
 
@@ -111,8 +114,30 @@ class ProjectPlanPurchaseOwnershipMySqlIT extends BaseDbUnitTest {
     }
 
     private void replace(List<ProjectPlanPurchaseItemVO> items) {
-        new TransactionTemplate(transactionManager).execute(status -> { service.replaceItems(planId, "purchase", items); return null; });
+        replace(items, false);
     }
+
+    private void replace(List<ProjectPlanPurchaseItemVO> items, boolean manualMaterial) {
+        new TransactionTemplate(transactionManager).execute(status -> {
+            service.replaceItems(planId, "purchase", items, manualMaterial);
+            return null;
+        });
+    }
+
+    private void seedLegacyDraft() {
+        jdbc.update("INSERT INTO project_plan_purchase_item(plan_approval_id,material_id,owner_type,qty,tenant_id) VALUES(?,?,'COMPANY',1,?)",
+                planId, materialId, TENANT);
+    }
+
+    private ProjectPlanPurchaseItemVO manualItem(Long projectId) {
+        ProjectPlanPurchaseItemVO item = item("PROJECT", projectId);
+        item.setMaterialId(null);
+        item.setMaterialName("归属测试物料");
+        item.setSpecModel("手填规格");
+        item.setUnit("件");
+        return item;
+    }
+
     private ProjectPlanPurchaseItemVO item(String type, Long projectId) {
         ProjectPlanPurchaseItemVO item = new ProjectPlanPurchaseItemVO(); item.setOwnerType(type); item.setProjectId(projectId);
         item.setMaterialId(materialId); item.setQty(new BigDecimal("2")); item.setUnitPrice(null); return item;

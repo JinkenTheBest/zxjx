@@ -94,8 +94,14 @@ public class ProjectAcceptanceApplicationController {
     @Operation(summary = "获得验收申请")
     @Parameter(name = "id", description = "验收申请 ID", required = true, example = "1024")
     public CommonResult<ProjectAcceptanceApplicationRespVO> get(@RequestParam("id") Long id) {
-        return success(projectNameAssembler.fill(qualityResponseAssembler.fillApplication(
-                BeanUtils.toBean(applicationService.validateApplication(id), ProjectAcceptanceApplicationRespVO.class))));
+        return success(assembleApplication(id));
+    }
+
+    @GetMapping("/h5-get")
+    @PreAuthorize("@ss.hasPermission('project:acceptance-application:h5-query')")
+    @Operation(summary = "H5 获得验收申请")
+    public CommonResult<ProjectAcceptanceApplicationRespVO> h5Get(@RequestParam("id") Long id) {
+        return success(assembleApplication(id));
     }
 
     @GetMapping("/page")
@@ -103,9 +109,15 @@ public class ProjectAcceptanceApplicationController {
     @Operation(summary = "获得验收申请分页")
     public CommonResult<PageResult<ProjectAcceptanceApplicationRespVO>> page(
             @Valid ProjectAcceptanceApplicationPageReqVO pageReqVO) {
-        PageResult<ProjectAcceptanceApplicationDO> pageResult = applicationService.getApplicationPage(pageReqVO);
-        return success(projectNameAssembler.fill(qualityResponseAssembler.fillApplication(
-                BeanUtils.toBean(pageResult, ProjectAcceptanceApplicationRespVO.class))));
+        return success(assembleApplicationPage(applicationService.getApplicationPage(pageReqVO)));
+    }
+
+    @GetMapping("/h5-page")
+    @PreAuthorize("@ss.hasPermission('project:acceptance-application:h5-query')")
+    @Operation(summary = "H5 获得验收申请分页")
+    public CommonResult<PageResult<ProjectAcceptanceApplicationRespVO>> h5Page(
+            @Valid ProjectAcceptanceApplicationPageReqVO pageReqVO) {
+        return success(assembleApplicationPage(applicationService.getApplicationPage(pageReqVO)));
     }
 
     @GetMapping("/my-page")
@@ -113,9 +125,7 @@ public class ProjectAcceptanceApplicationController {
     @Operation(summary = "获得本人验收申请分页")
     public CommonResult<PageResult<ProjectAcceptanceApplicationRespVO>> myPage(
             @Valid ProjectAcceptanceApplicationPageReqVO pageReqVO) {
-        PageResult<ProjectAcceptanceApplicationDO> pageResult = applicationService.getMyApplicationPage(pageReqVO);
-        return success(projectNameAssembler.fill(qualityResponseAssembler.fillApplication(
-                BeanUtils.toBean(pageResult, ProjectAcceptanceApplicationRespVO.class))));
+        return success(assembleApplicationPage(applicationService.getMyApplicationPage(pageReqVO)));
     }
 
     @GetMapping("/reinspection-option-list")
@@ -135,6 +145,17 @@ public class ProjectAcceptanceApplicationController {
         projectNameAssembler.fill(responses);
         qualityResponseAssembler.fillReinspectionOptions(responses);
         return success(responses);
+    }
+
+    private ProjectAcceptanceApplicationRespVO assembleApplication(Long id) {
+        return projectNameAssembler.fill(qualityResponseAssembler.fillApplication(
+                BeanUtils.toBean(applicationService.validateApplication(id), ProjectAcceptanceApplicationRespVO.class)));
+    }
+
+    private PageResult<ProjectAcceptanceApplicationRespVO> assembleApplicationPage(
+            PageResult<ProjectAcceptanceApplicationDO> applications) {
+        return projectNameAssembler.fill(qualityResponseAssembler.fillApplication(
+                BeanUtils.toBean(applications, ProjectAcceptanceApplicationRespVO.class)));
     }
 
 }

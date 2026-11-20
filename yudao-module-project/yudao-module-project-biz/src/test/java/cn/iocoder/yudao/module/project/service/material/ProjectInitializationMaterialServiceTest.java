@@ -54,6 +54,41 @@ class ProjectInitializationMaterialServiceTest extends BaseMockitoUnitTest {
         assertSame(locked,service.resolve(request,1L,30L));
         verify(mapper,never()).insertIdentity(anyLong(),anyString(),anyString(),anyString(),anyString(),anyString());
     }
+    @Test void purchaseReusesExactExistingIdentityWithoutChangingArchive() {
+        ProjectMaterialDO existing=material(20L);
+        when(mapper.findIdentity(1L,"成品甲","规格甲","件")).thenReturn(Collections.singletonList(existing));
+
+        assertSame(existing,service.resolveForPurchase("成品甲","规格甲","件",1L,30L));
+
+        verify(mapper,never()).insertIdentity(anyLong(),anyString(),anyString(),anyString(),anyString(),anyString());
+        verifyNoInteractions(stock);
+    }
+    @Test void purchaseCreatesArchiveUsingApprovedUnitWhenNoExactMatchExists() {
+        ProjectMaterialDO expected=material(21L);
+        expected.setUnit("套");
+        when(mapper.findIdentity(1L,"成品甲","规格甲","套")).thenReturn(Collections.emptyList());
+        when(mapper.lockCode(eq(1L),anyString())).thenReturn(expected);
+
+        assertSame(expected,service.resolveForPurchase("成品甲","规格甲","套",1L,30L));
+
+        verify(mapper).insertIdentity(eq(1L),matches("[0-9a-f]{64}"),eq("成品甲"),eq("规格甲"),eq("套"),eq("30"));
+        verifyNoInteractions(stock);
+    }
+
+    @Test void purchaseCreatesFreshArchiveWhenOriginalCodeBelongsToRenamedMaterial() {
+        when(mapper.findIdentity(1L,"成品甲","规格甲","件")).thenReturn(Collections.emptyList());
+        ProjectMaterialDO renamed=material(20L);
+        renamed.setMaterialName("已改名");
+        ProjectMaterialDO expected=material(21L);
+        when(mapper.lockCode(eq(1L),anyString())).thenReturn(renamed,expected);
+
+        assertSame(expected,service.resolveForPurchase("成品甲","规格甲","件",1L,30L));
+
+        org.mockito.ArgumentCaptor<String> codes=org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(mapper,times(2)).insertIdentity(eq(1L),codes.capture(),eq("成品甲"),eq("规格甲"),eq("件"),eq("30"));
+        assertNotEquals(codes.getAllValues().get(0),codes.getAllValues().get(1));
+        assertEquals("已改名",renamed.getMaterialName());
+    }
     @Test void newlyCreatedArchiveAlsoRejectsDifferentLockedIdentity() {
         when(mapper.findIdentity(1L,"成品甲","规格甲","件")).thenReturn(Collections.emptyList());
         when(mapper.lockCode(eq(1L),anyString())).thenReturn(material(20L));

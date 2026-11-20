@@ -15,12 +15,14 @@ import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectDeliverySignoffStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectOutboundStatusEnum;
+import cn.iocoder.yudao.module.project.enums.ProjectTypeEnum;
 import cn.iocoder.yudao.module.project.service.config.ProjectCustomIndexService;
 import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleService;
 import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleTransitionReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
@@ -69,7 +71,7 @@ public class ProjectDeliverySignoffServiceImpl implements ProjectDeliverySignoff
         validateCreateSignoff(operatorUserId, createReqVO);
         validateSignoffNoUnique(createReqVO.getSignoffNo());
         ProjectBaseDO project = validateProjectExists(createReqVO.getProjectId());
-        validateProjectDelivered(project);
+        validateProjectCanSignoff(project);
         ProjectProductOutboundDO outbound = validateOutbound(createReqVO);
         validateOutboundSignable(outbound);
         normalizeAndValidateDates(createReqVO, outbound);
@@ -95,7 +97,7 @@ public class ProjectDeliverySignoffServiceImpl implements ProjectDeliverySignoff
         ProjectDeliverySignoffDO initial = validateSignoffExists(updateReqVO.getId());
         validateSignoffBelongsToRequest(initial, updateReqVO.getProjectId(), updateReqVO.getOutboundId());
         ProjectBaseDO project = validateProjectExists(initial.getProjectId());
-        validateProjectDelivered(project);
+        validateProjectCanSignoff(project);
         ProjectDeliverySignoffDO existing = lockSignoffForMutation(updateReqVO.getId(), initial);
         validateSignoffBelongsToRequest(existing, updateReqVO.getProjectId(), updateReqVO.getOutboundId());
         validatePendingSignoff(existing);
@@ -115,7 +117,7 @@ public class ProjectDeliverySignoffServiceImpl implements ProjectDeliverySignoff
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void confirmSignoff(Long operatorUserId, Long id, String reason) {
         validateOperatorUserId(operatorUserId);
         ProjectDeliverySignoffDO initial = validateSignoffExists(id);
@@ -128,7 +130,7 @@ public class ProjectDeliverySignoffServiceImpl implements ProjectDeliverySignoff
             return;
         }
         validatePendingSignoff(existing);
-        validateProjectDelivered(project);
+        validateProjectCanSignoff(project);
         ProjectProductOutboundDO outbound = validateOutboundForSignoff(existing);
         ProjectDeliverySignoffSaveReqVO signoffReq = BeanUtils.toBean(existing,
                 ProjectDeliverySignoffSaveReqVO.class);
@@ -142,21 +144,21 @@ public class ProjectDeliverySignoffServiceImpl implements ProjectDeliverySignoff
         requireSingleAffectedRow("客户签收记录确认", projectDeliverySignoffMapper.updateById(confirmed));
         LocalDateTime signoffTime = LocalDateTime.now();
         updateOutboundSignoff(outbound.getId(), signoffReq, signoffTime);
-        boolean allEffectiveOutboundsSigned = projectProductOutboundMapper
+        boolean projectAdvancedToWarranty = isProjectDelivered(project) && projectProductOutboundMapper
                 .selectListByProjectIdAndStatus(project.getId(), Arrays.asList(
                         ProjectOutboundStatusEnum.CONFIRMED.getStatus(),
                         ProjectOutboundStatusEnum.DELIVERED.getStatus()))
                 .isEmpty();
-        if (allEffectiveOutboundsSigned) {
+        if (projectAdvancedToWarranty) {
             updateProjectWarranty(project.getId(), signoffReq);
         }
         projectCustomIndexService.refreshIndex(OBJECT_CODE, id, confirmed.getCustomData());
-        if (allEffectiveOutboundsSigned) {
+        if (projectAdvancedToWarranty) {
             advanceProjectWarranty(project.getId(), operatorUserId, reason);
         }
         createTransitionOperationLog(operatorUserId, id, project.getId(), "delivery_signoff_confirm", "确认客户签收",
                 reason, beforeSnapshot, buildAfterSnapshot(signoffReq, project, outbound, confirmed, signoffTime,
-                        allEffectiveOutboundsSigned));
+                        projectAdvancedToWarranty));
     }
 
     @Override
@@ -174,7 +176,7 @@ public class ProjectDeliverySignoffServiceImpl implements ProjectDeliverySignoff
             return;
         }
         validatePendingSignoff(existing);
-        validateProjectDelivered(project);
+        validateProjectCanSignoff(project);
         ProjectProductOutboundDO outbound = validateOutboundForSignoff(existing);
         Map<String, Object> beforeSnapshot = buildSignoffSnapshot(existing, project, outbound);
         ProjectDeliverySignoffDO cancelled = BeanUtils.toBean(existing, ProjectDeliverySignoffDO.class);
@@ -300,10 +302,18 @@ public class ProjectDeliverySignoffServiceImpl implements ProjectDeliverySignoff
         return project;
     }
 
-    private void validateProjectDelivered(ProjectBaseDO project) {
-        if (ObjectUtil.notEqual(ProjectMainStatusEnum.DELIVERED.getStatus(), project.getStatus())) {
+    private void validateProjectCanSignoff(ProjectBaseDO project) {
+        boolean repairInDelivery = ProjectTypeEnum.REPAIR.getType().equals(project.getProjectType())
+                && StrUtil.equalsAny(project.getStatus(), ProjectMainStatusEnum.PENDING_ACCEPTANCE.getStatus(),
+                        ProjectMainStatusEnum.REWORKING.getStatus(), ProjectMainStatusEnum.PARTIAL_INBOUND.getStatus(),
+                        ProjectMainStatusEnum.PARTIAL_OUTBOUND.getStatus());
+        if (!isProjectDelivered(project) && !repairInDelivery) {
             throw exception(PROJECT_STATUS_PRECONDITION_FAILED);
         }
+    }
+
+    private boolean isProjectDelivered(ProjectBaseDO project) {
+        return ProjectMainStatusEnum.DELIVERED.getStatus().equals(project.getStatus());
     }
 
     private ProjectProductOutboundDO validateOutbound(ProjectDeliverySignoffSaveReqVO createReqVO) {

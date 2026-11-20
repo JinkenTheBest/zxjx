@@ -193,7 +193,7 @@ CREATE TABLE IF NOT EXISTS project_base (
   received_amount DECIMAL(18,2) NOT NULL DEFAULT 0 COMMENT '已收金额',
   total_cost_amount DECIMAL(18,2) NOT NULL DEFAULT 0 COMMENT '总成本',
   profit_amount DECIMAL(18,2) NOT NULL DEFAULT 0 COMMENT '利润',
-  profit_rate DECIMAL(8,4) NOT NULL DEFAULT 0 COMMENT '利润率',
+  profit_rate DECIMAL(22,4) NOT NULL DEFAULT 0 COMMENT '利润率',
   progress_percent DECIMAL(8,4) NOT NULL DEFAULT 0 COMMENT '项目进度',
   start_date DATE NULL COMMENT '开工日期',
   return_to_factory_date DATE NULL COMMENT '回厂日期',

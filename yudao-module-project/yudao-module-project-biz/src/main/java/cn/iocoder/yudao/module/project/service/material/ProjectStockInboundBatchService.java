@@ -84,7 +84,7 @@ public class ProjectStockInboundBatchService {
                             .purchasePlanItemId(source.getPurchasePlanItemId()).stockLedgerId(ledger.getId())
                             .warehouseId(warehouseId).warehouseCode(source.getWarehouseCode()).warehouseName(ledger.getWarehouseName())
                             .materialId(source.getMaterialId()).materialCode(material.getMaterialCode()).materialName(source.getMaterialName())
-                            .specModel(purchase ? material.getSpecModel() : source.getSpecModel()).unit(source.getUnit())
+                            .specModel(purchase && source.getSpecModel() == null ? material.getSpecModel() : source.getSpecModel()).unit(source.getUnit())
                             // 单据入库日期才是FIFO时间；系统确认时间保留在关联原单供审计。
                             .inboundTime(source.getInboundDate().atStartOfDay()).inboundQty(source.getQty()).remainingQty(source.getQty())
                             .originalUnitPrice(source.getUnitPrice()).effectiveUnitPrice(source.getUnitPrice()).priceVersion(0).build();

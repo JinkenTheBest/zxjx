@@ -45,6 +45,14 @@ export const ProjectMaterialApi = {
     return await request.put<boolean>({ url: '/project/material/update', data })
   },
 
+  updateSafeStock: (id: string, safeStock: string) => {
+    return request.put<boolean>({
+      url: '/project/material/update-safe-stock',
+      data: { id, safeStock },
+      suppressBusinessError: true
+    })
+  },
+
   deleteMaterial: async (id: string, reason: string) => {
     return await request.delete<boolean>({
       url: '/project/material/delete',

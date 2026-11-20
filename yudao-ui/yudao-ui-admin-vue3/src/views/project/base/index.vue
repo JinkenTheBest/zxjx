@@ -128,7 +128,7 @@
           <div class="project-base-detail__summary">
             <article><span>项目金额</span><strong>{{ formatDecimalDisplay(detail.contractAmount, '-') }}</strong><small>元</small></article>
             <article><span>验收进度</span><strong>{{ formatDecimalDisplay(detail.acceptanceProgressPercent, '—') }}%</strong><small>{{ getProjectStatusLabel(detail.status) }}</small></article>
-            <article><span>回款利润</span><strong>{{ formatDecimalDisplay(detail.profitAmount, '-') }}</strong><small>利润率 {{ detail.profitRate == null || detail.profitRate === '' ? '-' : `${formatDecimalDisplay(detail.profitRate, '-', 2)}%` }} · 已收金额减总成本</small></article>
+            <article><span>项目利润</span><strong>{{ formatDecimalDisplay(detail.profitAmount, '—') }}</strong><small>毛利率 {{ formatProfitRate(detail.profitRate) }} · 项目金额减总成本</small></article>
           </div>
           <section class="project-base-detail__section">
             <header><Icon icon="ep:document" /><h3>项目基础信息</h3></header>
@@ -148,7 +148,6 @@
           <section class="project-base-detail__section">
             <header><Icon icon="ep:trend-charts" /><h3>经营与计划</h3></header>
             <dl class="project-base-detail-grid">
-              <div><dt>已收金额</dt><dd>{{ formatDecimalDisplay(detail.receivedAmount, '-') }}</dd></div>
               <div><dt>总成本</dt><dd>{{ formatDecimalDisplay(detail.totalCostAmount, '-') }}</dd></div>
               <div><dt>开工日期</dt><dd>{{ formatDate(detail.startDate) }}</dd></div>
               <div><dt>回厂日期</dt><dd>{{ formatDate(detail.returnToFactoryDate) }}</dd></div>
@@ -203,10 +202,11 @@
             <el-form-item :error="fieldErrors.projectName" label="项目名称" prop="projectName" required>
               <el-input v-model="createForm.projectName" data-field="projectName" maxlength="100" placeholder="请输入项目名称" show-word-limit />
             </el-form-item>
-            <el-form-item :error="fieldErrors.projectType" label="项目类型" prop="projectType" required>
-              <el-select v-model="createForm.projectType" data-field="projectType" placeholder="请选择维修或制作">
+            <el-form-item :error="fieldErrors.projectType" label="项目类型" :prop="isCreating ? 'projectType' : undefined" :required="isCreating">
+              <el-select v-if="isCreating" v-model="createForm.projectType" data-field="projectType" placeholder="请选择维修或制作">
                 <el-option label="维修" value="REPAIR" /><el-option label="制作" value="PROCESS" />
               </el-select>
+              <el-input v-else :model-value="getProjectTypeLabel(createForm.projectType)" readonly title="项目创建后不可修改类型" data-field="projectType" />
             </el-form-item>
             <el-form-item label="客户" prop="customerId" required :error="fieldErrors.customerId">
               <el-select v-model="createForm.customerId" data-field="customerId" filterable clearable :loading="customersLoading" placeholder="请选择客户" class="!w-full">
@@ -220,8 +220,9 @@
               <el-input v-model="createForm.specModel" data-field="specModel" maxlength="100" placeholder="请输入规格型号" />
             </el-form-item>
             <div class="project-base-form-grid project-base-form-grid--quantity">
-              <el-form-item :error="fieldErrors.productQty" label="产品数量" prop="productQty" required>
-                <el-input v-model="createForm.productQty" :disabled="processQuantityLocked" :title="processQuantityLocked ? '已生成工序，项目数量不可修改' : ''" :max="MAX_PRODUCT_QUANTITY" data-field="productQty" inputmode="decimal" placeholder="请输入产品数量" />
+              <el-form-item :error="fieldErrors.productQty" label="产品数量" :prop="isCreating ? 'productQty' : undefined" :required="isCreating">
+                <el-input v-if="isCreating" v-model="createForm.productQty" :max="MAX_PRODUCT_QUANTITY" data-field="productQty" inputmode="decimal" placeholder="请输入产品数量" />
+                <el-input v-else :model-value="createForm.productQty || '—'" readonly title="项目创建后不可修改产品数量" data-field="productQty" />
               </el-form-item>
               <el-form-item label="单位" prop="productUnit">
                 <el-input v-model="createForm.productUnit" data-field="productUnit" maxlength="20" placeholder="台" />
@@ -231,7 +232,7 @@
         </section>
 
         <section class="project-base-form__section">
-          <header><span>02</span><div><h3>计划与合同</h3><p>日期和金额用于后续生产进度、回款、成本及利润联动。</p></div></header>
+          <header><span>02</span><div><h3>计划与合同</h3><p>日期用于跟踪生产进度，项目金额用于计算利润。</p></div></header>
           <div class="project-base-form-grid">
             <el-form-item label="开工日期" prop="startDate">
               <el-date-picker v-model="createForm.startDate" class="!w-100%" type="date" value-format="YYYY-MM-DD" placeholder="请选择开工日期" />
@@ -247,10 +248,9 @@
             </el-form-item>
           </div>
           <div v-if="createForm.id" class="project-base-derived-grid" aria-label="系统计算字段">
-            <article><span>已收金额</span><strong>{{ formatDecimalDisplay(derivedFields.receivedAmount, '-') }}</strong></article>
             <article><span>总成本</span><strong>{{ formatDecimalDisplay(derivedFields.totalCostAmount, '-') }}</strong></article>
-            <article><span>回款利润</span><strong>{{ formatDecimalDisplay(derivedFields.profitAmount, '-') }}</strong></article>
-            <article><span>回款利润率</span><strong>{{ derivedFields.profitRate === '' ? '-' : `${formatDecimalDisplay(derivedFields.profitRate, '-', 2)}%` }}</strong></article>
+            <article><span>项目利润</span><strong>{{ formatDecimalDisplay(derivedFields.profitAmount, '—') }}</strong></article>
+            <article><span>毛利率</span><strong>{{ formatProfitRate(derivedFields.profitRate) }}</strong></article>
             <article><span>验收进度</span><strong>{{ formatDecimalDisplay(derivedFields.acceptanceProgressPercent, '0') }}%</strong></article>
           </div>
         </section>
@@ -392,6 +392,8 @@ const message = useMessage()
 const canUpdate = computed(() => checkPermi(['project:base:update']))
 const MAX_PRODUCT_QUANTITY = 99_999_999_999_999
 const toFormString = (value: unknown) => value == null ? '' : String(value)
+const formatProfitRate = (value: ProjectBaseVO['profitRate']) =>
+  value == null || value === '' ? '—' : `${formatDecimalDisplay(value, '—', 2)}%`
 
 const formatDate = (value: unknown) => formatDisplayDate(value, value == null || value === '' ? '—' : '日期异常')
 const formatDateTime = (value: unknown) => formatDisplayDateTime(value, value == null || value === '' ? '—' : '日期异常')
@@ -450,9 +452,9 @@ interface ProjectBaseFormData {
   customData: Record<string, unknown>
   remark: string
 }
-const processQuantityLocked = ref(false)
 const formMode = ref<ProjectBaseFormMode>('create')
-const formTitle = computed(() => formMode.value === 'create' ? '新建项目' : '编辑项目')
+const isCreating = computed(() => formMode.value === 'create')
+const formTitle = computed(() => isCreating.value ? '新建项目' : '编辑项目')
 const customFieldsValid = ref(true)
 const fieldErrors = reactive({ projectName: '', projectType: '', customerId: '', productQty: '', contractAmount: '', customData: '' })
 const createForm = reactive<ProjectBaseFormData>({
@@ -475,19 +477,18 @@ const createFormRules = {
   customerId: [{ required: true, message: '请选择客户', trigger: 'change' }],
   productQty: [{ required: true, message: '请输入产品数量', trigger: 'blur' }]
 }
-const derivedFields = reactive({ receivedAmount: '', totalCostAmount: '', profitAmount: '', profitRate: '', acceptanceProgressPercent: '' })
+const derivedFields = reactive({ totalCostAmount: '', profitAmount: '', profitRate: '', acceptanceProgressPercent: '' })
 
 const resetCreateForm = () => {
-  processQuantityLocked.value = false
   originalProjectDates.value = {}
   Object.assign(createForm, {
     id: undefined, projectName: '', projectType: undefined, customerId: '', productName: '',
-    specModel: '', productQty: '1', productUnit: '台', startDate: undefined, returnToFactoryDate: null, planFinishDate: undefined,
+    specModel: '', productQty: isCreating.value ? '1' : '', productUnit: '台', startDate: undefined, returnToFactoryDate: null, planFinishDate: undefined,
     contractAmount: '', customData: {}, remark: ''
   })
   customFieldsValid.value = true
   Object.assign(fieldErrors, { projectName: '', projectType: '', customerId: '', productQty: '', contractAmount: '', customData: '' })
-  Object.assign(derivedFields, { receivedAmount: '', totalCostAmount: '', profitAmount: '', profitRate: '', acceptanceProgressPercent: '' })
+  Object.assign(derivedFields, { totalCostAmount: '', profitAmount: '', profitRate: '', acceptanceProgressPercent: '' })
   createErrorMessage.value = ''
 }
 
@@ -507,14 +508,13 @@ const openEditDialog = async (id: string) => {
   createSaving.value = true
   try {
     const [data] = await Promise.all([ProjectBaseApi.getProject(id), loadCustomers()])
-    processQuantityLocked.value = data.processQuantityLocked === true
     const contractAmount = toFormString(data.contractAmount).trim()
     originalProjectDates.value = {
       startDate: formatDisplayDate(data.startDate, '') || undefined,
       planFinishDate: formatDisplayDate(data.planFinishDate, '') || undefined
     }
     Object.assign(createForm, {
-      id: data.id, projectName: data.projectName || '', projectType: data.projectType,
+      id: data.id, projectName: data.projectName || '', projectType: data.projectType ?? undefined,
       customerId: data.customerId == null ? '' : String(data.customerId), productName: data.productName || '', specModel: data.specModel || '',
       productQty: toFormString(data.productQty), productUnit: data.productUnit || '',
       ...originalProjectDates.value,
@@ -523,8 +523,8 @@ const openEditDialog = async (id: string) => {
       customData: data.customData ? { ...data.customData } : {}, remark: data.remark || ''
     })
     Object.assign(derivedFields, {
-      receivedAmount: data.receivedAmount || '', totalCostAmount: data.totalCostAmount || '', profitAmount: data.profitAmount || '',
-      profitRate: data.profitRate ?? '', acceptanceProgressPercent: data.acceptanceProgressPercent || ''
+      totalCostAmount: toFormString(data.totalCostAmount), profitAmount: toFormString(data.profitAmount),
+      profitRate: toFormString(data.profitRate), acceptanceProgressPercent: data.acceptanceProgressPercent || ''
     })
   } catch (error) {
     createErrorMessage.value = error instanceof Error ? error.message : '项目详情加载失败，请重试'
@@ -544,8 +544,8 @@ const validateForm = () => {
   Object.assign(fieldErrors, { projectName: '', projectType: '', customerId: '', productQty: '', contractAmount: '', customData: '' })
   if (!createForm.projectName.trim()) fieldErrors.projectName = '请填写项目名称'
   if (!createForm.customerId) fieldErrors.customerId = '请选择客户'
-  if (!createForm.projectType) fieldErrors.projectType = '请选择项目类型（维修或制作）'
-  if (!isDecimalWithinLimit(createForm.productQty, 14, 4)) fieldErrors.productQty = '产品数量必须是大于 0 且最多 4 位小数的正数；产品数量不能超过 99,999,999,999,999'
+  if (isCreating.value && !createForm.projectType) fieldErrors.projectType = '请选择项目类型（维修或制作）'
+  if (isCreating.value && !isDecimalWithinLimit(createForm.productQty, 14, 4)) fieldErrors.productQty = '产品数量必须是大于 0 且最多 4 位小数的正数；产品数量不能超过 99,999,999,999,999'
   const contractAmount = toFormString(createForm.contractAmount).trim()
   if (contractAmount && !isDecimalWithinLimit(contractAmount, 16, 2, true)) fieldErrors.contractAmount = '项目金额不能小于 0，最多 16 位整数和 2 位小数'
   if (!customFieldsValid.value) fieldErrors.customData = '请先修正自定义字段中的空名称或重复名称'
@@ -558,13 +558,11 @@ const validateForm = () => {
 
 const submitForm = async () => {
   if (createSaving.value || !validateForm()) return
-  const projectType = createForm.projectType
-  if (!projectType) return
   const contractAmount = toFormString(createForm.contractAmount).trim()
-  const payload: ProjectBaseCreateReqVO = {
-    projectName: createForm.projectName.trim(), projectType, customerId: createForm.customerId,
+  const payload: Omit<ProjectBaseCreateReqVO, 'projectType' | 'productQty'> = {
+    projectName: createForm.projectName.trim(), customerId: createForm.customerId,
     productName: createForm.productName.trim() || undefined, specModel: createForm.specModel.trim() || undefined,
-    productQty: toFormString(createForm.productQty).trim(), productUnit: createForm.productUnit.trim() || undefined, status: 'opened',
+    productUnit: createForm.productUnit.trim() || undefined, status: 'opened',
     startDate: createForm.startDate || undefined, planFinishDate: createForm.planFinishDate || undefined,
     returnToFactoryDate: createForm.returnToFactoryDate || null,
     contractAmount: contractAmount || undefined,
@@ -574,8 +572,10 @@ const submitForm = async () => {
   createSaving.value = true
   createErrorMessage.value = ''
   try {
-    if (formMode.value === 'create') {
-      await ProjectBaseApi.createProject(payload)
+    if (isCreating.value) {
+      const projectType = createForm.projectType
+      if (!projectType) return
+      await ProjectBaseApi.createProject({ ...payload, projectType, productQty: createForm.productQty.trim() })
       message.success(`项目“${payload.projectName}”已建立`)
     } else {
       const id = createForm.id

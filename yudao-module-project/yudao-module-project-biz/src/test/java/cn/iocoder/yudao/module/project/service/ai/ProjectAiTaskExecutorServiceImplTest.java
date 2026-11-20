@@ -46,8 +46,8 @@ class ProjectAiTaskExecutorServiceImplTest extends BaseMockitoUnitTest {
                 "inventory_warning");
         ProjectAiAnalysisTaskDO reportTask = buildTask(5L, ProjectBizTypeConstants.REPORT, 4L,
                 "report_summary_expense_manual");
-        ProjectAiAnalysisTaskDO attachmentReportTask = buildTask(6L, ProjectBizTypeConstants.REPORT, 10L,
-                "report_summary_receipt_trend_monthly");
+        ProjectAiAnalysisTaskDO attachmentReportTask = buildTask(6L, ProjectBizTypeConstants.REPORT, 11L,
+                "report_summary_warning_list_monthly");
         when(projectAiAnalysisTaskMapper.selectPendingList(eq(10)))
                 .thenReturn(Arrays.asList(projectTask, costTask, requisitionTask, inventoryTask, reportTask,
                         attachmentReportTask));
@@ -79,7 +79,7 @@ class ProjectAiTaskExecutorServiceImplTest extends BaseMockitoUnitTest {
                 .thenReturn(new ProjectAiResultRespVO().setId(14L));
         when(projectAiAnalysisService.analyzeReport(eq("expense"), eq("manual")))
                 .thenReturn(new ProjectAiResultRespVO().setId(15L));
-        when(projectAiAnalysisService.analyzeReport(eq("receipt_trend"), eq("monthly")))
+        when(projectAiAnalysisService.analyzeReport(eq("warning_list"), eq("monthly")))
                 .thenReturn(new ProjectAiResultRespVO().setId(16L));
 
         ProjectAiTaskExecuteResult result = projectAiTaskExecutorService.executePendingTasks(10);
@@ -93,7 +93,26 @@ class ProjectAiTaskExecutorServiceImplTest extends BaseMockitoUnitTest {
         verify(projectAiAnalysisService).analyzeMaterialRequisition(eq(300L));
         verify(projectAiAnalysisService).analyzeInventory(eq(400L));
         verify(projectAiAnalysisService).analyzeReport(eq("expense"), eq("manual"));
-        verify(projectAiAnalysisService).analyzeReport(eq("receipt_trend"), eq("monthly"));
+        verify(projectAiAnalysisService).analyzeReport(eq("warning_list"), eq("monthly"));
+    }
+
+    @Test
+    void testExecutePendingTasks_marksQueuedReceiptTrendFailedWithoutAnalysis() {
+        ProjectAiAnalysisTaskDO task = buildTask(6L, ProjectBizTypeConstants.REPORT, 10L,
+                "report_summary_receipt_trend_monthly");
+        when(projectAiAnalysisTaskMapper.selectPendingList(10)).thenReturn(Collections.singletonList(task));
+        when(projectAiAnalysisTaskMapper.updateStatusByIdAndStatus(6L,
+                ProjectAiTaskStatusEnum.PENDING.getStatus(), ProjectAiTaskStatusEnum.RUNNING.getStatus()))
+                .thenReturn(1);
+
+        ProjectAiTaskExecuteResult result = projectAiTaskExecutorService.executePendingTasks(10);
+
+        assertEquals(1, result.getSelectedCount());
+        assertEquals(0, result.getSuccessCount());
+        assertEquals(1, result.getFailedCount());
+        assertEquals(Collections.singletonList("AI回款趋势分析已停用"), result.getFailureMessages());
+        verify(projectAiAnalysisService, never()).analyzeReport(any(), any());
+        verify(projectAiAnalysisService).markTaskFailed(6L, "AI回款趋势分析已停用");
     }
 
     @Test

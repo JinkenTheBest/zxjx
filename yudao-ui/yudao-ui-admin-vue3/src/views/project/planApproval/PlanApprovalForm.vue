@@ -96,7 +96,7 @@
           </section>
 
           <section v-if="normalizePlanApprovalType(formData.planType) === 'purchase'" class="plan-approval-form__section">
-            <PurchaseItems v-model="formData.purchaseItems" />
+            <PurchaseItems v-model="formData.purchaseItems" :new-manual-material="formMode === 'create' || editingManualMaterial" />
           </section>
 
           <section class="plan-approval-form__section" aria-labelledby="plan-approval-form-context">
@@ -213,7 +213,7 @@
 
 <script lang="ts" setup>
 import PurchaseItems from './PurchaseItems.vue'
-import { validatePurchaseItems } from './purchaseItems'
+import { manualMaterialValues, validatePurchaseItems } from './purchaseItems'
 import type { ProjectPlanPurchaseItem } from '@/api/project/planApproval'
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
 import type { FormInstance, FormRules } from 'element-plus'
@@ -253,6 +253,7 @@ const dialogVisible = ref(false)
 const dialogTitle = ref('')
 const formMode = ref<FormMode>('create')
 const editingId = ref<string>()
+const editingManualMaterial = ref(false)
 const detailLoading = ref(false)
 const detailError = ref('')
 const submitLoading = ref(false)
@@ -297,6 +298,7 @@ watch(
 )
 
 const resetForm = () => {
+  editingManualMaterial.value = false
   Object.assign(formData, {
     purchaseItems: [],
   id: undefined,
@@ -330,8 +332,10 @@ const loadEditingPlan = async (id: string, sessionId: number) => {
     },
     onSuccess: (plan: ProjectPlanApprovalVO) => {
       if (!formSessions.isActive(sessionId)) return
+      const purchaseItems = plan.purchaseItems || []
+      editingManualMaterial.value = purchaseItems.some(item => item.manualMaterial === true)
       Object.assign(formData, {
-        purchaseItems: (plan.purchaseItems || []).map(item => ({ ...item, projectId: item.projectId == null ? undefined : String(item.projectId), projectName: item.projectName, materialId: String(item.materialId), qty: String(item.qty), unitPrice: undefined })),
+        purchaseItems: purchaseItems.map(item => ({ ...item, projectId: item.projectId == null ? undefined : String(item.projectId), materialId: item.materialId == null ? undefined : String(item.materialId), qty: String(item.qty), unitPrice: undefined })),
         id: String(plan.id),
         planNo: plan.planNo,
         projectId: String(plan.projectId ?? ''),
@@ -433,7 +437,10 @@ const submitForm = async () => {
   const data: ProjectPlanApprovalSaveReqVO = {
     id: formMode.value === 'update' ? editingId.value : undefined,
     projectId: planType === 'purchase' ? undefined : projectId,
-    purchaseItems: planType === 'purchase' ? formData.purchaseItems.map(({ ownerType, projectId, materialId, qty }) => ({ ownerType, projectId, materialId, qty })) : [],
+    purchaseItems: planType === 'purchase' ? formData.purchaseItems.map(item => ({
+      ownerType: item.ownerType, projectId: item.projectId, qty: item.qty,
+      ...(item.manualMaterial === true ? manualMaterialValues(item) : { materialId: item.materialId })
+    })) : [],
     planNo: formData.planNo.trim(),
     planType,
     supplier: formData.supplier.trim() || undefined,

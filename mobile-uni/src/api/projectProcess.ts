@@ -12,19 +12,21 @@ const page = <T, R>(value: RawPage<T>, map: (item: T) => R): PageResult<R> => ({
 
 export interface Project {
   id: string; projectCode: string; projectName: string; projectType?: 'REPAIR' | 'PROCESS'; customerId?: string; customerName?: string
-  productName?: string; specModel?: string; productQty: string; productUnit?: string; status: string; processQuantityLocked?: boolean
-  contractAmount?: string; receivedAmount?: string; totalCostAmount?: string; profitAmount?: string; profitRate?: string
+  productName?: string; specModel?: string; productQty: string; productUnit?: string; status: string
+  contractAmount?: string; totalCostAmount?: string; profitAmount?: string; profitRate?: string | null
   acceptedQualifiedQty?: string; acceptanceProgressPercent?: string; ownerUserName?: string; ownerDeptName?: string
   startDate?: unknown; returnToFactoryDate?: unknown; planFinishDate?: unknown; finishDate?: unknown; customData?: Record<string, unknown>; remark?: string
 }
 type RawProject = Omit<Project, 'id' | 'customerId'> & { id: unknown; customerId?: unknown }
 const project = (value: RawProject): Project => ({ ...value, id: id(value.id, '项目读取'), customerId: value.customerId == null ? undefined : id(value.customerId, '项目客户读取') })
 export interface ProjectSave { id?: string; projectName: string; projectType: 'REPAIR' | 'PROCESS'; customerId: string; productName?: string; specModel?: string; productQty: string; productUnit?: string; status: 'opened'; contractAmount?: string; startDate?: string; returnToFactoryDate?: string | null; planFinishDate?: string; customData?: Record<string, unknown>; remark?: string }
+export type ProjectUpdate = Omit<ProjectSave, 'id' | 'projectType' | 'productQty'>
+  & Partial<Pick<ProjectSave, 'projectType' | 'productQty'>> & { id: string }
 export interface SimpleOption { id: string; name: string }
 export const getProjectPage = async (query: Record<string, string | number | undefined>) => page(await request<RawPage<RawProject>>({ url: '/project/base/page', query, businessNode: '项目列表读取' }), project)
 export const getProject = async (projectId: string) => project(await request<RawProject>({ url: '/project/base/get', query: { id: projectId }, businessNode: '项目详情读取' }))
 export const createProject = (data: ProjectSave) => request<string>({ url: '/project/base/create', method: 'POST', data, businessNode: '项目创建', preventDuplicate: true })
-export const updateProject = (data: ProjectSave & { id: string }) => request<boolean>({ url: '/project/base/update', method: 'PUT', data, businessNode: '项目更新', preventDuplicate: true })
+export const updateProject = (data: ProjectUpdate) => request<boolean>({ url: '/project/base/update', method: 'PUT', data, businessNode: '项目更新', preventDuplicate: true })
 export const getProjectOptions = async (projectType?: 'PROCESS' | 'REPAIR') => {
   const result = await request<RawPage<{ id: unknown; projectCode: string; projectName: string; projectType?: 'PROCESS' | 'REPAIR' }>>({ url: '/project/mobile/project-option/page', query: { pageNo: 1, pageSize: 100, projectType }, businessNode: '项目选项读取' })
   return (result.list || result.records || []).map((item) => ({ id: id(item.id, '项目选项读取'), name: item.projectName.trim() || '项目名称不可用', projectType: item.projectType }))

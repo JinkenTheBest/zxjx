@@ -2,14 +2,11 @@ package cn.iocoder.yudao.module.project.service.dashboard;
 
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCostStructureRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardExpenseRespVO;
-import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardReceiptTrendRespVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostApplyDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
-import cn.iocoder.yudao.module.project.dal.dataobject.receipt.ProjectReceiptRecordDO;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -28,16 +25,6 @@ final class ProjectDashboardFinanceAssembler {
                 .setLedgerCount((long) ledgers.size())
                 .setCostTypeStructureList(buildCostStructureList(ledgers, ProjectDashboardExpenseCostAssembler::costType))
                 .setSourceTypeStructureList(buildCostStructureList(ledgers, ProjectCostLedgerDO::getSourceType));
-    }
-
-    ProjectDashboardReceiptTrendRespVO buildReceiptTrend(List<ProjectReceiptRecordDO> receipts) {
-        List<ProjectReceiptRecordDO> datedReceipts = receipts.stream()
-                .filter(receipt -> receipt.getReceiptDate() != null)
-                .collect(Collectors.toList());
-        return new ProjectDashboardReceiptTrendRespVO()
-                .setTotalReceiptAmount(sumReceiptAmount(datedReceipts))
-                .setTotalReceiptCount((long) datedReceipts.size())
-                .setTrendList(buildReceiptTrendList(datedReceipts));
     }
 
     List<Long> collectExpenseProjectIds(List<ProjectCostApplyDO> costApplies) {
@@ -133,23 +120,6 @@ final class ProjectDashboardFinanceAssembler {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    private List<ProjectDashboardReceiptTrendRespVO.ReceiptTrendItemRespVO> buildReceiptTrendList(
-            List<ProjectReceiptRecordDO> receipts) {
-        if (receipts.isEmpty()) {
-            return Collections.emptyList();
-        }
-        Map<LocalDate, ReceiptAggregate> aggregateMap = new TreeMap<>();
-        receipts.forEach(receipt -> aggregateMap.computeIfAbsent(receipt.getReceiptDate(),
-                        ignored -> new ReceiptAggregate())
-                .add(ProjectDashboardCommon.defaultDecimal(receipt.getReceiptAmount())));
-        return aggregateMap.entrySet().stream()
-                .map(entry -> new ProjectDashboardReceiptTrendRespVO.ReceiptTrendItemRespVO()
-                        .setReceiptDate(entry.getKey())
-                        .setReceiptAmount(entry.getValue().getAmount())
-                        .setReceiptCount(entry.getValue().getCount()))
-                .collect(Collectors.toList());
-    }
-
     private List<ProjectDashboardCostStructureRespVO.CostStructureItemRespVO> buildCostStructureList(
             List<ProjectCostLedgerDO> ledgers, Function<ProjectCostLedgerDO, String> keyGetter) {
         Map<String, CostStructureAggregate> aggregateMap = aggregateCostStructure(ledgers, keyGetter);
@@ -186,13 +156,6 @@ final class ProjectDashboardFinanceAssembler {
     private BigDecimal sumCostLedgerAmount(List<ProjectCostLedgerDO> ledgers) {
         return ledgers.stream()
                 .map(ProjectCostLedgerDO::getAmount)
-                .map(ProjectDashboardCommon::defaultDecimal)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-    }
-
-    private BigDecimal sumReceiptAmount(List<ProjectReceiptRecordDO> receipts) {
-        return receipts.stream()
-                .map(ProjectReceiptRecordDO::getReceiptAmount)
                 .map(ProjectDashboardCommon::defaultDecimal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
@@ -241,26 +204,6 @@ final class ProjectDashboardFinanceAssembler {
 
         Long getLedgerCount() {
             return ledgerCount;
-        }
-
-    }
-
-    private static class ReceiptAggregate {
-
-        private BigDecimal amount = BigDecimal.ZERO;
-        private long count;
-
-        void add(BigDecimal value) {
-            amount = amount.add(value);
-            count++;
-        }
-
-        BigDecimal getAmount() {
-            return amount;
-        }
-
-        Long getCount() {
-            return count;
         }
 
     }

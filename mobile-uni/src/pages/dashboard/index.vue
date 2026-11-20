@@ -55,7 +55,6 @@ const openEntry = async (route: string, projectId?: string) => {
   catch { actionError.value = '业务页面打开失败，请重试' }
 }
 const statusRows = computed(() => states.status.data?.statusDistributionList.map(row => ({ label: statusLabel(row.status), value: row.count, valueLabel: `${formatNumber(row.count)} 个` })) || [])
-const receiptRows = computed(() => states.receipt.data?.trendList.map(row => ({ label: formatDate(row.receiptDate), value: row.receiptAmount, valueLabel: displayMoney(row.receiptAmount), detail: `${formatNumber(row.receiptCount)} 笔回款` })) || [])
 const costRows = (rows: DashboardCostItem[], source = false) => rows.map(row => ({ label: source ? sourceLabel(row.structureType) : costLabel(row.structureType), value: row.amount, valueLabel: displayMoney(row.amount), detail: `${formatNumber(row.ledgerCount)} 条成本记录` }))
 const warningRows = computed(() => states.warning.data?.warningDistributionList?.map(row => ({ label: warningLabel(row.warningLevel), value: row.count, valueLabel: `${formatNumber(row.count)} 项` })) || [])
 onShow(dashboard.show)
@@ -70,7 +69,7 @@ onUnload(dashboard.dispose)
     </PageHeader>
     <BusinessState v-if="!allowed" type="denied" title="暂无经营驾驶舱查看权限" :description="permissionError || '请联系管理员确认当前账号的经营驾驶舱权限。'" />
     <template v-else>
-      <view class="data-banner" :class="{ 'data-banner--warning': failedCount }"><view class="data-banner__heading"><view class="data-dot" /><text>{{ dataStatus }}</text></view><text class="data-banner__time">{{ updatedAt ? `最近读取 ${formatDate(updatedAt, true)}` : '项目、回款与成本按当前账号可见范围汇总' }}</text><text v-if="failedCount" class="data-banner__note">未读取的数据可在对应卡片单独重试。</text></view>
+      <view class="data-banner" :class="{ 'data-banner--warning': failedCount }"><view class="data-banner__heading"><view class="data-dot" /><text>{{ dataStatus }}</text></view><text class="data-banner__time">{{ updatedAt ? `最近读取 ${formatDate(updatedAt, true)}` : '项目经营数据按当前账号可见范围汇总' }}</text><text v-if="failedCount" class="data-banner__note">未读取的数据可在对应卡片单独重试。</text></view>
       <view v-if="actionError" class="action-error">{{ actionError }}</view>
       <DashboardPanel title="经营概览" eyebrow="资金与业务总览" section-key="summary" :state="states.summary" bare @retry="dashboard.refresh('summary')">
         <DashboardOverview v-if="summary" :summary="summary" />
@@ -99,15 +98,6 @@ onUnload(dashboard.dispose)
         <BusinessState v-else type="empty" title="暂无项目进度" />
       </DashboardPanel>
 
-      <DashboardPanel title="回款趋势" eyebrow="资金进展" section-key="receipt" :state="states.receipt" @retry="dashboard.refresh('receipt')">
-        <template #heading><button v-if="entryFor('/pages/contracts/index')" class="section-link" @click="openEntry('/pages/contracts/index')">查看合同 ›</button></template>
-        <view v-if="states.receipt.data" class="surface">
-          <view class="section-summary"><view><text class="muted">期间回款金额</text><text class="total">{{ displayMoney(states.receipt.data.totalReceiptAmount) }}</text></view><text class="muted">{{ formatNumber(states.receipt.data.totalReceiptCount) }} 笔</text></view>
-          <DashboardBars v-if="receiptRows.length" :rows="receiptRows" />
-          <BusinessState v-else type="empty" title="该期间暂无回款" />
-        </view>
-      </DashboardPanel>
-
       <DashboardPanel title="项目支出分类" eyebrow="项目成本 · 不含公司支出" section-key="cost" :state="states.cost" @retry="dashboard.refresh('cost')">
         <template #heading><button v-if="entryFor('/pages/cost-ledger/index')" class="section-link" @click="openEntry('/pages/cost-ledger/index')">查看成本台账 ›</button></template>
         <view v-if="states.cost.data" class="surface">
@@ -127,7 +117,7 @@ onUnload(dashboard.dispose)
       <DashboardPanel title="物料预警" eyebrow="库存风险" section-key="warning" :state="states.warning" @retry="dashboard.refresh('warning')">
         <template #heading><button class="section-link" @click="showWarningRule = !showWarningRule">{{ showWarningRule ? '收起规则' : '预警规则' }} <uni-icons :type="showWarningRule ? 'top' : 'bottom'" :size="13" color="#72818e" /></button></template>
         <text v-if="showWarningRule" class="rule-note">安全库存为 0 时不启用预警。安全库存大于 0 时，可用库存 ≤ 安全库存 × 1.3 即预警。例如安全库存为 60，可用库存降到 78（含）即预警，低于 60 为库存不足，高于 78 解除预警。</text>
-        <text class="warning-settings-hint">安全库存设置：电脑端经营驾驶舱 → 需要关注 → 设置安全库存。</text>
+        <text class="warning-settings-hint">设置安全库存请在电脑端进入仓库管理，打开对应仓库的物料列表。</text>
         <template v-if="states.warning.data">
           <view class="warning-overview"><text>共 {{ formatNumber(states.warning.data.totalWarningCount) }} 项</text><text>高 {{ formatNumber(states.warning.data.highWarningCount) }}</text><text>中 {{ formatNumber(states.warning.data.mediumWarningCount) }}</text><text>低 {{ formatNumber(states.warning.data.lowWarningCount) }}</text></view>
           <view v-if="warningRows.length" class="surface warning-distribution"><DashboardBars :rows="warningRows" /></view>

@@ -31,6 +31,9 @@ public class ProjectOutsourcingReconciliationSnapshotAssembler {
         result.put("vendorLossDeduction", value.getVendorLossDeduction());
         result.put("adjustmentAmount", value.getAdjustmentAmount());
         result.put("payableAmount", value.getPayableAmount());
+        if (value.getFinalPayableAmount() != null) {
+            result.put("finalPayableAmount", value.getFinalPayableAmount());
+        }
         result.put("requestId", value.getRequestId());
         result.put("confirmedBy", value.getConfirmedBy());
         result.put("confirmedAt", value.getConfirmedAt());

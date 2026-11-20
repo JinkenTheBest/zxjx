@@ -20,7 +20,7 @@ export interface WarehouseBatchRow {
   materialCode: string
   materialName: string
   specModel: string | null
-  unit: string
+  unit: string | null
   sourceType: string
   sourceTypeName: string
   sourceId: string
@@ -115,12 +115,11 @@ const validateRow = (input: unknown): Record<string, unknown> => {
   const value = record(input)
   requireBatch(['batchId', 'warehouseId', 'materialId', 'sourceId', 'sourceDocumentId'].every(key => validId(value[key])))
   requireBatch(['warehouseCode', 'warehouseName', 'materialCode', 'materialName', 'sourceType', 'sourceTypeName'].every(key => requiredText(value[key])))
-  requireBatch(nullableText(value.specModel) && nullableText(value.sourceDocumentNo))
+  requireBatch(nullableText(value.specModel) && nullableText(value.unit) && nullableText(value.sourceDocumentNo))
   requireBatch(value.sourceBusinessDate === null || validDate(value.sourceBusinessDate))
   requireBatch(validTime(value.inboundTime) && Number.isSafeInteger(value.priceVersion))
   validateAudit(value)
   validateDecimals(value, ['inboundQty', 'consumedQty', 'remainingQty'], formatBatchQuantity)
-  requireBatch(typeof value.unit === 'string')
   if (value.originalUnitPrice === null || value.effectiveUnitPrice === null) {
     requireBatch(value.sourceType === 'stock_initialization' && value.originalUnitPrice === null && value.effectiveUnitPrice === null)
   } else validateDecimals(value, ['originalUnitPrice', 'effectiveUnitPrice'], formatBatchPrice)

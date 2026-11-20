@@ -33,7 +33,6 @@ export interface CustomerProject {
   productName?: string
   productQty?: string
   productUnit?: string
-  receivedAmount?: string
   totalCostAmount?: string
   profitAmount?: string
 }

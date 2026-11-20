@@ -413,9 +413,12 @@ const clearDetail = () => {
   detailLoading.value = false
 }
 const handleApprovalCompleted = async () => {
+  const task = selectedTask.value
+  const sequence = detailRequestSequence
   await getList()
-  if (detailVisible.value) {
-    await loadDetail()
+  if (!task || !detailVisible.value || selectedTask.value !== task || sequence !== detailRequestSequence) return
+  await loadDetail()
+  if (detailVisible.value && selectedTask.value === task && sequence + 1 === detailRequestSequence) {
     approvalTraceRevision.value += 1
   }
 }

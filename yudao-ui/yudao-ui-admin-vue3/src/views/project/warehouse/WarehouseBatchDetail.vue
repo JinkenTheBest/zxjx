@@ -11,7 +11,20 @@
       <template v-else-if="detail">
         <el-descriptions :column="3" border class="warehouse-batch__facts">
           <el-descriptions-item label="批次来源">{{ detail.sourceTypeName }}</el-descriptions-item>
-          <el-descriptions-item label="来源单号"><span class="warehouse-batch__document" :title="detail.sourceDocumentNo || undefined">{{ detail.sourceDocumentNo || '未记录' }}</span></el-descriptions-item>
+          <el-descriptions-item label="来源单号">
+            <el-button
+              v-if="purchaseSourceId"
+              link
+              type="primary"
+              :loading="openingPurchaseSource"
+              :aria-label="`打开采购申请单详情 ${detail.sourceDocumentNo}`"
+              :title="detail.sourceDocumentNo || undefined"
+              @click="openPurchaseSource"
+            >
+              <span class="warehouse-batch__document">{{ detail.sourceDocumentNo }}</span>
+            </el-button>
+            <span v-else class="warehouse-batch__document" :title="detail.sourceDocumentNo || undefined">{{ detail.sourceDocumentNo || '未记录' }}</span>
+          </el-descriptions-item>
           <el-descriptions-item label="来源业务日期">{{ formatDisplayDate(detail.sourceBusinessDate, '未记录') }}</el-descriptions-item>
           <el-descriptions-item label="入库时间">{{ formatDisplayDateTime(detail.inboundTime, '未记录') }}</el-descriptions-item>
           <el-descriptions-item label="操作人">{{ detail.operatorName || '未记录' }}</el-descriptions-item>
@@ -70,6 +83,7 @@
       </template>
     </div>
     <StockCostAdjustmentForm v-if="visible && canCreateCost" ref="costFormRef" :warehouse-id="warehouseId" :batch-id="adjustmentBatchId" />
+    <PlanApprovalDetailDialog v-if="visible && purchaseSourceId" ref="purchaseDetailRef" purchase-drawer />
     <template #footer><el-button @click="close">关闭</el-button></template>
   </Dialog>
 </template>
@@ -82,10 +96,16 @@ import { checkPermi } from '@/utils/permission'
 import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
 import { formatBatchQuantity, formatBatchPrice, formatBatchAmount, batchError } from './warehouseBatchDisplay'
 import StockCostAdjustmentForm from '@/views/project/stockCostAdjustment/StockCostAdjustmentForm.vue'
+import PlanApprovalDetailDialog from '@/views/project/planApproval/PlanApprovalDetailDialog.vue'
+import { PurchaseInboundApi } from '@/api/project/purchaseInbound'
+import { warehouseError } from './warehouseError'
 
 const props = defineProps<{ warehouseId: string }>()
 const emit = defineEmits<{ viewCost: [id: string] }>()
+const message = useMessage()
 const costFormRef = ref<InstanceType<typeof StockCostAdjustmentForm>>()
+const purchaseDetailRef = ref<InstanceType<typeof PlanApprovalDetailDialog>>()
+const openingPurchaseSource = ref(false)
 const adjustmentBatchId = ref<string>()
 const canCreateCost = computed(() => checkPermi(['project:stock-cost-adjustment:create']))
 const canViewCost = computed(() => checkPermi(['project:stock-cost-adjustment:query']))
@@ -99,10 +119,17 @@ const detail = ref<WarehouseBatchDetail>()
 const activeBatch = ref<WarehouseBatchRow>()
 const query = reactive({ pageNo: 1, pageSize: 10 })
 const canRead = computed(() => checkPermi(WAREHOUSE_STOCK_PERMISSIONS))
+const purchaseSourceId = computed(() => {
+  const batch = detail.value
+  if (batch?.sourceType !== 'project_purchase_inbound' || !batch.sourceDocumentNo
+    || !checkPermi(['project:product-inbound:query']) || !checkPermi(['project:plan-approval:query'])) return
+  return normalizeWarehouseId(batch.sourceDocumentId)
+})
 let generation = 0
 const clearContent = () => {
   generation++
   loading.value = false
+  openingPurchaseSource.value = false
   selectedStock.value = undefined
   rows.value = []
   total.value = 0
@@ -168,7 +195,36 @@ const openDetail = async (batch: WarehouseBatchRow) => {
     if (token === generation) loading.value = false
   }
 }
-const backToList = () => { generation++; loading.value = false; activeBatch.value = undefined; detail.value = undefined; error.value = '' }
+const backToList = () => { generation++; loading.value = false; openingPurchaseSource.value = false; activeBatch.value = undefined; detail.value = undefined; error.value = '' }
+const openPurchaseSource = async () => {
+  const batch = detail.value
+  const sourceId = purchaseSourceId.value
+  if (!batch || !sourceId || !visible.value || !canRead.value || openingPurchaseSource.value) return
+  const token = generation
+  const isCurrent = () => currentRequest(token, batch.warehouseId, batch.materialId) && purchaseSourceId.value === sourceId
+  const node = '采购申请单详情打开失败'
+  openingPurchaseSource.value = true
+  try {
+    const inbound = await PurchaseInboundApi.get(sourceId, true)
+    if (!isCurrent()) return
+    const matchesBatch = inbound.items.some((item) =>
+      item.id === batch.sourceId && item.batchId === batch.batchId
+      && item.warehouseId === batch.warehouseId && item.materialId === batch.materialId
+      && item.planItemId === batch.purchasePlanItemId
+    )
+    if (inbound.id !== sourceId || inbound.purchaseSourceVerified !== true || !matchesBatch) {
+      const reason = `${node}：采购来源缺失或与当前批次不一致`
+      console.error(reason)
+      message.error(reason)
+      return
+    }
+    await purchaseDetailRef.value?.open(inbound.planApprovalId)
+  } catch (cause) {
+    if (isCurrent()) message.error(warehouseError(node, cause))
+  } finally {
+    if (token === generation) openingPurchaseSource.value = false
+  }
+}
 const openAdjustment = async (batch: WarehouseBatchRow) => {
   if (!visible.value || !canRead.value || !canCreateCost.value || loading.value) return
   if (batch.sourceType !== 'project_purchase_inbound' || batch.warehouseId !== props.warehouseId || batch.materialId !== selectedStock.value?.materialId) {

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.project.service.outsourcing;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.project.service.outsourcing.policy.ProjectOutsourcingVirtualFlowPolicy;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -14,6 +15,7 @@ import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingI
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingIssueMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingOrderItemMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingOrderMapper;
+import cn.iocoder.yudao.module.project.enums.outsourcing.ProjectOutsourcingOrderItemRoleEnum;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingActionDTO;
@@ -39,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_ISSUE_NOT_EXISTS;
@@ -48,6 +51,7 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCI
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_ORDER_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_ORDER_STATUS_INVALID;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_PERSISTENCE_FAILED;
+import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_QUANTITY_INVALID;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_REVERSAL_ORDER_INVALID;
 
 @Service
@@ -98,6 +102,7 @@ public class ProjectOutsourcingIssueServiceImpl implements ProjectOutsourcingIss
         List<ProjectOutsourcingOrderItemDO> orderItems = orderItemMapper.selectListByOrderIdForUpdate(order.getId());
         Map<Long, ProjectOutsourcingOrderItemDO> orderItemById = indexOrderItems(orderItems);
         validateItemsAgainstOrder(request.getItems(), orderItemById);
+        validateDraftFractionalQuantities(request.getItems(), orderItemById, Collections.emptyList());
         List<ProjectOutsourcingIssueItemDO> preparedItems = prepareItems(
                 request.getItems(), order, orderItemById);
 
@@ -141,6 +146,7 @@ public class ProjectOutsourcingIssueServiceImpl implements ProjectOutsourcingIss
         Map<Long, ProjectOutsourcingOrderItemDO> orderItemById = indexOrderItems(orderItems);
         validateItemsAgainstOrder(request.getItems(), orderItemById);
         List<ProjectOutsourcingIssueItemDO> oldItems = issueItemMapper.selectListByIssueIdForUpdate(issue.getId());
+        validateDraftFractionalQuantities(request.getItems(), orderItemById, oldItems);
         Map<String, Object> before = snapshotAssembler.snapshot(issue, oldItems);
         List<ProjectOutsourcingIssueItemDO> preparedItems = prepareItems(
                 request.getItems(), order, orderItemById);
@@ -298,6 +304,34 @@ public class ProjectOutsourcingIssueServiceImpl implements ProjectOutsourcingIss
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<String> getFractionalOrderItemIds(Long orderId) {
+        ProjectOutsourcingOrderDO order = requireVisibleOrder(orderId);
+        ProjectOutsourcingVirtualFlowPolicy.requireWritable(order);
+        List<ProjectOutsourcingOrderItemDO> inputs = orderItemMapper.selectListByOrderId(order.getId()).stream()
+                .filter(item -> ProjectOutsourcingOrderItemRoleEnum.INPUT.getRole().equals(item.getItemRole()))
+                .collect(Collectors.toList());
+        if (inputs.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Long> inputIds = inputs.stream().map(ProjectOutsourcingOrderItemDO::getId).collect(Collectors.toList());
+        Map<Long, BigDecimal> confirmedByItem = issueItemMapper.sumConfirmedNetQuantityByOrderItemIds(inputIds);
+        return inputs.stream()
+                .filter(item -> hasFractionalOrderFacts(item, confirmedByItem.get(item.getId())))
+                .map(item -> item.getId().toString())
+                .collect(Collectors.toList());
+    }
+
+    private static boolean hasFractionalOrderFacts(ProjectOutsourcingOrderItemDO item, BigDecimal confirmedNet) {
+        return hasFraction(item.getPlannedQuantity()) || hasFraction(item.getCancelledQuantity())
+                || hasFraction(confirmedNet);
+    }
+
+    private static boolean hasFraction(BigDecimal value) {
+        return value != null && value.stripTrailingZeros().scale() > 0;
+    }
+
+    @Override
     public List<ProjectOutsourcingIssueItemDO> getIssueItems(Long issueId) {
         if (issueMapper.selectVisibleById(issueId) == null) {
             return Collections.emptyList();
@@ -345,6 +379,54 @@ public class ProjectOutsourcingIssueServiceImpl implements ProjectOutsourcingIss
                     orderItem.getItemRole(), request.getSourceWarehouseCode(), request.getQuantity()));
         }
         quantityPolicy.validateAndAggregateCandidates(candidates);
+    }
+
+    private void validateDraftFractionalQuantities(List<ProjectOutsourcingIssueItemDTO> requests,
+            Map<Long, ProjectOutsourcingOrderItemDO> orderItems, List<ProjectOutsourcingIssueItemDO> oldItems) {
+        List<ProjectOutsourcingIssueItemDTO> fractionalRequests = requests.stream()
+                .filter(item -> hasFraction(item.getQuantity())).collect(Collectors.toList());
+        if (fractionalRequests.isEmpty()) {
+            return;
+        }
+        Map<Long, Map<BigDecimal, Integer>> oldFractionsByItem = new LinkedHashMap<>();
+        for (ProjectOutsourcingIssueItemDO item : oldItems) {
+            if (hasFraction(item.getQuantity())) {
+                oldFractionsByItem.computeIfAbsent(item.getOrderItemId(), id -> new LinkedHashMap<>())
+                        .merge(item.getQuantity().stripTrailingZeros(), 1, Integer::sum);
+            }
+        }
+
+        TreeSet<Long> needsConfirmedFacts = new TreeSet<>();
+        for (ProjectOutsourcingIssueItemDTO request : fractionalRequests) {
+            Long itemId = request.getOrderItemId();
+            if (!hasFractionalOrderFacts(orderItems.get(itemId), null)
+                    && !consumeDraftFraction(request, oldFractionsByItem)) {
+                needsConfirmedFacts.add(itemId);
+            }
+        }
+        if (needsConfirmedFacts.isEmpty()) {
+            return;
+        }
+
+        Map<Long, BigDecimal> confirmed = issueItemMapper.sumConfirmedNetQuantityByOrderItemIdsForUpdate(
+                new ArrayList<>(needsConfirmedFacts));
+        if (needsConfirmedFacts.stream().anyMatch(id -> !hasFraction(confirmed.get(id)))) {
+            throw new ServiceException(OUTSOURCING_QUANTITY_INVALID.getCode(),
+                    "外协发料草稿保存失败：普通订单明细的发料数量须为正整数");
+        }
+    }
+
+    private static boolean consumeDraftFraction(ProjectOutsourcingIssueItemDTO request,
+            Map<Long, Map<BigDecimal, Integer>> oldFractionsByItem) {
+        Map<BigDecimal, Integer> amounts = oldFractionsByItem.getOrDefault(
+                request.getOrderItemId(), Collections.emptyMap());
+        BigDecimal quantity = request.getQuantity().stripTrailingZeros();
+        Integer count = amounts.get(quantity);
+        if (count == null || count == 0) {
+            return false;
+        }
+        amounts.put(quantity, count - 1);
+        return true;
     }
 
     private List<ProjectOutsourcingIssueItemDO> prepareItems(List<ProjectOutsourcingIssueItemDTO> requests,

@@ -33,12 +33,6 @@ public class ProjectDashboardMonthlyCutoffRespVO {
     @Schema(description = "Ordered project contract amount", example = "1200000.00")
     private BigDecimal orderAmount;
 
-    @Schema(description = "Approved receipt count", example = "8")
-    private Long approvedReceiptCount;
-
-    @Schema(description = "Approved receipt amount", example = "800000.00")
-    private BigDecimal approvedReceiptAmount;
-
     @Schema(description = "自然月成本统计开始日期")
     private LocalDate costPeriodStart;
     @Schema(description = "自然月成本统计结束日期")

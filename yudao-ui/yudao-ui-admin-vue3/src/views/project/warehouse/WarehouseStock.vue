@@ -19,11 +19,18 @@
       <el-table-column prop="unit" label="单位" width="90" />
       <el-table-column label="库存数量" min-width="145" align="right"><template #default="{ row }"><strong>{{ formatStockQuantity(row.currentStock) }}</strong></template></el-table-column>
       <el-table-column label="可用数量" min-width="145" align="right"><template #default="{ row }">{{ formatStockQuantity(row.availableStock) }}</template></el-table-column>
-      <el-table-column v-if="checkPermi(WAREHOUSE_STOCK_PERMISSIONS)" label="操作" width="110" fixed="right"><template #default="{ row }"><el-button link type="primary" @click="openBatches(row)">批次详情</el-button></template></el-table-column>
+      <el-table-column label="安全库存" min-width="145" align="right"><template #default="{ row }">{{ formatStockQuantity(row.safeStock) }}</template></el-table-column>
+      <el-table-column v-if="canViewBatches || canEditSafetyStock" label="操作" :width="canViewBatches && canEditSafetyStock ? 190 : 110" fixed="right">
+        <template #default="{ row }">
+          <el-button v-if="canViewBatches" link type="primary" @click="openBatches(row)">批次详情</el-button>
+          <el-button v-if="canEditSafetyStock" link type="primary" @click="openSafetyStock(row)">设置安全库存</el-button>
+        </template>
+      </el-table-column>
     </el-table>
     <div v-if="!error" class="warehouse-stock__footer"><span>共 {{ total }} 种物料</span><Pagination v-model:page="query.pageNo" v-model:limit="query.pageSize" :total="total" @pagination="getList" /></div>
     <WarehouseBatchDetail ref="batchRef" :warehouse-id="warehouseId" @view-cost="id => emit('viewCost', id)" />
     <StockInitializationForm ref="initializationRef" :warehouse-id="warehouseId" @success="handleInitialized" />
+    <WarehouseSafeStockForm v-if="canEditSafetyStock" ref="safetyStockRef" :warehouse-id="warehouseId" @success="handleSafetyStockSaved" />
   </ContentWrap>
 </template>
 
@@ -34,6 +41,7 @@ import { warehouseError } from './warehouseError'
 import { checkPermi } from '@/utils/permission'
 import StockInitializationForm from './StockInitializationForm.vue'
 import WarehouseBatchDetail from './WarehouseBatchDetail.vue'
+import WarehouseSafeStockForm from './WarehouseSafeStockForm.vue'
 import { WAREHOUSE_STOCK_PERMISSIONS } from '@/api/project/warehouse/batch'
 
 const props = defineProps<{ warehouseId: string }>()
@@ -51,6 +59,13 @@ const loading = ref(false)
 const error = ref('')
 const initializationNotice = ref('')
 const batchNotice = ref('')
+const canViewBatches = computed(() => checkPermi(WAREHOUSE_STOCK_PERMISSIONS))
+const canEditSafetyStock = computed(() => checkPermi(['project:material:update']))
+const safetyStockRef = ref<InstanceType<typeof WarehouseSafeStockForm>>()
+const openSafetyStock = (row: ProjectWarehouseStockVO) => safetyStockRef.value?.open(row)
+const handleSafetyStockSaved = (warehouseId: string) => {
+  if (warehouseId === props.warehouseId) void getList()
+}
 const batchRef = ref<InstanceType<typeof WarehouseBatchDetail>>()
 const openBatches = (row: ProjectWarehouseStockVO) => {
   if (!checkPermi(WAREHOUSE_STOCK_PERMISSIONS)) { batchNotice.value = '批次详情打开失败：没有库存查看权限'; return }

@@ -12,8 +12,6 @@ export interface DashboardSummary {
   todoApprovalCount: DashboardNumber
   todayWorkReportCount: DashboardNumber
   totalContractAmount: DashboardNumber
-  totalReceivedAmount: DashboardNumber
-  unreceivedAmount: DashboardNumber
   totalCostAmount: DashboardNumber
   totalProfitAmount: DashboardNumber
   averageProfitRate: DashboardNumber
@@ -38,11 +36,6 @@ export interface DashboardProjectStatus {
   statusDistributionList: { status: string; count: DashboardNumber }[]
 }
 export interface DashboardProjectRank { rankList: DashboardProject[] }
-export interface DashboardReceiptTrend {
-  totalReceiptAmount: DashboardNumber
-  totalReceiptCount: DashboardNumber
-  trendList: { receiptDate: string | number[]; receiptAmount: DashboardNumber; receiptCount: DashboardNumber }[]
-}
 export interface DashboardWarning {
   materialId: string
   materialCode: string
@@ -83,7 +76,6 @@ export interface DashboardCostStructure {
 
 export const getDashboardProjectStatus = () => request<DashboardProjectStatus>({ url: '/project/dashboard/project-status', businessNode: '经营驾驶舱项目分布' })
 export const getDashboardProjectRank = () => request<DashboardProjectRank>({ url: '/project/dashboard/project-rank', businessNode: '经营驾驶舱项目进度' })
-export const getDashboardReceiptTrend = () => request<DashboardReceiptTrend>({ url: '/project/dashboard/receipt-trend', businessNode: '经营驾驶舱回款趋势' })
 export const getDashboardWarningList = () => request<DashboardWarningList>({ url: '/project/dashboard/warning-list', businessNode: '经营驾驶舱物料预警' })
 export const getDashboardOverdueProjects = () => request<DashboardOverdue>({ url: '/project/dashboard/overdue-projects', businessNode: '经营驾驶舱延期项目' })
 export const getDashboardCostStructure = () => request<DashboardCostStructure>({ url: '/project/dashboard/cost-structure', businessNode: '经营驾驶舱成本构成' })

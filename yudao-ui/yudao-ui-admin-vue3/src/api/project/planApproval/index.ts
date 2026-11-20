@@ -20,8 +20,9 @@ export interface ProjectPlanPurchaseItem {
   projectId?: string
   projectName?: string
   id?: string
-  materialId: string
+  materialId?: string | null
   materialName?: string
+  manualMaterial?: boolean
   unit?: string
   qty: string
   unitPrice?: string | null
@@ -41,7 +42,9 @@ export interface ProjectPlanApprovalVO {
   planType: string
   supplier?: string
   amount?: string
+  amountText?: string
   budget?: string
+  budgetText?: string
   status: string
   processInstanceId?: string
   applicantUserId: string
@@ -80,7 +83,13 @@ export interface ProjectPlanApprovalSubmitReqVO {
 
 export const ProjectPlanApprovalApi = {
   isGeneralProcessConfigured: () => request.get<boolean>({ url: '/project/plan-approval/general-process-configured' }),
-  savePurchasePricing: (data: { taskId: string; items: { id: string; unitPrice: string }[] }) =>
+  savePurchasePricing: (data: { taskId: string; items: {
+    id: string
+    unitPrice: string
+    materialName?: string
+    specModel?: string
+    unit?: string
+  }[] }) =>
     request.put<boolean>({ url: '/project/plan-approval/purchase-pricing', data }),
 
   getPlanPage: async (params: ProjectPlanApprovalPageReqVO) => {
@@ -90,10 +99,11 @@ export const ProjectPlanApprovalApi = {
     })
   },
 
-  getPlan: async (id: string) => {
+  getPlan: async (id: string, suppressBusinessError = false) => {
     return await request.get<ProjectPlanApprovalVO>({
       url: '/project/plan-approval/get',
-      params: { id }
+      params: { id },
+      suppressBusinessError
     })
   },
 

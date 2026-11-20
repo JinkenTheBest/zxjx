@@ -203,7 +203,6 @@
 
     <PlanApprovalDetailDialog
       ref="detailRef"
-      :get-status-meta="getStatusMeta"
       @completed="getList"
     />
 
@@ -279,7 +278,7 @@ import {
   runSessionMutation,
   withdrawPlanWithConfirmation
 } from './planApprovalActions.mjs'
-import { getPlanApprovalTypeLabel } from './planApprovalTypes'
+import { getPlanApprovalTypeLabel, getStatusMeta, statusOptions } from './planApprovalTypes'
 
 defineOptions({ name: 'ProjectPlanApproval' })
 const props = withDefaults(defineProps<{ purchase?: boolean }>(), { purchase: false })
@@ -313,24 +312,6 @@ const loadProcessStatus = async () => {
 onMounted(loadProcessStatus)
 onActivated(() => { if (processStatusChecked) void loadProcessStatus() })
 onBeforeUnmount(() => { processRequestVersion++ })
-
-type StatusTagType = 'success' | 'warning' | 'danger' | 'info' | 'primary'
-const statusOptions = [
-  { label: '草稿', value: 'draft', type: 'info' },
-  { label: '已提交', value: 'submitted', type: 'primary' },
-  { label: '审批中', value: 'processing', type: 'warning' },
-  { label: '已通过', value: 'approved', type: 'success' },
-  { label: '已确认', value: 'confirmed', type: 'success' },
-  { label: '已驳回', value: 'rejected', type: 'danger' },
-  { label: '已撤回', value: 'withdrawn', type: 'info' },
-  { label: '已取消', value: 'canceled', type: 'info' },
-  { label: '已废弃', value: 'superseded', type: 'info' },
-  { label: '已作废', value: 'voided', type: 'danger' }
-] as const
-const getStatusMeta = (status: string): { label: string; type: StatusTagType } => {
-  const option = statusOptions.find((item) => item.value === status)
-  return option ? { label: option.label, type: option.type } : { label: '未知状态', type: 'info' }
-}
 
 const message = useMessage()
 const processSettingsRef = ref<InstanceType<typeof ApprovalProcessSettings>>()

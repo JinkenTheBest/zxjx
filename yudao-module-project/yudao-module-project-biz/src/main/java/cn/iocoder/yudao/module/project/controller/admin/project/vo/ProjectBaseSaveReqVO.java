@@ -8,6 +8,7 @@ import javax.validation.constraints.DecimalMax;
 import javax.validation.constraints.Digits;
 import javax.validation.constraints.NotEmpty;
 import javax.validation.constraints.NotNull;
+import javax.validation.groups.Default;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Map;
@@ -15,6 +16,9 @@ import java.util.Map;
 @Schema(description = "管理后台 - 项目档案新增/修改 Request VO")
 @Data
 public class ProjectBaseSaveReqVO {
+
+    public interface Create extends Default {
+    }
 
     @Schema(description = "项目 ID", example = "1024")
     private Long id;
@@ -26,7 +30,7 @@ public class ProjectBaseSaveReqVO {
     @NotEmpty(message = "项目名称不能为空")
     private String projectName;
 
-    @Schema(description = "项目类型：维修/制作", example = "REPAIR", allowableValues = {"REPAIR", "PROCESS"})
+    @Schema(description = "项目类型：维修/制作。新建时填写，编辑时可省略", example = "REPAIR", allowableValues = {"REPAIR", "PROCESS"})
     private String projectType;
 
     @Schema(description = "客户 ID", requiredMode = Schema.RequiredMode.REQUIRED)
@@ -39,8 +43,8 @@ public class ProjectBaseSaveReqVO {
     @Schema(description = "规格型号", example = "ZY6800")
     private String specModel;
 
-    @Schema(description = "产品数量", requiredMode = Schema.RequiredMode.REQUIRED, example = "10.0000")
-    @NotNull(message = "产品数量不能为空")
+    @Schema(description = "产品数量，新建必填，编辑时可省略", example = "10.0000")
+    @NotNull(message = "产品数量不能为空", groups = Create.class)
     @DecimalMin(value = "0", inclusive = false, message = "产品数量必须大于 0")
     @DecimalMax(value = "99999999999999", message = "产品数量不能超过 99,999,999,999,999")
     @Digits(integer = 14, fraction = 4, message = "产品数量最多保留 4 位小数")

@@ -12,7 +12,6 @@ import cn.iocoder.yudao.module.project.controller.admin.approval.vo.ProjectAppro
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardAiInsightsRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCostStructureRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCapacityRespVO;
-import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardCustomerTrendRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardExpenseRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardMaterialRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardMonthlyCutoffRespVO;
@@ -21,7 +20,6 @@ import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDash
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProgressRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProjectRankRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardProjectStatusRespVO;
-import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardReceiptTrendRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardReworkRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardSummaryRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardWarningListRespVO;
@@ -42,7 +40,6 @@ import cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTaskMappe
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectAcceptanceRecordMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectReworkRecordMapper;
-import cn.iocoder.yudao.module.project.dal.mysql.receipt.ProjectReceiptRecordMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.report.ProjectWorkReportMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectApprovalStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectProcessStatusEnum;
@@ -86,8 +83,6 @@ public class ProjectDashboardServiceImpl implements ProjectDashboardService {
     private final ProjectDashboardAiInsightsAssembler aiInsightsAssembler = new ProjectDashboardAiInsightsAssembler();
     private final ProjectDashboardReworkAssembler reworkAssembler = new ProjectDashboardReworkAssembler();
     private final ProjectDashboardCapacityAssembler capacityAssembler = new ProjectDashboardCapacityAssembler();
-    private final ProjectDashboardCustomerTrendAssembler customerTrendAssembler =
-            new ProjectDashboardCustomerTrendAssembler();
     private final ProjectDashboardMonthlyCutoffAssembler monthlyCutoffAssembler =
             new ProjectDashboardMonthlyCutoffAssembler();
     private final ProjectDashboardMonthlyCostAssembler monthlyCostAssembler = new ProjectDashboardMonthlyCostAssembler();
@@ -115,8 +110,6 @@ public class ProjectDashboardServiceImpl implements ProjectDashboardService {
     @Resource
     private ProjectAiAnalysisResultMapper projectAiAnalysisResultMapper;
     @Resource
-    private ProjectReceiptRecordMapper projectReceiptRecordMapper;
-    @Resource
     private ProjectAcceptanceRecordMapper projectAcceptanceRecordMapper;
     @Resource
     private ProjectReworkRecordMapper projectReworkRecordMapper;
@@ -130,14 +123,12 @@ public class ProjectDashboardServiceImpl implements ProjectDashboardService {
         LocalDate today = LocalDate.now();
         List<ProjectBaseDO> projects = withAcceptanceProgress(
                 projectBaseMapper.selectListForDashboardSummary());
-        projects.forEach(ProjectProfitCalculator::refresh);
         List<ProjectProcessTaskDO> processTasks = ProjectDashboardCommon.emptyIfNull(
                 projectProcessTaskMapper.selectListForDashboardSummary());
 
         BigDecimal totalContractAmount = projectAssembler.sumProjectAmount(projects, ProjectBaseDO::getContractAmount);
-        BigDecimal totalReceivedAmount = projectAssembler.sumProjectAmount(projects, ProjectBaseDO::getReceivedAmount);
         BigDecimal totalCostAmount = projectAssembler.sumProjectAmount(projects, ProjectBaseDO::getTotalCostAmount);
-        BigDecimal totalProfitAmount = projectAssembler.sumProjectAmount(projects, ProjectBaseDO::getProfitAmount);
+        BigDecimal totalProfitAmount = ProjectProfitCalculator.amount(totalContractAmount, totalCostAmount);
 
         return new ProjectDashboardSummaryRespVO()
                 .setProjectCount((long) projects.size())
@@ -154,12 +145,9 @@ public class ProjectDashboardServiceImpl implements ProjectDashboardService {
                         projectWorkReportMapper.selectCountByReportDateAndStatus(
                                 today, ProjectWorkReportStatusEnum.NORMAL.getStatus())))
                 .setTotalContractAmount(totalContractAmount)
-                .setTotalReceivedAmount(totalReceivedAmount)
-                .setUnreceivedAmount(totalContractAmount.subtract(totalReceivedAmount))
                 .setTotalCostAmount(totalCostAmount)
                 .setTotalProfitAmount(totalProfitAmount)
-                .setAverageProfitRate(projectAssembler.averageProjectAmount(projects, ProjectBaseDO::getProfitRate,
-                        ProjectDashboardProjectAssembler.RATE_SCALE))
+                .setAverageProfitRate(ProjectProfitCalculator.grossRate(totalContractAmount, totalProfitAmount))
                 .setAverageProgressPercent(projectAssembler.averageProjectAmount(projects,
                         ProjectBaseDO::getProgressPercent, ProjectDashboardProjectAssembler.PROGRESS_SCALE));
     }
@@ -201,13 +189,6 @@ public class ProjectDashboardServiceImpl implements ProjectDashboardService {
     @Override
     public ProjectDashboardCostStructureRespVO getCostStructure(LocalDate start, LocalDate endExclusive, Long projectId) {
         return financeAssembler.buildCostStructure(selectProjectCosts(start, endExclusive, projectId));
-    }
-
-    @Override
-    public ProjectDashboardReceiptTrendRespVO getReceiptTrend() {
-        return financeAssembler.buildReceiptTrend(ProjectDashboardCommon.emptyIfNull(
-                projectReceiptRecordMapper.selectListForDashboardReceiptTrend(
-                        ProjectApprovalStatusEnum.APPROVED.getStatus())));
     }
 
     @Override
@@ -350,25 +331,13 @@ public class ProjectDashboardServiceImpl implements ProjectDashboardService {
     }
 
     @Override
-    public ProjectDashboardCustomerTrendRespVO getCustomerTrend() {
-        List<ProjectBaseDO> projects = projectBaseMapper.selectListForDashboardSummary();
-        customerAssociationService.fillProjectNames(projects);
-        return customerTrendAssembler.buildCustomerTrend(
-                projects,
-                ProjectDashboardCommon.emptyIfNull(projectReceiptRecordMapper.selectListForDashboardReceiptTrend(
-                        ProjectApprovalStatusEnum.APPROVED.getStatus())));
-    }
-
-    @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ProjectDashboardMonthlyCutoffRespVO getMonthlyCutoff(LocalDate asOfDate) {
         LocalDate effectiveAsOfDate = asOfDate == null
                 ? monthlyCutoffAssembler.resolveDefaultAsOfDate(LocalDate.now()) : asOfDate;
         List<ProjectBaseDO> projects = ProjectDashboardCommon.emptyIfNull(projectBaseMapper.selectListForDashboardSummary());
         customerAssociationService.fillProjectNames(projects);
-        ProjectDashboardMonthlyCutoffRespVO cutoff = monthlyCutoffAssembler.buildMonthlyCutoff(projects,
-                ProjectDashboardCommon.emptyIfNull(projectReceiptRecordMapper.selectListForDashboardReceiptTrend(
-                        ProjectApprovalStatusEnum.APPROVED.getStatus())), effectiveAsOfDate);
+        ProjectDashboardMonthlyCutoffRespVO cutoff = monthlyCutoffAssembler.buildMonthlyCutoff(projects, effectiveAsOfDate);
         LocalDate monthStart = effectiveAsOfDate.withDayOfMonth(1);
         return monthlyCostAssembler.append(cutoff, projects, ProjectDashboardCommon.emptyIfNull(
                 projectCostLedgerMapper.selectListForDashboardCostPeriod(monthStart, monthStart.plusMonths(1))));

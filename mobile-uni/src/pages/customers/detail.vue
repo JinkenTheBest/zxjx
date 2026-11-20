@@ -101,7 +101,7 @@ onLoad((query) => {
         <view class="summary-card zx-card"><text>项目成本合计</text><text class="data-value">{{ formatNumber(detail.totalCostAmount) }} 元</text></view>
         <view class="summary-card zx-card"><text>项目利润合计</text><text class="data-value">{{ formatNumber(detail.profitAmount) }} 元</text></view>
       </view>
-      <text class="section-note">利润沿用已收金额减项目成本，按当前所属项目汇总。</text>
+      <text class="section-note">按当前所属项目汇总。项目利润等于项目金额减项目成本。</text>
     </template>
 
     <view class="section-heading"><view><text>客户项目</text><text class="data-value">所属项目</text></view><text>共 {{ total }} 个</text></view>
@@ -119,8 +119,7 @@ onLoad((query) => {
           <view class="detail-row"><text>产品名称</text><text>{{ project.productName || '—' }}</text></view>
           <view class="detail-row"><text>数量</text><text>{{ formatNumber(project.productQty) }} {{ project.productUnit || '' }}</text></view>
           <view class="detail-row"><text>成本</text><text>{{ formatNumber(project.totalCostAmount) }} 元</text></view>
-          <view class="detail-row"><text>已收</text><text>{{ formatNumber(project.receivedAmount) }} 元</text></view>
-          <view class="detail-row"><text>利润</text><text>{{ formatNumber(project.profitAmount) }} 元</text></view>
+          <view class="detail-row"><text>项目利润</text><text>{{ formatNumber(project.profitAmount) }} 元</text></view>
         </view>
         <view class="business-actions"><button @click="openProject(project.id)">查看项目详情</button></view>
       </view></view>

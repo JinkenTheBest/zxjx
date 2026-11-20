@@ -38,7 +38,7 @@
           <div class="signoff-form__section-heading">
             <div>
               <h3 id="signoff-document-title">签收单信息</h3>
-              <p>填写关联的项目和出库单，并核对编号。</p>
+              <p>选择项目和出库单。维修项目可逐单签收，整项目发齐并签齐后才可创建质保记录。</p>
             </div>
             <span>签收依据</span>
           </div>

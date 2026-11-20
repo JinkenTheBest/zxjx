@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import java.math.BigDecimal;
@@ -15,6 +17,9 @@ public class ProjectOutsourcingReconciliationPreviewRespVO {
     private BigDecimal companyLossCost;
     private BigDecimal vendorLossDeduction;
     private BigDecimal adjustmentAmount;
+    @JsonSerialize(using = ToStringSerializer.class)
     private BigDecimal payableAmount;
+    @JsonSerialize(using = ToStringSerializer.class)
+    private BigDecimal finalPayableAmount;
     private List<ProjectOutsourcingReconciliationRespVO.Charge> charges;
 }

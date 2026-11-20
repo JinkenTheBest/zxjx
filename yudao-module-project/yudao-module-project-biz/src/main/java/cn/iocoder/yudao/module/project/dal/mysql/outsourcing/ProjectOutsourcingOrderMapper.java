@@ -1,9 +1,11 @@
 package cn.iocoder.yudao.module.project.dal.mysql.outsourcing;
 
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingOrderDO;
+import cn.iocoder.yudao.module.project.enums.outsourcing.ProjectOutsourcingOrderTypeEnum;
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingOrderPageDTO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -11,6 +13,8 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+
+import java.util.Collection;
 
 /**
  * Project outsourcing order mapper.
@@ -31,6 +35,26 @@ public interface ProjectOutsourcingOrderMapper extends BaseMapperX<ProjectOutsou
 
     default ProjectOutsourcingOrderDO selectByOrderNo(String orderNo) {
         return selectOne(ProjectOutsourcingOrderDO::getOrderNo, orderNo);
+    }
+
+    default PageResult<ProjectOutsourcingOrderDO> selectReconciliationOrderOptions(
+            Long projectId, String orderNo, PageParam page, Collection<String> statuses) {
+        return selectPage(page, new LambdaQueryWrapperX<ProjectOutsourcingOrderDO>()
+                .eq(ProjectOutsourcingOrderDO::getProjectId, projectId)
+                .eq(ProjectOutsourcingOrderDO::getTenantId, TenantContextHolder.getRequiredTenantId())
+                .eq(ProjectOutsourcingOrderDO::getVirtualFlow, true)
+                .eq(ProjectOutsourcingOrderDO::getOrderType, ProjectOutsourcingOrderTypeEnum.REPAIR.getType())
+                .in(ProjectOutsourcingOrderDO::getStatus, statuses)
+                .likeIfPresent(ProjectOutsourcingOrderDO::getOrderNo, orderNo)
+                .orderByDesc(ProjectOutsourcingOrderDO::getId)
+                .select(ProjectOutsourcingOrderDO::getId, ProjectOutsourcingOrderDO::getOrderNo,
+                        ProjectOutsourcingOrderDO::getProjectId, ProjectOutsourcingOrderDO::getStatus));
+    }
+
+    default ProjectOutsourcingOrderDO selectVisibleReconciliationOrder(Long id) {
+        return selectOne(new LambdaQueryWrapperX<ProjectOutsourcingOrderDO>()
+                .eq(ProjectOutsourcingOrderDO::getId, id)
+                .eq(ProjectOutsourcingOrderDO::getTenantId, TenantContextHolder.getRequiredTenantId()));
     }
 
     default ProjectOutsourcingOrderDO selectByIdForUpdate(Long id) {

@@ -33,6 +33,7 @@ export interface ProjectOutsourcingIssuePageReqVO extends PageParam {
 export interface ProjectOutsourcingIssueItemVO extends ProjectOutsourcingIssueItemReqVO {
   id: string
   issueId: string
+  quantityText?: string
   materialId?: string | null
   materialCodeSnapshot?: string
   materialNameSnapshot?: string
@@ -79,6 +80,13 @@ export interface ProjectOutsourcingIssueVO {
 }
 
 export const ProjectOutsourcingIssueApi = {
+  getFractionalOrderItemIds: (orderId: string) =>
+    request.get<string[]>({
+      url: '/project/outsourcing/issue/fractional-order-items',
+      params: { orderId },
+      suppressBusinessError: true
+    }),
+
   getIssuePage: async (params: ProjectOutsourcingIssuePageReqVO) => {
     return await request.get<PageResult<ProjectOutsourcingIssueVO[]>>({
       url: '/project/outsourcing/issue/page',

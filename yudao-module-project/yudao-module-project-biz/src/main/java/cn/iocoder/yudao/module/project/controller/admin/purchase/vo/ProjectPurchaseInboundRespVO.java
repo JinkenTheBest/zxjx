@@ -22,6 +22,7 @@ public class ProjectPurchaseInboundRespVO {
     /** 是否核验了采购来源关联，仅采购入库详情返回。 */
     private Boolean purchaseSourceVerified;
     private Long confirmUserId;
+    private String confirmUserName;
     private LocalDateTime confirmTime;
     private Long reverseUserId;
     private LocalDateTime reverseTime;

@@ -8,6 +8,7 @@ import { toScaledQuantity } from '../../src/views/project/shared/quantity.mjs'
 import { formatDecimalDisplay } from '../../src/utils/numberDisplay.mjs'
 import { createLatestRequest } from '../../src/views/project/foundation/latestRequest.mjs'
 import { getBusinessErrorMessage } from '../../src/config/axios/businessError.mjs'
+import { validateMaterialDecimal } from '../../src/views/project/material/deleteMaterialWithReason.mjs'
 
 const src = new URL('../../src/', import.meta.url)
 const read = path => readFileSync(new URL(path, src), 'utf8')
@@ -19,20 +20,23 @@ const evalModule = (source, bindings = {}) => {
 }
 const A = '9007199254740993', B = '9007199254740994'
 const defer = () => { let resolve; const promise = new Promise(r => { resolve = r }); return { resolve, promise } }
-function panel(path, api = {}, warehouseId = A, permissions = new Set()) {
+function panel(path, api = {}, warehouseId = A, permissions = new Set(), materialRequest = {}) {
   const { descriptor } = parse(read(path))
   const script = compileScript(descriptor, { id: path })
   const template = compileTemplate({ source: descriptor.template.content, filename: path, id: path, compilerOptions: { bindingMetadata: script.bindings } })
   assert.deepEqual(template.errors, [])
   const props = vue.reactive({ warehouseId, embedded: true })
-  const effects = [], logs = []
+  const effects = [], logs = [], events = [], notices = []
   const initializationDecimals = path === ledgerPath && read(path).includes('stockInitializationDecimal') ? evalModule(read('utils/stockInitializationDecimal.ts'), { toScaledQuantity }) : {}
   const bindings = { ...initializationDecimals,
     ...Object.fromEntries(Object.entries(vue).filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key))),
     _defineComponent: vue.defineComponent, ProjectWarehouseStockApi: api, ProjectStockLedgerApi: api,
     watch: (getter, cb) => effects.push(cb), onMounted: () => {}, onBeforeUnmount: () => {},
-    useRoute: () => ({ query: {} }), createLatestRequest, getBusinessErrorMessage,
-    MaterialSelect: {}, LedgerRecordSelect: {}, StockInitializationForm: {}, WarehouseBatchDetail: {},
+    useRoute: () => ({ query: {} }), createLatestRequest, getBusinessErrorMessage, validateMaterialDecimal,
+    useMessage: () => ({ success: message => notices.push(message) }),
+    MaterialSelect: {}, LedgerRecordSelect: {}, StockInitializationForm: {}, WarehouseBatchDetail: {}, WarehouseSafeStockForm: {},
+    ...evalModule(read('api/project/material/index.ts'), { request: materialRequest }),
+    ...evalModule(read('api/project/warehouse/index.ts'), { request: {} }),
     ...evalModule(read('api/project/warehouse/batch.ts'), { request: {} }),
     checkPermi: values => values.some(value => permissions.has(value)), formatBusinessName: value => value || '—',
     formatDecimalDisplay,
@@ -42,11 +46,12 @@ function panel(path, api = {}, warehouseId = A, permissions = new Set()) {
     ...evalModule(read('views/project/warehouse/warehouseError.ts'), { console: { error: (...args) => logs.push(args) } })
   }
   const component = evalModule(script.content, bindings).default
-  const state = component.setup(props, { expose() {}, emit() {} })
-  return { state, props, effects, logs }
+  const state = component.setup(props, { expose() {}, emit: (...args) => events.push(args) })
+  return { state, props, effects, logs, events, notices }
 }
 const stockPath = 'views/project/warehouse/WarehouseStock.vue'
 const ledgerPath = 'views/project/stockLedger/index.vue'
+const safeStockPath = 'views/project/warehouse/WarehouseSafeStockForm.vue'
 
 test('本仓库存将完整长ID和页码交给服务端，保留数量精度及返回总数', async () => {
   const calls = [], row = { warehouseId: A, materialId: B, materialName: '轴承', currentStock: '1.23456789', availableStock: '1.23456789' }
@@ -232,6 +237,58 @@ test('本仓库存实际展示表达式保留四位数量、长精确字符串�
       assert.equal(stockQuantityText(state, field, value), expected, `${field}: ${value}`)
     }
   }
+})
+
+test('本仓安全库存仅提交非负整数，保留历史展示和请求边界', async () => {
+  const permissions = new Set(['project:material:update'])
+  const stock = panel(stockPath, {}, A, permissions)
+  const stockTemplate = parse(read(stockPath)).descriptor.template.content
+  assert.match(stockTemplate, /label="安全库存"/)
+  assert.match(stockTemplate, /v-if="canEditSafetyStock"[^>]*@click="openSafetyStock\(row\)"/)
+  assert.equal(stockQuantityText(stock.state, 'safeStock', '99999999999999.9999'), '99999999999999.9999')
+  assert.equal(stockQuantityText(stock.state, 'safeStock', null), '未记录')
+  const calls = [], pending = defer()
+  const materialRequest = { put: request => { calls.push(request); return pending.promise } }
+  const form = panel(safeStockPath, {}, A, permissions, materialRequest)
+  const { state, events, notices } = form
+  const row = { warehouseId: A, materialId: B, materialName: '轴承', materialCode: 'M-02', unit: '', safeStock: '3.0000' }
+  const historical = panel(safeStockPath, {}, A, permissions, { put: async request => { calls.push(request); return true } })
+  historical.state.open({ ...row, safeStock: '2.3456' })
+  assert.equal(historical.state.safeStock.value, '2.3456')
+  await historical.state.submitForm()
+  assert.match(historical.state.error.value, /安全库存.*整数/)
+  state.open(row)
+  assert.equal(state.safeStock.value, '3')
+  for (const value of ['-1', '1.5', '2.0', '100000000000000', '']) {
+    state.safeStock.value = value
+    await state.submitForm()
+    assert.match(state.error.value, /安全库存/)
+  }
+  permissions.clear()
+  state.safeStock.value = '0'
+  await state.submitForm()
+  assert.match(state.error.value, /权限/)
+  assert.equal(calls.length, 0)
+  permissions.add('project:material:update')
+  const saving = state.submitForm()
+  assert.deepEqual(calls[0], { url: '/project/material/update-safe-stock', data: { id: B, safeStock: '0' }, suppressBusinessError: true })
+  form.props.warehouseId = B
+  form.effects[0]()
+  pending.resolve(true)
+  await saving
+  assert.deepEqual(events, [])
+  assert.deepEqual(notices, [])
+  const refusal = panel(safeStockPath, {}, A, permissions, { put: async () => false })
+  refusal.state.open(row)
+  await refusal.state.submitForm()
+  assert.match(refusal.state.error.value, /未确认保存结果/)
+  assert.deepEqual(refusal.events, [])
+  const success = panel(safeStockPath, {}, A, permissions, { put: async request => { calls.push(request); return true } })
+  success.state.open(row)
+  success.state.safeStock.value = '99999999999999'
+  await success.state.submitForm()
+  assert.deepEqual(calls.at(-1).data, { id: B, safeStock: '99999999999999' })
+  assert.deepEqual(success.events, [['success', A]])
 })
 
 test('普通流水及原仓库存快照保留四位数量与负数方向，不改写服务端事实', () => {

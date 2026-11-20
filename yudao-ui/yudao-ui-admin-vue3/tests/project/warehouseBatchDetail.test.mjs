@@ -35,7 +35,7 @@ function view(options = {}) {
   const template = compileTemplate({ source: descriptor.template.content, filename: path, id: 'batch-detail', compilerOptions: { bindingMetadata: script.bindings } })
   assert.deepEqual(template.errors, [])
   const props = vue.reactive({ warehouseId: W }), scope = vue.effectScope(), unmounts = []
-  const component = evaluate(script.content, { ...Object.fromEntries(Object.entries(vue).filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key))), _defineComponent: vue.defineComponent, ...api, ...helpers(logs), ...evaluate(read('api/project/warehouse/index.ts'), { request: {} }), ...evaluate(read('utils/dateDisplay.ts')), checkPermi: keys => keys.some(key => allowed.has(key)), onBeforeUnmount: cb => unmounts.push(cb) }).default
+  const component = evaluate(script.content, { ...Object.fromEntries(Object.entries(vue).filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key))), _defineComponent: vue.defineComponent, ...api, ...helpers(logs), ...evaluate(read('api/project/warehouse/index.ts'), { request: {} }), ...evaluate(read('utils/dateDisplay.ts')), StockCostAdjustmentForm: {}, checkPermi: keys => keys.some(key => allowed.has(key)), onBeforeUnmount: cb => unmounts.push(cb) }).default
   const state = scope.run(() => component.setup(props, { expose() {}, emit() {} }))
   const renderModule = { exports: {} }, renderCode = ts.transpileModule(template.code, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
   new Function('module', 'exports', 'require', renderCode)(renderModule, renderModule.exports, () => vue)
@@ -120,6 +120,18 @@ test('初始化来源不伪造采购号；源业务日期/入出库时间与操�
   assert.equal(v.state.detail.value.consumptions[0].amount, '0.005000000000'); v.dispose()
 })
 
+test('批次列表与详情保留未定价初始化及原单未记录的单位', async () => {
+  const initialization = { ...row, unit: '', specModel: '', sourceType: 'stock_initialization', inboundQty: '0.0000', consumedQty: '0', remainingQty: '0.0000', originalUnitPrice: null, effectiveUnitPrice: null, priceVersion: 0 }
+  const inbound = { ...row, batchId: OTHER, unit: null, sourceType: 'product_inbound', sourceTypeName: '验收入库' }
+  const response = { list: [initialization, inbound], total: 2 }
+  const inboundDetail = { ...detail, ...inbound, consumptions: [], priceRevisions: [] }
+  const { ProjectWarehouseBatchApi: api } = apiModule({ get: async args => args.url.endsWith('batch-page') ? response : inboundDetail })
+  assert.deepEqual(await api.getBatchPage({ warehouseId: W, materialId: M, pageNo: 1, pageSize: 10 }), response)
+  assert.equal((await api.getBatchDetail({ warehouseId: W, batchId: OTHER })).unit, null)
+  const { ProjectWarehouseBatchApi: invalidApi } = apiModule({ get: async () => ({ list: [{ ...inbound, unit: 0 }], total: 1 }) })
+  await assert.rejects(invalidApi.getBatchPage({ warehouseId: W, materialId: M, pageNo: 1, pageSize: 10 }), /返回批次数据格式异常/)
+})
+
 test('业务日期存在时列表使用实际来源日期，详情仍保留独立入库及操作时间', async () => {
   const dated = { ...row, sourceType: 'PURCHASE_INBOUND', sourceTypeName: '采购入库', sourceDocumentNo: 'RK-001', sourceBusinessDate: '2026-10-20' }
   const v = view({ get: async args => args.url.endsWith('batch-page') ? { list: [dated], total: 1 } : { ...detail, ...dated } }); await v.state.open(stock)
@@ -183,7 +195,7 @@ test('本仓库存真实SFC行入口沿完整库存权限并保留本行长ID，
   const template = compileTemplate({ source: descriptor.template.content, filename: 'WarehouseStock.vue', id: 'stock-batch-entry', compilerOptions: { bindingMetadata: script.bindings } })
   assert.deepEqual(template.errors, [])
   const allowed = new Set(['project:product-outbound:update']), opened = []
-  const component = evaluate(script.content, { ...Object.fromEntries(Object.entries(vue).filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key))), _defineComponent: vue.defineComponent, ...apiModule({}), ProjectWarehouseStockApi: {}, StockInitializationForm: {}, WarehouseBatchDetail: {}, checkPermi: keys => keys.some(key => allowed.has(key)), watch() {}, onBeforeUnmount() {}, formatDecimalDisplay: String, ...evaluate(read('views/project/warehouse/warehouseError.ts')) }).default
+  const component = evaluate(script.content, { ...Object.fromEntries(Object.entries(vue).filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key))), _defineComponent: vue.defineComponent, ...apiModule({}), ProjectWarehouseStockApi: {}, StockInitializationForm: {}, WarehouseBatchDetail: {}, WarehouseSafeStockForm: {}, checkPermi: keys => keys.some(key => allowed.has(key)), watch() {}, onBeforeUnmount() {}, formatDecimalDisplay: String, ...evaluate(read('views/project/warehouse/warehouseError.ts')) }).default
   const state = component.setup({ warehouseId: W }, { expose() {}, emit() {} })
   state.batchRef.value = { open: selected => opened.push(selected) }
   state.openBatches(stock); assert.equal(opened.length, 1); assert.equal(opened[0].warehouseId, W); assert.equal(opened[0].materialId, M)

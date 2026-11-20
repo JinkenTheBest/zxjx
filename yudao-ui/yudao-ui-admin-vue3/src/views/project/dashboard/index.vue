@@ -1,12 +1,11 @@
 <script lang="ts" setup>
-import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import { formatDecimalDisplay, formatQuantityDisplay } from '@/utils/numberDisplay'
 import type {
   CostStructureResult,
   DashboardSummary,
   OverdueResult,
   ProjectRankResult,
   ProjectStatusResult,
-  ReceiptTrendResult,
   WarningResult
 } from '@/api/project/dashboard'
 import { ProjectDashboardApi } from '@/api/project/dashboard'
@@ -18,7 +17,7 @@ import InventoryWarningRuleHint from '@/views/project/shared/InventoryWarningRul
 import MetricCard from './components/MetricCard.vue'
 import CompanyCostOverview from '../companyCost/CompanyCostOverview.vue'
 const companyOverview = ref<InstanceType<typeof CompanyCostOverview>>()
-import { createCostOptions, createReceiptOptions, createStatusOptions } from './chartOptions'
+import { createCostOptions, createStatusOptions } from './chartOptions'
 import {
   formatMoney,
   formatPercent,
@@ -39,7 +38,6 @@ const summaryLoading = ref(false)
 const summaryError = ref(false)
 const status = ref<ProjectStatusResult>()
 const rank = ref<ProjectRankResult>()
-const receipt = ref<ReceiptTrendResult>()
 const warning = ref<WarningResult>()
 const overdue = ref<OverdueResult>()
 const cost = ref<CostStructureResult>()
@@ -47,7 +45,6 @@ const cost = ref<CostStructureResult>()
 const permissions = computed(() => userStore.getPermissions)
 const can = (permission: string) =>
   userStore.getRoles.includes('super_admin') || permissions.value.has('*:*:*') || permissions.value.has(permission)
-const canSetSafeStock = computed(() => can('project:material:update') && router.hasRoute('ProjectMaterial'))
 
 const quickActions = computed(() =>
   [
@@ -56,7 +53,7 @@ const quickActions = computed(() =>
     { label: '提交费用申请', note: '登记项目相关费用', icon: 'ep:money', path: '/project/cost-apply', permission: 'project:cost-apply:query' },
     { label: '发起领料申请', note: '准备生产所需物料', icon: 'ep:box', path: '/project/material-requisition', permission: 'project:material-requisition:query' },
     { label: '填写工作汇报', note: '记录今日项目进展', icon: 'ep:edit-pen', path: '/project/work-report', permission: 'project:work-report:query' },
-    { label: '查看合同', note: '核对合同与回款情况', icon: 'ep:document', path: '/project/contract', permission: 'project:contract:query' }
+    { label: '查看合同', note: '核对合同与关联项目金额', icon: 'ep:document', path: '/project/contract', permission: 'project:contract:query' }
   ].filter((item) => can(item.permission))
 )
 
@@ -76,17 +73,18 @@ const metrics = computed(() => [
     tone: 'gold' as const
   },
   {
-    label: '合同总额',
+    label: '项目金额合计',
     value: `¥${formatMoney(summary.value?.totalContractAmount)}`,
-    note: `待收 ¥${formatMoney(summary.value?.unreceivedAmount)}`,
+    note: '当前可见项目合计',
     icon: 'ep:document',
     tone: 'gold' as const
   },
   {
-    label: '累计回款',
-    value: `¥${formatMoney(summary.value?.totalReceivedAmount)}`,
-    note: '已确认到账金额',
-    icon: 'ep:wallet',
+    label: '整体毛利率',
+    value: summary.value?.averageProfitRate == null || summary.value.averageProfitRate === ''
+      ? '—' : formatPercent(summary.value.averageProfitRate, true),
+    note: '项目利润合计除以项目金额合计',
+    icon: 'ep:trend-charts',
     tone: 'green' as const
   },
   {
@@ -97,10 +95,10 @@ const metrics = computed(() => [
     tone: 'red' as const
   },
   {
-    label: '回款利润',
+    label: '项目利润',
     value: `¥${formatMoney(summary.value?.totalProfitAmount)}`,
-    note: `已收金额减总成本 · 平均利润率 ${formatPercent(summary.value?.averageProfitRate, true)}`,
-    icon: 'ep:trend-charts',
+    note: '项目金额减项目总成本',
+    icon: 'ep:money',
     tone: 'blue' as const
   },
   {
@@ -126,7 +124,6 @@ const dataStatusLabel = computed(() => {
 })
 
 const statusOptions = computed(() => createStatusOptions(status.value))
-const receiptOptions = computed(() => createReceiptOptions(receipt.value))
 const costOptions = computed(() => createCostOptions(cost.value))
 const displayedRank = computed(() => (rank.value?.rankList || []).slice(0, 6))
 const displayedOverdue = computed(() => (overdue.value?.overdueProjectList || []).slice(0, 4))
@@ -157,7 +154,6 @@ const loadDashboard = async () => {
       ['经营概览', loadSummary(), () => undefined],
       ['项目状态', ProjectDashboardApi.getProjectStatus(), (value: ProjectStatusResult) => (status.value = value)],
       ['验收进度', ProjectDashboardApi.getProjectRank(), (value: ProjectRankResult) => (rank.value = value)],
-      ['回款趋势', ProjectDashboardApi.getReceiptTrend(), (value: ReceiptTrendResult) => (receipt.value = value)],
       ['物料提醒', ProjectDashboardApi.getWarningList(), (value: WarningResult) => (warning.value = value)],
       ['延期提醒', ProjectDashboardApi.getOverdueProjects(), (value: OverdueResult) => (overdue.value = value)],
       ['成本构成', ProjectDashboardApi.getCostStructure(), (value: CostStructureResult) => (cost.value = value)]
@@ -185,7 +181,7 @@ onMounted(loadDashboard)
       <div class="cockpit-header__intro">
         <p class="cockpit-header__eyebrow">项目经营中心</p>
         <h1>经营驾驶舱</h1>
-        <p class="cockpit-header__lead">聚焦项目推进、回款、成本和风险，把今天最重要的事放在眼前。</p>
+        <p class="cockpit-header__lead">查看项目进度、成本、利润和风险提醒。</p>
       </div>
       <div class="cockpit-header__actions">
         <div class="cockpit-header__context" role="status">
@@ -242,24 +238,6 @@ onMounted(loadDashboard)
         @empty-action="go('/project/base')"
       >
         <Echart :options="statusOptions" height="248px" />
-      </DashboardPanel>
-
-      <DashboardPanel
-        eyebrow="资金进展"
-        title="回款趋势"
-        :loading="loading && !receipt"
-        :empty="!loading && !(receipt?.trendList?.length)"
-        empty-text="当前还没有已确认的回款记录"
-        empty-action="查看合同与回款"
-        @empty-action="go('/project/contract')"
-      >
-        <template #extra>
-          <div class="panel-summary">
-            <strong>¥{{ formatMoney(receipt?.totalReceiptAmount) }}</strong>
-            <span>{{ toNumber(receipt?.totalReceiptCount) }} 笔回款</span>
-          </div>
-        </template>
-        <Echart :options="receiptOptions" height="248px" />
       </DashboardPanel>
 
       <DashboardPanel
@@ -340,7 +318,6 @@ onMounted(loadDashboard)
               {{ toNumber(warning?.lowWarningCount) }}
               <InventoryWarningRuleHint />
             </span>
-            <el-button v-if="canSetSafeStock" link type="primary" @click="go('/project/material')">设置安全库存</el-button>
           </div>
         </template>
         <div class="attention-list">
@@ -355,17 +332,14 @@ onMounted(loadDashboard)
             <div><strong>{{ formatBusinessName(item.projectName, item.projectId) }}</strong><span>计划已延后 {{ item.overdueDays }} 天，当前验收进度 {{ formatPercent(item.progressPercent) }}</span></div>
             <Icon icon="ep:arrow-right" />
           </button>
-          <button
+          <div
             v-for="item in displayedWarnings"
             :key="`material-${item.materialId}`"
             class="attention-item attention-item--warning"
-            type="button"
-            @click="go('/project/material')"
           >
             <span class="attention-item__icon"><Icon icon="ep:box" /></span>
-            <div><strong>{{ formatBusinessName(item.materialName, item.materialId) }} · {{ getWarningLabel(item.warningLevel) }}</strong><span>可用 {{ formatDecimalDisplay(item.availableStock) }}{{ item.unit || '' }}，安全库存 {{ formatDecimalDisplay(item.safeStock) }}{{ item.unit || '' }}</span></div>
-            <Icon icon="ep:arrow-right" />
-          </button>
+            <div><strong>{{ formatBusinessName(item.materialName, item.materialId) }} · {{ getWarningLabel(item.warningLevel) }}</strong><span>可用 {{ formatQuantityDisplay(item.availableStock) }}{{ item.unit || '' }}，安全库存 {{ formatQuantityDisplay(item.safeStock) }}{{ item.unit || '' }}</span></div>
+          </div>
         </div>
       </DashboardPanel>
 
@@ -577,7 +551,7 @@ onMounted(loadDashboard)
 }
 
 .cockpit-grid--overview {
-  grid-template-columns: minmax(250px, 0.82fr) minmax(400px, 1.45fr) minmax(280px, 1fr);
+  grid-template-columns: minmax(250px, 0.8fr) minmax(400px, 1.35fr);
 }
 
 .cockpit-grid--work {
@@ -708,13 +682,16 @@ onMounted(loadDashboard)
   color: var(--ui-text);
   text-align: left;
   background: var(--ui-surface);
+}
+
+button.attention-item {
   cursor: pointer;
   transition:
     border-color var(--ui-motion-fast) var(--ui-ease-out),
     background var(--ui-motion-fast) var(--ui-ease-out);
 }
 
-.attention-item:hover {
+button.attention-item:hover {
   border-color: #b9cce3;
   background: #f6f9fd;
 }
@@ -730,6 +707,10 @@ onMounted(loadDashboard)
 .attention-item--danger .attention-item__icon {
   color: #b94d3d;
   background: #fcece8;
+}
+
+.attention-item--warning {
+  grid-template-columns: 34px minmax(0, 1fr);
 }
 
 .attention-item--warning .attention-item__icon {
@@ -831,16 +812,6 @@ onMounted(loadDashboard)
   outline-offset: 2px;
 }
 
-@media (max-width: 1480px) {
-  .cockpit-grid--overview {
-    grid-template-columns: minmax(250px, 0.8fr) minmax(430px, 1.35fr);
-  }
-
-  .cockpit-grid--overview > :last-child {
-    grid-column: 1 / -1;
-  }
-}
-
 @media (max-width: 1080px) {
   .metric-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -851,7 +822,6 @@ onMounted(loadDashboard)
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .cockpit-grid--overview > :last-child,
   .cockpit-quick-panel {
     grid-column: auto;
   }

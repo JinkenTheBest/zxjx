@@ -7,22 +7,15 @@
       <span class="report-summary__icon"><Icon :icon="card.unit === '%' ? 'ep:trend-charts' : card.unit === '元' ? 'ep:wallet' : 'ep:data-analysis'" :size="25" /></span>
       <div>
         <p>{{ card.title }}</p>
-        <strong>{{ formatValue(card.value, card.title, card.unit) }}</strong><small>{{ card.unit }}</small>
+        <strong>{{ formatGroupedDecimalDisplay(card.value, '—') }}</strong><small>{{ card.unit }}</small>
       </div>
     </article>
   </section>
 </template>
 
 <script setup lang="ts">
-import { formatDecimalDisplay, formatGroupedDecimalDisplay } from '@/utils/numberDisplay'
-import { normalizeDisplayReportCode } from '@/views/project/shared/businessDisplay'
-const props = defineProps<{ cards?: Array<{ title: string; value: unknown; unit?: string }>; loading?: boolean; reportCode?: string }>()
-
-const formatValue = (value: unknown, title: string, unit?: string) => {
-  if (value == null || value === '') return '—'
-  if (normalizeDisplayReportCode(props.reportCode || '') === 'profit_rank' && title === '平均利润率' && unit === '%') return formatDecimalDisplay(value, '—', 2)
-  return formatGroupedDecimalDisplay(value)
-}
+import { formatGroupedDecimalDisplay } from '@/utils/numberDisplay'
+defineProps<{ cards?: Array<{ title: string; value: unknown; unit?: string }>; loading?: boolean }>()
 </script>
 
 <style scoped lang="scss">

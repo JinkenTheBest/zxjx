@@ -13,11 +13,13 @@ import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcin
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReconciliationLossDTO;
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReconciliationUpdateDTO;
 import org.springframework.stereotype.Component;
+import lombok.extern.slf4j.Slf4j;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -29,8 +31,11 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCI
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_SETTLEMENT_INVALID;
 
 @Component
+@Slf4j
 public class ProjectOutsourcingReconciliationPolicy {
 
+    public static final List<String> DRAFTABLE_ORDER_STATUSES = Collections.unmodifiableList(
+            Arrays.asList("IN_PROGRESS", "PARTIALLY_RECEIVED", "PENDING_RECONCILIATION"));
     private static final BigDecimal ZERO_MONEY = new BigDecimal("0.00");
 
     public void normalizeCreate(ProjectOutsourcingReconciliationCreateDTO request, Long operatorUserId) {
@@ -46,6 +51,7 @@ public class ProjectOutsourcingReconciliationPolicy {
         normalizeFinancialInputs(request.getLosses(), request.getAdjustmentAmount(), request.getAdjustmentReason());
         request.setLosses(emptyLosses(request.getLosses()));
         request.setAdjustmentAmount(normalizeAdjustment(request.getAdjustmentAmount()));
+        request.setFinalPayableAmount(normalizeFinalPayable(request.getFinalPayableAmount(), request.getAdjustmentAmount()));
         request.setAdjustmentReason(normalizeAdjustmentReason(request.getAdjustmentAmount(),
                 request.getAdjustmentReason()));
     }
@@ -60,6 +66,7 @@ public class ProjectOutsourcingReconciliationPolicy {
         normalizeFinancialInputs(request.getLosses(), request.getAdjustmentAmount(), request.getAdjustmentReason());
         request.setLosses(emptyLosses(request.getLosses()));
         request.setAdjustmentAmount(normalizeAdjustment(request.getAdjustmentAmount()));
+        request.setFinalPayableAmount(normalizeFinalPayable(request.getFinalPayableAmount(), request.getAdjustmentAmount()));
         request.setAdjustmentReason(normalizeAdjustmentReason(request.getAdjustmentAmount(),
                 request.getAdjustmentReason()));
     }
@@ -99,9 +106,24 @@ public class ProjectOutsourcingReconciliationPolicy {
     }
 
     public void requireDraftableOrder(ProjectOutsourcingOrderDO order) {
-        if (!Arrays.asList("IN_PROGRESS", "PARTIALLY_RECEIVED", "PENDING_RECONCILIATION")
-                .contains(order.getStatus())) {
+        if (!DRAFTABLE_ORDER_STATUSES.contains(order.getStatus())) {
             throw exception(OUTSOURCING_ORDER_STATUS_INVALID);
+        }
+    }
+
+    public void requireFinalPayableAmount(BigDecimal value) {
+        if (value == null) {
+            throw invalidFinalPayable("请填写最终含税应付金额");
+        }
+    }
+
+    public void requireSameAmountMode(ProjectOutsourcingReconciliationDO draft, BigDecimal finalPayableAmount) {
+        if (draft.getFinalPayableAmount() == null) {
+            if (finalPayableAmount != null) {
+                throw invalidFinalPayable("旧对账草稿请沿用原调整金额");
+            }
+        } else {
+            requireFinalPayableAmount(finalPayableAmount);
         }
     }
 
@@ -178,6 +200,24 @@ public class ProjectOutsourcingReconciliationPolicy {
     private String normalizeAdjustmentReason(BigDecimal adjustment, String reason) {
         return adjustment.signum() != 0
                 ? requireText(reason, 500, OUTSOURCING_SETTLEMENT_INVALID) : optionalText(reason, 500);
+    }
+
+    private BigDecimal normalizeFinalPayable(BigDecimal value, BigDecimal adjustment) {
+        if (value == null) {
+            return null;
+        }
+        if (value.signum() < 0 || !fits(value, 18, 2)) {
+            throw invalidFinalPayable("最终含税应付金额须为非负金额，整数最多16位，小数最多2位");
+        }
+        if (adjustment.signum() != 0) {
+            throw invalidFinalPayable("填写最终含税应付金额后请清空调整金额");
+        }
+        return value.setScale(2, RoundingMode.UNNECESSARY);
+    }
+
+    private ServiceException invalidFinalPayable(String reason) {
+        log.warn("外协对账草稿保存失败：{}", reason);
+        return invalid("外协对账草稿保存失败：" + reason);
     }
 
     private boolean fits(BigDecimal value, int precision, int scale) {

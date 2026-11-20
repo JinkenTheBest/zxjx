@@ -55,6 +55,7 @@ export interface ProjectOutsourcingOrderItemVO extends ProjectOutsourcingOrderIt
   unitSnapshot?: string
   cancelledQuantity: string
   settlementQuantity: string
+  taxIncludedUnitPriceText?: string | null
 }
 
 export interface ProjectOutsourcingOrderVO extends Omit<
