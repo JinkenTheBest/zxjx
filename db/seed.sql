@@ -170,10 +170,11 @@ ON DUPLICATE KEY UPDATE
 
 -- Acceptance application permissions. The application endpoints are separate
 -- from the legacy direct acceptance-record endpoint.
+-- Keep actions under the project root so role selection is independent of the query menu.
 INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `updater`, `deleted`) VALUES
 (7946, '验收申请', 'project:acceptance-application:query', 2, 64, 7800, 'acceptance-application', 'ep:checked', 'project/quality/acceptanceApplication/index', 'ProjectAcceptanceApplication', 0, b'1', b'1', b'1', 'system', 'system', b'0'),
-(7947, '验收申请新增', 'project:acceptance-application:create', 3, 10, 7946, '', '', NULL, NULL, 0, b'1', b'1', b'1', 'system', 'system', b'0'),
-(7948, '验收申请提交处理', 'project:acceptance-application:update', 3, 20, 7946, '', '', NULL, NULL, 0, b'1', b'1', b'1', 'system', 'system', b'0')
+(7947, '验收申请新增', 'project:acceptance-application:create', 3, 10, 7800, '', '', NULL, NULL, 0, b'1', b'1', b'1', 'system', 'system', b'0'),
+(7948, '验收申请提交处理', 'project:acceptance-application:update', 3, 20, 7800, '', '', NULL, NULL, 0, b'1', b'1', b'1', 'system', 'system', b'0')
 ON DUPLICATE KEY UPDATE
   `name` = VALUES(`name`), `permission` = VALUES(`permission`), `parent_id` = VALUES(`parent_id`),
   `component` = VALUES(`component`), `component_name` = VALUES(`component_name`),

@@ -465,6 +465,15 @@ export const withWarehouseNavigation = (groupedRoutes = [], warehouses = []) => 
   })
 }
 
+const acceptanceActionPermissions = new Set([
+  'project:acceptance-application:create',
+  'project:acceptance-application:process',
+  'project:acceptance-application:update'
+])
+
+const isAcceptanceActionMenu = (record) =>
+  record.type === 3 && acceptanceActionPermissions.has(record.permission)
+
 /**
  * 过滤菜单管理与授权页面使用的平面菜单记录。
  * 允许页面的所有下级按钮权限会被保留；BPM 需要支持管理员自由配置，因此保留完整子树。
@@ -499,6 +508,10 @@ export const filterBusinessMenuRecords = (records = [], { roleAssignment = false
       if (roleAssignment && rootPath === '/system' && isTenantManagementMenu(record)) {
         addDescendants(record.id, childrenByParentId, hiddenIds)
         continue
+      }
+      if (rootPath === '/project' && record.parentId === root.id && isAcceptanceActionMenu(record)) {
+        allowedIds.add(root.id)
+        allowedIds.add(record.id)
       }
       descendants.push(record)
       pending.push(...(childrenByParentId.get(record.id) || []))
@@ -549,6 +562,8 @@ const createPermissionGroupRecord = (projectRoot, group) => ({
   componentName: null
 })
 
+const acceptancePermissionGroup = { id: -9111, name: '验收申请', path: 'acceptance-application-permissions' }
+
 /** 仅为角色和租户套餐授权树增加展示分类，不改变真实菜单 ID。 */
 export const groupBusinessPermissionMenuRecords = (records = []) => {
   const recordsById = new Map(records.map((record) => [record.id, record]))
@@ -573,6 +588,15 @@ export const groupBusinessPermissionMenuRecords = (records = []) => {
     }
   }
 
+  const acceptanceView = records.find((record) =>
+    record.permission === 'project:acceptance-application:query' &&
+    classifiedPages.get(record.id)?.pagePath === 'acceptance-application'
+  )
+  const isGroupedAcceptanceAction = (record) => isAcceptanceActionMenu(record) &&
+    (record.parentId === projectRoot.id || record.parentId === acceptanceView?.id)
+  const hasAcceptancePermissions = Boolean(acceptanceView) || records.some(isGroupedAcceptanceAction)
+  if (hasAcceptancePermissions) visibleGroupPaths.add('quality')
+
   const existingDirectoryByPath = new Map(
     records
       .filter((record) => record.parentId === projectRoot.id && !record.component)
@@ -593,6 +617,13 @@ export const groupBusinessPermissionMenuRecords = (records = []) => {
     groupNodeIds.set(group.path, group.id)
     return [createPermissionGroupRecord(projectRoot, group)]
   })
+  if (hasAcceptancePermissions) {
+    // 分组只用于展示；半选分组不会把查看权限带进提交集合。
+    groupRecords.push({
+      ...createPermissionGroupRecord(projectRoot, acceptancePermissionGroup),
+      parentId: groupNodeIds.get('quality')
+    })
+  }
 
   if (unclassifiedPages.length) {
     groupNodeIds.set(otherProjectWorkflowGroup.path, otherProjectWorkflowGroup.id)
@@ -619,6 +650,10 @@ export const groupBusinessPermissionMenuRecords = (records = []) => {
   return records.flatMap((record) => {
     if (record.id === projectRoot.id) return [{ ...record }, ...groupRecords]
     if (reusedDirectoryIds.has(record.id)) return []
+    if (record.id === acceptanceView?.id) {
+      return [{ ...record, parentId: acceptancePermissionGroup.id, name: '验收申请查看' }]
+    }
+    if (isGroupedAcceptanceAction(record)) return [{ ...record, parentId: acceptancePermissionGroup.id }]
     const classification = classifiedPages.get(record.id)
     const inheritedDisplayName = getPermissionRecordDisplayName(record)
     if (!classification) return [{ ...record, name: inheritedDisplayName }]
