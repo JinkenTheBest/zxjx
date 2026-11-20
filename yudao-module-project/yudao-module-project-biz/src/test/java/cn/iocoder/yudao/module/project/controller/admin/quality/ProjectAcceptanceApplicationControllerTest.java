@@ -135,14 +135,14 @@ class ProjectAcceptanceApplicationControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void h5ReadRoutesHaveIndependentPermissionAndReuseTheScopedProjectQueries() throws Exception {
+    void h5CompatibilityRoutesAndOrdinaryReadsUseTheSameQueryPermission() throws Exception {
         String route = "/project/acceptance-application";
-        String h5Query = "project:acceptance-application:h5-query";
-        String oldQuery = "project:acceptance-application:query";
-        AtomicReference<String> grantedPermission = new AtomicReference<>(h5Query);
+        String query = "project:acceptance-application:query";
+        String legacyH5Query = "project:acceptance-application:h5-query";
+        AtomicReference<String> grantedPermission = new AtomicReference<>(query);
         PermissionCommonApi permissionApi = mock(PermissionCommonApi.class);
-        when(permissionApi.hasAnyPermissions(30L, h5Query)).thenAnswer(call -> h5Query.equals(grantedPermission.get()));
-        when(permissionApi.hasAnyPermissions(30L, oldQuery)).thenAnswer(call -> oldQuery.equals(grantedPermission.get()));
+        when(permissionApi.hasAnyPermissions(eq(30L), any(String.class)))
+                .thenAnswer(call -> grantedPermission.get().equals(call.getArgument(1)));
         ProjectAcceptanceApplicationDO record = ProjectAcceptanceApplicationDO.builder()
                 .id(100L).projectId(10L).acceptanceNo("SQ-001").status("submitted").build();
         when(service.getApplicationPage(any())).thenReturn(new PageResult<>(Collections.singletonList(record), 1L));
@@ -160,18 +160,20 @@ class ProjectAcceptanceApplicationControllerTest extends BaseMockitoUnitTest {
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.list[0].projectName").value("检修项目"));
             mvc.perform(get(route + "/h5-get").param("id", "100"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.acceptanceNo").value("SQ-001"));
-            mvc.perform(get(route + "/page")).andExpect(status().isForbidden());
-            mvc.perform(get(route + "/my-page")).andExpect(status().isForbidden());
-            mvc.perform(get(route + "/get").param("id", "100")).andExpect(status().isForbidden());
-
-            grantedPermission.set(oldQuery);
             mvc.perform(get(route + "/page")).andExpect(status().isOk());
             mvc.perform(get(route + "/my-page")).andExpect(status().isOk());
             mvc.perform(get(route + "/get").param("id", "100")).andExpect(status().isOk());
+
+            grantedPermission.set(legacyH5Query);
+            mvc.perform(get(route + "/page")).andExpect(status().isForbidden());
+            mvc.perform(get(route + "/my-page")).andExpect(status().isForbidden());
+            mvc.perform(get(route + "/get").param("id", "100")).andExpect(status().isForbidden());
             mvc.perform(get(route + "/h5-page")).andExpect(status().isForbidden());
             mvc.perform(get(route + "/h5-get").param("id", "100")).andExpect(status().isForbidden());
 
             grantedPermission.set("project:acceptance-application:create");
+            mvc.perform(get(route + "/page")).andExpect(status().isForbidden());
+            mvc.perform(get(route + "/get").param("id", "100")).andExpect(status().isForbidden());
             mvc.perform(get(route + "/h5-page")).andExpect(status().isForbidden());
             mvc.perform(get(route + "/h5-get").param("id", "100")).andExpect(status().isForbidden());
         } finally {

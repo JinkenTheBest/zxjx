@@ -89,7 +89,7 @@ public class ProjectAcceptanceApplicationController {
         return success(true);
     }
 
-    @GetMapping("/get")
+    @GetMapping({"/get", "/h5-get"})
     @PreAuthorize("@ss.hasPermission('project:acceptance-application:query')")
     @Operation(summary = "获得验收申请")
     @Parameter(name = "id", description = "验收申请 ID", required = true, example = "1024")
@@ -97,25 +97,10 @@ public class ProjectAcceptanceApplicationController {
         return success(assembleApplication(id));
     }
 
-    @GetMapping("/h5-get")
-    @PreAuthorize("@ss.hasPermission('project:acceptance-application:h5-query')")
-    @Operation(summary = "H5 获得验收申请")
-    public CommonResult<ProjectAcceptanceApplicationRespVO> h5Get(@RequestParam("id") Long id) {
-        return success(assembleApplication(id));
-    }
-
-    @GetMapping("/page")
+    @GetMapping({"/page", "/h5-page"})
     @PreAuthorize("@ss.hasPermission('project:acceptance-application:query')")
     @Operation(summary = "获得验收申请分页")
     public CommonResult<PageResult<ProjectAcceptanceApplicationRespVO>> page(
-            @Valid ProjectAcceptanceApplicationPageReqVO pageReqVO) {
-        return success(assembleApplicationPage(applicationService.getApplicationPage(pageReqVO)));
-    }
-
-    @GetMapping("/h5-page")
-    @PreAuthorize("@ss.hasPermission('project:acceptance-application:h5-query')")
-    @Operation(summary = "H5 获得验收申请分页")
-    public CommonResult<PageResult<ProjectAcceptanceApplicationRespVO>> h5Page(
             @Valid ProjectAcceptanceApplicationPageReqVO pageReqVO) {
         return success(assembleApplicationPage(applicationService.getApplicationPage(pageReqVO)));
     }

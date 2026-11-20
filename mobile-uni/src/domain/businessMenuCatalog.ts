@@ -77,8 +77,7 @@ export const availableBusinessEntries = (menus: PermissionMenu[], permissions: s
   const components = collectMenuComponents(menus)
   const grants = new Set(permissions)
   return businessMenuCatalog.filter((entry) => {
-    const standaloneAcceptanceEntry = isH5Acceptance
-      && (entry.component === acceptanceCreateComponent || entry.component === acceptanceApplicationComponent)
+    const standaloneAcceptanceEntry = isH5Acceptance && entry.component === acceptanceCreateComponent
     return (standaloneAcceptanceEntry || entry.component === 'project/dashboard/index' || components.has(entry.component))
       && (entry.component === 'project/report/index' || grants.has('*:*:*') || grants.has(entry.permission))
   })
