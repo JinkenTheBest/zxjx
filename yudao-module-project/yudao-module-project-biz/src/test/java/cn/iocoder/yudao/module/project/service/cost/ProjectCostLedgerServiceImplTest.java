@@ -95,6 +95,28 @@ class ProjectCostLedgerServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"88.49557522", "0.00000000"})
+    void testCreateFromCostApply_prefersNonNullEffectiveAmount(String netAmount) {
+        ProjectCostApplyDO request = ProjectCostApplyDO.builder()
+                .id(10L).projectId(20L).costType("expense").amount(new BigDecimal("100.00"))
+                .taxRate(new BigDecimal("13")).netAmount(new BigDecimal(netAmount))
+                .occurDate(LocalDate.of(2026, 7, 1))
+                .approvalStatus(ProjectApprovalStatusEnum.CONFIRMED.getStatus()).build();
+        doAnswer(invocation -> {
+            ProjectCostLedgerDO ledger = invocation.getArgument(0);
+            ledger.setId(100L);
+            return 1;
+        }).when(projectCostLedgerMapper).insert(any(ProjectCostLedgerDO.class));
+
+        assertEquals(100L, projectCostLedgerService.createFromCostApply(request));
+
+        ArgumentCaptor<ProjectCostLedgerDO> captor = ArgumentCaptor.forClass(ProjectCostLedgerDO.class);
+        verify(projectCostLedgerMapper).insert(captor.capture());
+        assertBigDecimal(netAmount, captor.getValue().getAmount());
+        assertBigDecimal("100.00", request.getAmount());
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = {0, 2})
     void testCreateFromCostApply_nonSingleInsertFailsLoudly(int actualRows) {
         ProjectCostApplyDO costApply = ProjectCostApplyDO.builder()

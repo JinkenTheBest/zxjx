@@ -146,17 +146,21 @@ class ProjectMonthlyExpenseRecordContractTest {
         verifyNoMoreInteractions(query);verifyNoInteractions(service);
     }
 
-    @Test void sourceResponseAddsOnlyNullableMetadataAndKeepsExactMoney() throws Exception {
+    @Test void companyCostResponseKeepsExactTaxAmountsAndNullableSourceReferences() throws Exception {
         Set<String> expected=new HashSet<>(Arrays.asList("id","occurDate","costType","amount","purpose","remark",
+                "taxRate","netAmount","effectiveAmount",
                 "sourceType","sourceId","sourceDocumentId","operatorUserId","operatorName","createTime",
                 "sourceDocumentNo","sourceExpenseMonth","sourceExpenseType"));
         Set<String> actual=Arrays.stream(ProjectCompanyCostRespVO.class.getDeclaredFields())
                 .filter(field->!field.isSynthetic() && !Modifier.isStatic(field.getModifiers()))
                 .map(Field::getName).collect(Collectors.toSet());
-        assertEquals(expected,actual,"公司成本只追加来源引用，不返回原单明细、分摊或历史");
+        assertEquals(expected,actual,"公司成本响应包含价税与来源引用字段，不返回原单明细、分摊或历史");
         ProjectCompanyCostRespVO response=new ProjectCompanyCostRespVO();
         response.setSourceType("MANUAL");response.setCostType("自填会务类型");
         response.setAmount(new BigDecimal("9999999999999999.99"));
+        response.setTaxRate(new BigDecimal("0.00000001"));
+        response.setNetAmount(new BigDecimal("9999999998999999.99010000"));
+        response.setEffectiveAmount(response.getNetAmount());
         ObjectMapper mapper=JsonUtils.getObjectMapper().copy().setSerializationInclusion(JsonInclude.Include.NON_NULL);
         JsonNode json=mapper.valueToTree(response);
         for(String name:SOURCE_FIELDS) {
@@ -166,6 +170,9 @@ class ProjectMonthlyExpenseRecordContractTest {
             assertTrue(json.has(name),name+"不能因null被省略");assertTrue(json.get(name).isNull());
         }
         assertTrue(json.get("amount").isTextual());assertEquals("9999999999999999.99",json.get("amount").asText());
+        assertTrue(json.get("taxRate").isTextual());assertEquals("0.00000001",json.get("taxRate").asText());
+        assertTrue(json.get("netAmount").isTextual());assertEquals("9999999998999999.99010000",json.get("netAmount").asText());
+        assertEquals(json.get("netAmount"),json.get("effectiveAmount"));
         assertEquals("自填会务类型",json.get("costType").asText());
     }
 

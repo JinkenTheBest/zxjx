@@ -55,6 +55,9 @@ abstract class ProjectWarehouseBatchQuerySupport {
         jdbc.execute("CREATE TABLE project_stock_ledger(id BIGINT PRIMARY KEY,material_id BIGINT,project_id BIGINT,biz_type VARCHAR(64),biz_no VARCHAR(64),biz_id BIGINT,biz_item_id BIGINT,direction VARCHAR(16),warehouse_code VARCHAR(64),warehouse_name VARCHAR(200),change_qty DECIMAL(18,4),before_qty DECIMAL(18,4),after_qty DECIMAL(18,4),before_available_qty DECIMAL(18,4),after_available_qty DECIMAL(18,4),quantity_scope VARCHAR(20),total_before_qty DECIMAL(18,4),total_after_qty DECIMAL(18,4),total_before_available_qty DECIMAL(18,4),total_after_available_qty DECIMAL(18,4),scope_changes VARCHAR(2000),unit_price DECIMAL(18,2),amount DECIMAL(18,2),idempotency_key VARCHAR(200),reverse_flag BIT,reverse_source_id BIGINT" + createAudit + ")");
         jdbc.execute("ALTER TABLE project_stock_ledger ALTER COLUMN unit_price DECIMAL(24,8)");
         jdbc.execute("ALTER TABLE project_stock_ledger ALTER COLUMN amount DECIMAL(42,12)");
+        jdbc.execute("ALTER TABLE project_stock_ledger ADD tax_rate DECIMAL(11,8)");
+        jdbc.execute("ALTER TABLE project_stock_ledger ADD net_unit_price DECIMAL(24,8)");
+        jdbc.execute("ALTER TABLE project_stock_ledger ADD net_amount DECIMAL(42,12)");
         jdbc.execute("CREATE TABLE project_material(id BIGINT PRIMARY KEY,material_code VARCHAR(64),material_name VARCHAR(200),spec_model VARCHAR(200),unit VARCHAR(32)"+fullAudit+")");
         jdbc.execute("CREATE TABLE project_stock_balance(id BIGINT PRIMARY KEY,material_id BIGINT,project_id BIGINT,warehouse_code VARCHAR(64),current_qty DECIMAL(18,4),available_qty DECIMAL(18,4)"+fullAudit+")");
         jdbc.execute("CREATE TABLE project_base(id BIGINT PRIMARY KEY,owner_user_id BIGINT,owner_dept_id BIGINT,tenant_id BIGINT,deleted BIT DEFAULT 0)");

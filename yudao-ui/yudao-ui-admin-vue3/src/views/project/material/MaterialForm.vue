@@ -128,14 +128,20 @@
               <p>参考单价用于业务录入提示，预警等级用于库存风险识别。</p>
             </div>
           </div>
+          <TaxMoneyFields
+            v-model:tax-rate="formData.taxRate"
+            :amount="formData.referencePrice"
+            :locked="taxRateLocked"
+            :disabled="detailLoading || submitLoading || !!formLoadErrorMessage"
+            net-label="税后参考单价"
+          >
+            <el-form-item label="含税参考单价" prop="referencePrice" label-position="top">
+              <el-input v-model="formData.referencePrice" inputmode="decimal" placeholder="请输入参考单价">
+                <template #append>元</template>
+              </el-input>
+            </el-form-item>
+          </TaxMoneyFields>
           <el-row :gutter="18">
-            <el-col :xs="24" :sm="12">
-              <el-form-item label="参考单价" prop="referencePrice">
-                <el-input v-model="formData.referencePrice" inputmode="decimal" placeholder="请输入参考单价">
-                  <template #append>元</template>
-                </el-input>
-              </el-form-item>
-            </el-col>
             <el-col :xs="24" :sm="12">
               <el-form-item label="预警等级" prop="warningLevel">
                 <el-select v-model="formData.warningLevel" clearable placeholder="请选择预警等级">
@@ -190,6 +196,8 @@
 
 <script lang="ts" setup>
 import type { FormInstance, FormRules } from 'element-plus'
+import TaxMoneyFields from '@/views/project/shared/TaxMoneyFields.vue'
+import { isTaxRateLocked, taxRateError, taxRateText } from '@/views/project/shared/taxMoney'
 import {
   ProjectMaterialApi,
   type ProjectMaterialSaveReqVO
@@ -206,7 +214,7 @@ import {
 defineOptions({ name: 'ProjectMaterialForm' })
 
 type FormType = 'create' | 'update'
-type MaterialFormData = Omit<ProjectMaterialSaveReqVO, 'id'> & { id?: string }
+type MaterialFormData = Omit<ProjectMaterialSaveReqVO, 'id' | 'taxRate'> & { id?: string; taxRate: string }
 
 const LONG_MAX = '9223372036854775807'
 const normalizePositiveLong = (value: unknown) => {
@@ -224,6 +232,7 @@ const formLoadErrorMessage = ref('')
 const formSubmitErrorMessage = ref('')
 const formType = ref<FormType>('create')
 const materialId = ref<string>()
+const taxRateLocked = ref(false)
 const formRef = ref<FormInstance>()
 const customFieldsValid = ref(true)
 const formSession = createMaterialFormSession()
@@ -262,6 +271,7 @@ const createEmptyForm = (): MaterialFormData => ({
   currentStock: '0.0000',
   availableStock: '0.0000',
   referencePrice: '0.00',
+  taxRate: '0',
   warningLevel: undefined,
   status: 0,
   customData: {}
@@ -288,6 +298,7 @@ const formRules = reactive<FormRules>({
 
 const resetForm = () => {
   formData.value = createEmptyForm()
+  taxRateLocked.value = false
   customFieldsValid.value = true
   formLoadErrorMessage.value = ''
   formSubmitErrorMessage.value = ''
@@ -305,14 +316,17 @@ const loadDetail = async (sessionId: number, id: string) => {
     const responseId = normalizePositiveLong(data.id)
     if (!responseId) throw new Error('物料档案详情返回了无效的物料 ID')
     materialId.value = responseId
+    taxRateLocked.value = isTaxRateLocked(data.taxRate)
+    const { netReferencePrice, ...editableData } = data
     formData.value = {
-      ...data,
+      ...editableData,
       id: responseId,
       safeStock: data.safeStock == null ? '' : String(data.safeStock),
       maxStock: data.maxStock == null ? '' : String(data.maxStock),
       currentStock: data.currentStock == null ? '' : String(data.currentStock),
       availableStock: data.availableStock == null ? '' : String(data.availableStock),
       referencePrice: data.referencePrice == null ? '' : String(data.referencePrice),
+      taxRate: taxRateText(data.taxRate),
       customData: data.customData ? { ...data.customData } : {}
     }
   } catch (error) {
@@ -355,6 +369,11 @@ const emit = defineEmits<{ success: [] }>()
 
 const submitForm = async () => {
   if (detailLoading.value || submitLoading.value) return
+  const rateError = taxRateError(formData.value.taxRate)
+  if (rateError) {
+    message.warning(`物料档案保存失败：${rateError}`)
+    return
+  }
   if (!customFieldsValid.value) {
     message.warning('请先修正补充字段中的空名称或重复名称')
     return
@@ -368,6 +387,7 @@ const submitForm = async () => {
       if (!formSession.isCurrent(submitSessionId)) return
       const submittingFormType = formType.value
       const data = buildMaterialSavePayload(formData.value) as ProjectMaterialSaveReqVO
+      data.taxRate = formData.value.taxRate.trim() || '0'
       await runMaterialSaveForSession({
         formSession,
         sessionId: submitSessionId,
@@ -494,7 +514,7 @@ const submitForm = async () => {
   border: 1px solid rgb(227 73 73 / 28%);
   border-left: 4px solid var(--ui-danger);
   border-radius: var(--ui-radius-md);
-  background: rgb(227 73 73 / 7%);
+  background: var(--ui-surface);
   color: var(--ui-danger);
 }
 

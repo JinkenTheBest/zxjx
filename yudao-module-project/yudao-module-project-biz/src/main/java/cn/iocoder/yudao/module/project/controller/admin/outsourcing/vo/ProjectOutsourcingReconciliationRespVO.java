@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo;
 
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.service.outsourcing.dto.ProjectOutsourcingReconciliationReceiptSnapshotDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
@@ -32,16 +33,23 @@ public class ProjectOutsourcingReconciliationRespVO implements cn.iocoder.yudao.
     private String projectName;
     private String status;
     private Integer activeSlot;
+    @JsonSerialize(using = ProjectOutsourcingDecimalSerializer.class)
     private BigDecimal serviceGrossAmount;
+    @JsonSerialize(using = ProjectOutsourcingDecimalSerializer.class)
     private BigDecimal serviceNetAmount;
+    @JsonSerialize(using = ProjectOutsourcingDecimalSerializer.class)
     private BigDecimal serviceTaxAmount;
     private BigDecimal companyLossCost;
     private BigDecimal vendorLossDeduction;
     private BigDecimal adjustmentAmount;
-    @JsonSerialize(using = ToStringSerializer.class)
+    @JsonSerialize(using = ProjectOutsourcingDecimalSerializer.class)
     private BigDecimal payableAmount;
-    @JsonSerialize(using = ToStringSerializer.class)
+    @JsonSerialize(using = ProjectOutsourcingDecimalSerializer.class)
     private BigDecimal finalPayableAmount;
+    @JsonSerialize(using = ProjectOutsourcingDecimalSerializer.class)
+    private BigDecimal finalTaxRate;
+    @JsonSerialize(using = ProjectOutsourcingDecimalSerializer.class)
+    private BigDecimal finalNetPayableAmount;
     private String requestId;
     private Long confirmedBy;
     private String confirmedByName;
@@ -65,6 +73,12 @@ public class ProjectOutsourcingReconciliationRespVO implements cn.iocoder.yudao.
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 
+    @JsonSerialize(using = ProjectOutsourcingDecimalSerializer.class)
+    public BigDecimal getEffectivePayableAmount() {
+        return ProjectTaxMoney.effective(
+                finalPayableAmount == null ? payableAmount : finalPayableAmount, finalNetPayableAmount);
+    }
+
     @Data
     public static class Charge {
         private Long id;
@@ -75,9 +89,13 @@ public class ProjectOutsourcingReconciliationRespVO implements cn.iocoder.yudao.
         private String settlementBasis;
         private BigDecimal quantity;
         private BigDecimal taxIncludedUnitPrice;
+        @JsonSerialize(using = ProjectOutsourcingDecimalSerializer.class)
         private BigDecimal taxRate;
+        @JsonSerialize(using = ProjectOutsourcingDecimalSerializer.class)
         private BigDecimal grossAmount;
+        @JsonSerialize(using = ProjectOutsourcingDecimalSerializer.class)
         private BigDecimal netAmount;
+        @JsonSerialize(using = ProjectOutsourcingDecimalSerializer.class)
         private BigDecimal taxAmount;
         private String remark;
     }
@@ -139,7 +157,7 @@ public class ProjectOutsourcingReconciliationRespVO implements cn.iocoder.yudao.
     public static class CostLedger {
         private Long id;
         private String costType;
-        @JsonSerialize(using = ToStringSerializer.class)
+        @JsonSerialize(using = ProjectOutsourcingDecimalSerializer.class)
         private BigDecimal amount;
         private Boolean reverseFlag;
         private Long reverseSourceId;

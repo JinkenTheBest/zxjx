@@ -97,8 +97,8 @@ class ProjectProcessLaborDispatchTest extends BaseMockitoUnitTest {
         when(projectBaseMapper.selectByIdForUpdate(1L)).thenReturn(project);
         when(projectDispatchHistoryService.hasEffectiveDispatchHistory(88L,2L,3L)).thenReturn(true);
         when(projectDispatchHistoryService.recordDispatch(any())).thenReturn(99L);
-        projectProcessTaskService.assignProcessTask(88L,2L,3L,7L,"加费",BigDecimal.TEN,operationDate,"a1");
-        verify(processLaborService).recordAdditional(task,2L,3L,7L,"assign","加费",BigDecimal.TEN,operationDate,"a1",99L,operationDate);
+        projectProcessTaskService.assignProcessTask(88L,2L,3L,7L,"加费",BigDecimal.TEN,new BigDecimal("13"),operationDate,"a1");
+        verify(processLaborService).recordAdditional(task,2L,3L,7L,"assign","加费",BigDecimal.TEN,new BigDecimal("13"),operationDate,"a1",99L,operationDate);
         InOrder locks=inOrder(projectBaseMapper,projectProcessTaskMapper,processLaborService,monthlyExpenseLockService);
         locks.verify(projectProcessTaskMapper).selectById(88L);
         locks.verify(projectBaseMapper).selectById(1L);
@@ -107,7 +107,7 @@ class ProjectProcessLaborDispatchTest extends BaseMockitoUnitTest {
                 argThat(projectIds -> projectIds.size() == 1 && projectIds.contains(1L)));
         locks.verify(projectBaseMapper).selectByIdForUpdate(1L);
         locks.verify(projectProcessTaskMapper).selectByIdForUpdate(88L);
-        locks.verify(processLaborService).isRetry(task,2L,3L,7L,"assign","加费",BigDecimal.TEN,operationDate,"a1",operationDate);
+        locks.verify(processLaborService).isRetry(task,2L,3L,7L,"assign","加费",BigDecimal.TEN,new BigDecimal("13"),operationDate,"a1",operationDate);
     }
 
  @Test void retriedAdditionReturnsBeforeStateOrOwnerMutation(){
@@ -118,7 +118,7 @@ class ProjectProcessLaborDispatchTest extends BaseMockitoUnitTest {
   ProjectBaseDO project=ProjectBaseDO.builder().id(1L).projectType("PROCESS").build();
   when(projectBaseMapper.selectById(1L)).thenReturn(project);
   when(projectBaseMapper.selectByIdForUpdate(1L)).thenReturn(project);
-  when(processLaborService.isRetry(task,2L,3L,7L,"assign","a",BigDecimal.TEN,operationDate,"r",operationDate)).thenReturn(true);
+  when(processLaborService.isRetry(task,2L,3L,7L,"assign","a",BigDecimal.TEN,null,operationDate,"r",operationDate)).thenReturn(true);
   projectProcessTaskService.assignProcessTask(88L,2L,3L,7L,"a",BigDecimal.TEN,operationDate,"r");
   verifyNoInteractions(projectDispatchHistoryService,projectOperationLogService,projectTechnicalPrepareService);
  }

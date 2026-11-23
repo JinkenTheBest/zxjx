@@ -5,7 +5,7 @@
       <h3>{{ mode === 'confirm' ? '核对本笔费用' : mode === 'update' ? '修改本笔费用金额' : '填写月份、类型与金额' }}</h3>
       <p>{{ mode === 'confirm' ? '确认后计入该月同类型费用总额并分摊，无需审批。' : mode === 'update' ? '已确认费用修改后自动重算当月分摊，原结果保留在历史中。' : '同月同类型可录入多笔，保存后由有权限人员确认。' }}</p>
     </div>
-    <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" class="mb-16px" />
+    <p v-if="error" class="monthly-expense-form-error" role="alert">{{ error }}</p>
     <el-alert v-if="notice" :title="notice" type="success" show-icon :closable="false" class="mb-16px" />
     <el-form v-loading="loading" data-test="monthly-expense-form" :model="form" :disabled="busy" label-width="100px">
       <div class="monthly-expense-form-grid">
@@ -18,11 +18,15 @@
           <span v-else>{{ form.expenseType ? monthlyExpenseTypeLabel(form.expenseType) : '—' }}</span>
         </el-form-item>
       </div>
-      <el-form-item label="本笔金额" required>
-        <el-input v-if="mode !== 'confirm'" v-model="form.totalAmount" inputmode="decimal" placeholder="请输入本笔费用金额"><template #append>元</template></el-input>
-        <strong v-else class="monthly-expense-amount">{{ form.totalAmount || '—' }} 元</strong>
+      <TaxMoneyFields v-if="mode !== 'confirm'" v-model:tax-rate="form.taxRate" :amount="form.totalAmount" :locked="isTaxRateLocked(target?.taxRate)" :disabled="busy">
+        <el-form-item label="本笔含税金额" label-position="top" required>
+          <el-input v-model="form.totalAmount" inputmode="decimal" placeholder="请输入本笔费用金额"><template #append>元</template></el-input>
+        </el-form-item>
+      </TaxMoneyFields>
+      <el-form-item v-else label="本笔金额">
+        <strong class="monthly-expense-amount">{{ formatTaxMoney(target && monthlyExpenseEffectiveAmount(target)) }} 元</strong>
       </el-form-item>
-      <p v-if="target" class="monthly-expense-note">当前状态：{{ monthlyExpenseStatusLabel(target.status) }}。当月同类型已确认总额：{{ target.monthlyTotalAmount }} 元。</p>
+      <p v-if="target" class="monthly-expense-note">当前状态：{{ monthlyExpenseStatusLabel(target.status) }}。当月同类型已确认总额：{{ formatTaxMoney(target.monthlyTotalAmount, 2, true) }} 元。</p>
     </el-form>
     <MonthlyExpensePreview v-if="mode === 'confirm' && preview && !loading" :preview="preview" />
     <template #footer>
@@ -34,8 +38,10 @@
 </template>
 <script setup lang="ts">
 import { computed, onBeforeUnmount } from 'vue'
-import { monthlyExpenseTypeLabel, monthlyExpenseStatusLabel, type MonthlyExpenseAction } from '@/api/project/monthlyExpense'
+import { monthlyExpenseEffectiveAmount, monthlyExpenseTypeLabel, monthlyExpenseStatusLabel, type MonthlyExpenseAction } from '@/api/project/monthlyExpense'
 import { checkPermi } from '@/utils/permission'
+import TaxMoneyFields from '@/views/project/shared/TaxMoneyFields.vue'
+import { formatTaxMoney, isTaxRateLocked } from '@/views/project/shared/taxMoney'
 import MonthlyExpensePreview from './MonthlyExpensePreview.vue'
 import { useMonthlyExpenseForm } from './useMonthlyExpenseForm'
 

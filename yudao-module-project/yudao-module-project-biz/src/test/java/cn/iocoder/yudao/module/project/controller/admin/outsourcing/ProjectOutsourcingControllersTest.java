@@ -654,13 +654,9 @@ class ProjectOutsourcingControllersTest extends BaseMockitoUnitTest {
     @Test
     void testIdsQuantitiesTaxAndCollectionBounds() {
         ProjectOutsourcingVendorSaveReqVO vendor = vendorRequest();
-        vendor.setDefaultTaxRate(BigDecimal.ZERO);
-        assertValid(vendor);
-        vendor.setDefaultTaxRate(new BigDecimal("100.0000"));
         assertValid(vendor);
         vendor.setId(0L);
-        vendor.setDefaultTaxRate(new BigDecimal("100.0001"));
-        assertViolations(vendor, "id", "defaultTaxRate");
+        assertViolations(vendor, "id");
 
         ProjectOutsourcingOrderSaveReqVO order = orderRequest();
         order.getItems().get(0).setTaxRate(BigDecimal.ZERO);
@@ -786,7 +782,6 @@ class ProjectOutsourcingControllersTest extends BaseMockitoUnitTest {
         assertEquals("Alice", value.getContactName());
         assertEquals("13800000000", value.getContactPhone());
         assertEquals("TAX-001", value.getTaxNumber());
-        assertEquals(new BigDecimal("13.0000"), value.getDefaultTaxRate());
         assertEquals("vendor remark", value.getRemark());
     }
 
@@ -943,7 +938,6 @@ class ProjectOutsourcingControllersTest extends BaseMockitoUnitTest {
         request.setContactName("Alice");
         request.setContactPhone("13800000000");
         request.setTaxNumber("TAX-001");
-        request.setDefaultTaxRate(new BigDecimal("13.0000"));
         request.setRemark("vendor remark");
         return request;
     }

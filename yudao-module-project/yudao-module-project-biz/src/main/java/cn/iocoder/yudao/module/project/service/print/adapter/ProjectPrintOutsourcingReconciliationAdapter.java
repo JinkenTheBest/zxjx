@@ -75,7 +75,7 @@ public class ProjectPrintOutsourcingReconciliationAdapter implements ProjectPrin
         fixedFields.put(FIELD_COMPANY_LOSS_COST, reconciliation.getCompanyLossCost());
         fixedFields.put(FIELD_VENDOR_LOSS_DEDUCTION, reconciliation.getVendorLossDeduction());
         fixedFields.put(FIELD_ADJUSTMENT_AMOUNT, reconciliation.getAdjustmentAmount());
-        fixedFields.put(FIELD_PAYABLE_AMOUNT, reconciliation.getPayableAmount());
+        fixedFields.put(FIELD_PAYABLE_AMOUNT, reconciliation.getEffectivePayableAmount());
         fixedFields.put(FIELD_CONFIRMED_BY, reconciliation.getConfirmedBy());
         fixedFields.put(FIELD_CONFIRMED_AT, reconciliation.getConfirmedAt());
         fixedFields.put(FIELD_REVERSED_BY, reconciliation.getReversedBy());

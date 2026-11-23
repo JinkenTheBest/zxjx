@@ -5,11 +5,15 @@ export interface CompanyCostCreate {
   occurDate: string
   costType: string
   amount: string
+  taxRate?: string
   purpose: string
   remark: string
 }
-export interface CompanyCostVO extends Omit<CompanyCostCreate, 'requestId'> {
+export interface CompanyCostVO extends Omit<CompanyCostCreate, 'requestId' | 'taxRate'> {
   id: string | number
+  taxRate?: string | null
+  netAmount?: string | null
+  effectiveAmount?: string | null
   sourceType: string
   sourceId?: string | number
   sourceDocumentId?: string | number

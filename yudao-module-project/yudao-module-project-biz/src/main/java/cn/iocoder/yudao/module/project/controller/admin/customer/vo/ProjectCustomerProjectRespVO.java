@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.controller.admin.customer.vo;
 
+import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer;
 import lombok.Data;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
@@ -17,8 +18,8 @@ public class ProjectCustomerProjectRespVO {
     @JsonSerialize(using = ToStringSerializer.class)
     private BigDecimal productQty;
     private String productUnit;
-    @JsonSerialize(using = ToStringSerializer.class)
+    @JsonSerialize(using = PurchasePriceSerializer.class)
     private BigDecimal totalCostAmount;
-    @JsonSerialize(using = ToStringSerializer.class)
+    @JsonSerialize(using = PurchasePriceSerializer.class)
     private BigDecimal profitAmount;
 }

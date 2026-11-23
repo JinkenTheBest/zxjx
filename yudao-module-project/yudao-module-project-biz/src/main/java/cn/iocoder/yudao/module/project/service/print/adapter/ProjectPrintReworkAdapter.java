@@ -69,7 +69,7 @@ public class ProjectPrintReworkAdapter implements ProjectPrintObjectAdapter {
         fixedFields.put(FIELD_START_TIME, record.getStartTime());
         fixedFields.put(FIELD_FINISH_TIME, record.getFinishTime());
         fixedFields.put(FIELD_VERIFY_ACCEPTANCE_ID, record.getVerifyAcceptanceId());
-        fixedFields.put(FIELD_COST_AMOUNT, record.getCostAmount());
+        fixedFields.put(FIELD_COST_AMOUNT, record.getEffectiveCostAmount());
         fixedFields.put(FIELD_ATTACHMENT_URLS, record.getAttachmentUrls());
         fixedFields.put(FIELD_REMARK, record.getRemark());
         return new ProjectPrintFieldData(fixedFields, record.getCustomData());

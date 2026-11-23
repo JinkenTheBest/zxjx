@@ -40,6 +40,10 @@ public class ProjectMaterialRequisitionOutboundTraceAssembler {
             row.setRevisionId(revision.getId().toString()); row.setVersion(revision.getVersion());
             row.setCostAdjustmentId(revision.getCostAdjustmentId().toString());
             row.setBeforeUnitPrice(revision.getBeforeUnitPrice().toPlainString()); row.setAfterUnitPrice(revision.getAfterUnitPrice().toPlainString());
+            row.setBeforeGrossUnitPrice(text(revision.getBeforeGrossUnitPrice())); row.setBeforeTaxRate(text(revision.getBeforeTaxRate()));
+            row.setBeforeNetUnitPrice(text(revision.getBeforeNetUnitPrice()));
+            row.setAfterGrossUnitPrice(text(revision.getAfterGrossUnitPrice())); row.setAfterTaxRate(text(revision.getAfterTaxRate()));
+            row.setAfterNetUnitPrice(text(revision.getAfterNetUnitPrice()));
             row.setReason(revision.getReason()); row.setOperatorUserId(auditId(revision.getCreator()));
             row.setOperateTime(revision.getCreateTime().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
             if (row.getOperatorUserId() != null) operators.add(Long.valueOf(row.getOperatorUserId()));
@@ -93,6 +97,7 @@ public class ProjectMaterialRequisitionOutboundTraceAssembler {
     }
     private static boolean positive(Long value) { return value != null && value > 0; }
     private static boolean price(BigDecimal value) { return value != null && value.signum() >= 0 && value.scale() <= 8; }
+    private static String text(BigDecimal value) { return value==null?null:value.toPlainString(); }
     private static void require(boolean valid, String reason) { if (!valid) throw failure(reason); }
     private static ServiceException failure(String reason) {
         log.warn("领料出库查询节点失败：{}", reason);

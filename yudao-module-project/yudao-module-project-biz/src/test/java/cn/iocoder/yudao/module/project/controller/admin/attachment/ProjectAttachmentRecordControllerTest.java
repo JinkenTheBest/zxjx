@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.project.controller.admin.attachment;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.framework.datapermission.core.aop.DataPermissionContextHolder;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.project.controller.admin.attachment.vo.ProjectAttachmentRecordRespVO;
@@ -48,6 +50,8 @@ class ProjectAttachmentRecordControllerTest extends BaseMockitoUnitTest {
 
     @Mock
     private ProjectAttachmentRecordService service;
+    @Mock
+    private PermissionCommonApi permissionApi;
 
     @Mock
     private AdminUserApi adminUserApi;
@@ -124,6 +128,32 @@ class ProjectAttachmentRecordControllerTest extends BaseMockitoUnitTest {
         assertEquals(100L, result.getData().get(0).getId());
         assertEquals("验收照片.jpg", result.getData().get(0).getFileName());
         verifyNoInteractions(adminUserApi, projectBaseMapper);
+    }
+
+    @Test
+    void testAdministratorReadsAttachmentsWithoutDepartmentScope() {
+        when(permissionApi.hasAnyRoles(30L, "tenant_admin", "super_admin")).thenReturn(true);
+        when(service.list("project_cost_apply", 20L)).thenAnswer(call -> {
+            assertFalse(DataPermissionContextHolder.get().enable());
+            return Collections.emptyList();
+        });
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(30L);
+            assertTrue(controller.list("project_cost_apply", 20L).getData().isEmpty());
+        }
+        assertNull(DataPermissionContextHolder.get());
+    }
+
+    @Test
+    void testOrdinaryUserRetainsDepartmentScopeForAttachments() {
+        when(service.list("project_cost_apply", 20L)).thenAnswer(call -> {
+            assertNull(DataPermissionContextHolder.get());
+            return Collections.emptyList();
+        });
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(31L);
+            assertTrue(controller.list("project_cost_apply", 20L).getData().isEmpty());
+        }
     }
 
     @Test

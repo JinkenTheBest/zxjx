@@ -31,7 +31,7 @@ final class ProjectDashboardMonthlyCutoffAssembler {
         BigDecimal orderAmount = safeProjects.stream()
                 .filter(Objects::nonNull)
                 .filter(project -> isInPeriod(resolveOrderDate(project), periodStart, asOfDate))
-                .map(ProjectBaseDO::getContractAmount)
+                .map(ProjectBaseDO::getEffectiveContractAmount)
                 .map(ProjectDashboardCommon::defaultDecimal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 

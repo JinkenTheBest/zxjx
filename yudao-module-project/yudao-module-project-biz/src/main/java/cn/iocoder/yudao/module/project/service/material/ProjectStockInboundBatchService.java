@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.warehouse.ProjectWarehouse
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectStockInboundBatchMapper.Source;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
 import cn.iocoder.yudao.module.project.enums.ProjectInboundStatusEnum;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.service.warehouse.ProjectWarehouseService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -87,7 +88,9 @@ public class ProjectStockInboundBatchService {
                             .specModel(purchase && source.getSpecModel() == null ? material.getSpecModel() : source.getSpecModel()).unit(source.getUnit())
                             // 单据入库日期才是FIFO时间；系统确认时间保留在关联原单供审计。
                             .inboundTime(source.getInboundDate().atStartOfDay()).inboundQty(source.getQty()).remainingQty(source.getQty())
-                            .originalUnitPrice(source.getUnitPrice()).effectiveUnitPrice(source.getUnitPrice()).priceVersion(0).build();
+                            .originalUnitPrice(source.getUnitPrice()).originalTaxRate(source.getTaxRate()).originalNetUnitPrice(source.getNetUnitPrice())
+                            .effectiveGrossUnitPrice(source.getUnitPrice()).effectiveTaxRate(source.getTaxRate()).effectiveNetUnitPrice(source.getNetUnitPrice())
+                            .effectiveUnitPrice(ProjectTaxMoney.effective(source.getUnitPrice(),source.getNetUnitPrice())).priceVersion(0).build();
                     batch.setTenantId(tenant);
                     batch.setCreator(ledger.getCreator());
                     batch.setUpdater(ledger.getCreator());
@@ -145,6 +148,9 @@ public class ProjectStockInboundBatchService {
             require(source.getQty() != null && source.getQty().signum() > 0 && fits(source.getQty(), 14, 4), "来源数量无效或超出精度");
             require(source.getUnitPrice() != null && source.getUnitPrice().signum() >= 0 && fits(source.getUnitPrice(), 16, 8), "来源单价缺失、为负或超出精度");
             require(decimalEquals(source.getQty().multiply(source.getUnitPrice()), source.getAmount()), "原行金额精度与数量乘单价不一致，已取消操作");
+            BigDecimal rate=ProjectTaxMoney.rate(source.getTaxRate(),"入库来源批次生成");
+            require(sameDecimal(source.getNetUnitPrice(),ProjectTaxMoney.net(source.getUnitPrice(),rate))
+                    && sameDecimal(source.getNetAmount(),ProjectTaxMoney.net(source.getAmount(),rate)),"原行税后价或金额与税率不一致");
             total = total.add(source.getQty());
         }
         require(decimalEquals(total, sources.get(0).getTotalQty()), "原单总数量与来源行不一致");
@@ -166,6 +172,10 @@ public class ProjectStockInboundBatchService {
                     && ledger.getReverseSourceId() == null && !Boolean.TRUE.equals(ledger.getDeleted()), "来源行与原库存流水关联不一致");
             require(decimalEquals(source.getQty(), ledger.getChangeQty()) && decimalEquals(source.getUnitPrice(), ledger.getUnitPrice())
                     && decimalEquals(source.getAmount(), ledger.getAmount()), "原库存流水数量、单价或金额精度与来源行不一致");
+            require(sameDecimal(source.getTaxRate(),ledger.getTaxRate())
+                    && sameDecimal(source.getNetUnitPrice(),ledger.getNetUnitPrice())
+                    && sameDecimal(source.getNetUnitPrice()==null?null:source.getQty().multiply(source.getNetUnitPrice()),ledger.getNetAmount()),
+                    "原库存流水与来源行价税不一致");
             require(ledger.getCreator() != null && ledger.getCreator().matches("[1-9][0-9]*")
                     && ledger.getCreateTime() != null && ledger.getWarehouseName() != null, "原库存流水操作审计或仓库快照缺失");
         }
@@ -189,9 +199,11 @@ public class ProjectStockInboundBatchService {
                     && Objects.equals(source.getMaterialId(), batch.getMaterialId())
                     && source.getInboundDate().atStartOfDay().equals(batch.getInboundTime())
                     && decimalEquals(source.getQty(), batch.getInboundQty())
-                    && decimalEquals(source.getUnitPrice(), batch.getOriginalUnitPrice()), "已存批次原始事实与来源行或原流水不一致");
+                    && decimalEquals(source.getUnitPrice(), batch.getOriginalUnitPrice())
+                    && sameDecimal(source.getTaxRate(),batch.getOriginalTaxRate())
+                    && sameDecimal(source.getNetUnitPrice(),batch.getOriginalNetUnitPrice()), "已存批次原始事实与来源行或原流水不一致");
             if (created) require(decimalEquals(source.getQty(), batch.getRemainingQty())
-                    && decimalEquals(source.getUnitPrice(), batch.getEffectiveUnitPrice())
+                    && decimalEquals(ProjectTaxMoney.effective(source.getUnitPrice(),source.getNetUnitPrice()), batch.getEffectiveUnitPrice())
                     && Integer.valueOf(0).equals(batch.getPriceVersion()), "新批次剩余量或有效价格精度与来源不一致");
             // 剩余数量和有效价格属于后续耗用/调价事实，重放只核原始快照，绝不覆盖。
             ids.add(batch.getId());
@@ -205,6 +217,9 @@ public class ProjectStockInboundBatchService {
 
     private boolean decimalEquals(BigDecimal first, BigDecimal second) {
         return first != null && second != null && first.compareTo(second) == 0;
+    }
+    private boolean sameDecimal(BigDecimal first,BigDecimal second) {
+        return first==null?second==null:decimalEquals(first,second);
     }
 
     private boolean positive(Long value) { return value != null && value > 0; }

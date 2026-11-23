@@ -30,7 +30,7 @@ public class ProjectMonthlyExpenseCompanyCostService {
             ProjectMonthlyExpensePolicy.identity(operatorId, NODE);
             LocalDate occurDate = ProjectMonthlyExpensePolicy.month(expenseMonth, NODE).atDay(1);
             ProjectMonthlyExpensePolicy.type(expenseType, NODE);
-            BigDecimal effectiveAmount = ProjectMonthlyExpensePolicy.amount(amount, NODE);
+            BigDecimal effectiveAmount = ProjectMonthlyExpensePolicy.effectiveAmount(amount, NODE);
             Long tenantId = TenantContextHolder.getRequiredTenantId();
             String costType = "manufacturing".equals(expenseType) ? "制造费用" : "五险一金";
             List<ProjectCompanyCostDO> current = mapper.selectMonthlyExpenseForUpdate(tenantId, groupId);

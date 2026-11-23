@@ -45,6 +45,10 @@ public interface ProjectStockCostAdjustmentPostingMapper {
     List<ProjectStockBatchPriceRevisionDO> revisions(@Param("t") Long tenant,@Param("id") Long id);
     @Select("SELECT (SELECT COUNT(*) FROM project_stock_cost_voucher WHERE tenant_id=#{t} AND adjustment_id=#{id}) + (SELECT COUNT(*) FROM project_stock_cost_impact WHERE tenant_id=#{t} AND adjustment_id=#{id}) + (SELECT COUNT(*) FROM project_stock_batch_price_revision WHERE tenant_id=#{t} AND cost_adjustment_id=#{id})")
     int visibleFacts(@Param("t") Long tenant,@Param("id") Long id);
-    @Update("UPDATE project_stock_batch SET effective_unit_price=#{price},price_version=price_version+1,updater=#{operator},update_time=CURRENT_TIMESTAMP WHERE tenant_id=#{t} AND id=#{id} AND deleted=0 AND price_version=#{version} AND effective_unit_price=#{before}")
-    int changePrice(@Param("t") Long tenant,@Param("id") Long id,@Param("version") Integer version,@Param("before") BigDecimal before,@Param("price") BigDecimal price,@Param("operator") String operator);
+    @Update("UPDATE project_stock_batch SET effective_unit_price=#{r.afterUnitPrice},effective_gross_unit_price=#{r.afterGrossUnitPrice},"
+            + "effective_tax_rate=#{r.afterTaxRate},effective_net_unit_price=#{r.afterNetUnitPrice},effective_adjustment_id=#{r.costAdjustmentId},"
+            + "price_version=#{r.version},updater=#{operator},update_time=CURRENT_TIMESTAMP WHERE tenant_id=#{t} AND id=#{r.batchId} "
+            + "AND deleted=0 AND price_version=#{version} AND effective_unit_price=#{r.beforeUnitPrice}")
+    int changePrice(@Param("t") Long tenant,@Param("version") Integer version,
+                    @Param("r") ProjectStockBatchPriceRevisionDO revision,@Param("operator") String operator);
 }

@@ -57,6 +57,23 @@ class ProjectOutsourcingRepairSettlementTest {
     }
 
     @Test
+    void savedReferencePriceDoesNotSetTheFinalSettlementTaxRate() {
+        ProjectOutsourcingReconciliationDO reconciliation = document();
+        reconciliation.setFinalPayableAmount(new BigDecimal("280.00"));
+        reconciliation.setFinalTaxRate(new BigDecimal("13"));
+        reconciliation.setFinalNetPayableAmount(new BigDecimal("247.78761062"));
+        List<ProjectOutsourcingOrderItemDO> orderItems = items();
+        orderItems.get(0).setTaxRate(new BigDecimal("5"));
+        orderItems.get(0).setNetUnitPrice(new BigDecimal("95.23809524"));
+
+        ProjectOutsourcingRepairSettlementPlanner.Plan plan = planner.prepare(
+                reconciliation, orderItems, Collections.singletonMap(1L, new BigDecimal("5")), returned("3", "2"), null);
+
+        assertEquals(new BigDecimal("285.71428571"), plan.getCharges().get(0).getNetAmount());
+        assertEquals(new BigDecimal("247.78761062"), plan.getSummary().getPayableAmount());
+    }
+
+    @Test
     void explicitZeroPayableDoesNotFallBackToRepairReference() {
         ProjectOutsourcingReconciliationDO reconciliation = document();
         reconciliation.setFinalPayableAmount(new BigDecimal("0.00"));

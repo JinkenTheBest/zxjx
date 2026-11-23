@@ -44,6 +44,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
@@ -64,6 +65,28 @@ class ProjectApprovalTraceServiceTest extends BaseMockitoUnitTest {
     private ProjectOutsourcingOrderService outsourcingOrderService;
     @Mock
     private BpmProcessInstanceService processInstanceService;
+
+    @Test
+    void testGetMyPlanTraceRequiresApplicantOwnership() {
+        when(planApprovalService.validateMyPlanApproval(USER_ID, RECORD_ID))
+                .thenThrow(exception(PLAN_APPROVAL_NOT_EXISTS));
+
+        assertServiceException(() -> traceService.getMyPlanApprovalTrace(USER_ID, RECORD_ID),
+                PLAN_APPROVAL_NOT_EXISTS);
+
+        verify(planApprovalService).validateMyPlanApproval(USER_ID, RECORD_ID);
+        verify(planApprovalService, never()).validatePlanApproval(RECORD_ID);
+        verifyNoInteractions(processInstanceService);
+    }
+
+    @Test
+    void testGetMyPlanTraceReturnsOwnedDocumentTrace() {
+        when(planApprovalService.validateMyPlanApproval(USER_ID, RECORD_ID))
+                .thenReturn(ProjectPlanApprovalDO.builder().id(RECORD_ID).planNo("JH-MY").build());
+
+        assertNotStarted(traceService.getMyPlanApprovalTrace(USER_ID, RECORD_ID), "plan-approval", "JH-MY");
+        verifyNoInteractions(processInstanceService);
+    }
 
     @ParameterizedTest
     @NullAndEmptySource

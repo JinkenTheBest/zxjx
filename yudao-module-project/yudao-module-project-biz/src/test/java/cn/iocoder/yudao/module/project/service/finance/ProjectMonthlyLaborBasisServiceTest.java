@@ -3,12 +3,14 @@ package cn.iocoder.yudao.module.project.service.finance;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostRevisionDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectProcessLaborDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectRepairLaborDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectReworkLaborDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectReworkRecordDO;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostLedgerMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostRevisionMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.labor.*;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectReworkRecordMapper;
@@ -32,6 +34,7 @@ class ProjectMonthlyLaborBasisServiceTest {
     private static final YearMonth MONTH = YearMonth.of(2026, 8);
     @InjectMocks private ProjectMonthlyLaborBasisService service;
     @Mock private ProjectCostLedgerMapper ledgerMapper;
+    @Mock private ProjectCostRevisionMapper revisionMapper;
     @Mock private ProjectProcessLaborMapper processLaborMapper;
     @Mock private ProjectRepairLaborMapper repairLaborMapper;
     @Mock private ProjectReworkLaborMapper reworkLaborMapper;
@@ -58,14 +61,16 @@ class ProjectMonthlyLaborBasisServiceTest {
         assertFalse(failure.getMessage().contains("password"));
     }
     @Test void manufacturingUsesActualDateAndGroupsInitialAndAdditionalOnce() {
-        ProjectCostLedgerDO first = ledger(1, "process_initial_labor", "300");
+        ProjectCostLedgerDO first = ledger(1, "process_initial_labor", "300.00000001");
         ProjectCostLedgerDO extra = ledger(2, "process_dispatch_labor", "100");
         candidates(first, extra);
         ProjectProcessLaborDO initial = processFact(first, "initial");
+        initial.setAmount(new BigDecimal("339"));
+        initial.setNetAmount(first.getAmount());
         ProjectProcessLaborDO additional = processFact(extra, "additional");
         additional.setFeeDate(LocalDate.of(2026, 12, 1));
         when(processLaborMapper.selectBatchIds(anyCollection())).thenReturn(Arrays.asList(initial, additional));
-        assertBasis("400");
+        assertBasis("400.00000001");
         verify(ledgerMapper).selectMonthlyDirectLabor(LocalDate.of(2026, 8, 1), LocalDate.of(2026, 9, 1));
     }
     @Test void unpostedOrMismatchedManufacturingFactsFailInsteadOfGuessing() {
@@ -86,13 +91,34 @@ class ProjectMonthlyLaborBasisServiceTest {
         assertBasis("50");
         fact.setFeeDate(MONTH.plusMonths(1).atDay(1)); failure(() -> service.getMonthlyLaborBasis(MONTH));
     }
+    @Test void unrevisedReworkUsesNetEvenWhenItIsZero() {
+        ProjectCostLedgerDO row = ledger(1, "rework_labor", "0");
+        candidates(row);
+        ProjectReworkLaborDO fact = ProjectReworkLaborDO.builder().id(row.getSourceId()).projectId(PROJECT)
+                .reworkId(row.getSourceDocumentId()).amount(new BigDecimal("100"))
+                .netAmount(new BigDecimal("0.00000000")).feeDate(row.getOccurDate()).build();
+        fact.setTenantId(TENANT);
+        when(reworkLaborMapper.selectBatchIds(anyCollection())).thenReturn(Collections.singletonList(fact));
+        assertTrue(service.getMonthlyLaborBasis(MONTH).isEmpty());
+        row.setAmount(new BigDecimal("100"));
+        failure(() -> service.getMonthlyLaborBasis(MONTH));
+    }
     @Test void reworkUsesCurrentLedgerWithoutSummingOriginalFactOrRevisionHistory() {
         ProjectCostLedgerDO row = ledger(1, "rework_labor", "120"); candidates(row);
         ProjectReworkLaborDO fact = ProjectReworkLaborDO.builder().id(row.getSourceId()).projectId(PROJECT)
                 .reworkId(row.getSourceDocumentId()).amount(new BigDecimal("100"))
                 .feeDate(MONTH.minusMonths(1).atDay(1)).build(); fact.setTenantId(TENANT);
         when(reworkLaborMapper.selectBatchIds(anyCollection())).thenReturn(Collections.singletonList(fact));
+        ProjectCostRevisionDO revision = ProjectCostRevisionDO.builder().ledgerId(row.getId())
+                .afterOriginalAmount(new BigDecimal("135.60")).afterTaxRate(new BigDecimal("13"))
+                .afterNetAmount(new BigDecimal("120")).afterAmount(new BigDecimal("120"))
+                .afterOccurDate(row.getOccurDate()).build();
+        revision.setTenantId(TENANT);
+        when(revisionMapper.selectLatestByLedgerIds(Collections.singleton(row.getId()))).thenReturn(Collections.singletonList(revision));
         assertBasis("120");
+        revision.setAfterNetAmount(new BigDecimal("121"));
+        failure(() -> service.getMonthlyLaborBasis(MONTH));
+        revision.setAfterNetAmount(new BigDecimal("120"));
         fact.setReworkId(999L); failure(() -> service.getMonthlyLaborBasis(MONTH));
     }
     @Test void validLegacySingleCostIsIncludedWithoutInventingHistoricalDates() {
@@ -120,7 +146,7 @@ class ProjectMonthlyLaborBasisServiceTest {
         ProjectProcessLaborDO fact = processFact(row, "initial");
         when(processLaborMapper.selectBatchIds(anyCollection())).thenReturn(Collections.singletonList(fact));
         assertTrue(service.getMonthlyLaborBasis(MONTH).isEmpty());
-        for (BigDecimal amount : Arrays.asList(null, new BigDecimal("-1"), new BigDecimal("0.001"))) {
+        for (BigDecimal amount : Arrays.asList(null, new BigDecimal("-1"), new BigDecimal("0.000000001"))) {
             row.setAmount(amount); failure(() -> service.getMonthlyLaborBasis(MONTH));
         }
     }

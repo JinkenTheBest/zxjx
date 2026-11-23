@@ -33,7 +33,7 @@ import java.util.List;
 public interface ProjectProcessTaskMapper extends BaseMapperX<ProjectProcessTaskDO> {
 
     String TASK_COLUMNS = "id, project_id, template_id, template_item_id, process_code, process_name, "
-            + "sort_no, weight_percent, initial_labor_amount, target_qty, owner_dept_id, owner_user_id, status, progress_percent, "
+            + "sort_no, weight_percent, initial_labor_amount, tax_rate, net_initial_labor_amount, target_qty, owner_dept_id, owner_user_id, status, progress_percent, "
             + "start_time, finish_time, plan_start_date, plan_finish_date, custom_data, remark, "
             + "tenant_id, create_time, update_time, "
             + "creator, updater, deleted";

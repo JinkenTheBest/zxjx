@@ -9,6 +9,7 @@ const include = [
   'qrcode',
   'vue-router',
   'vue-types',
+  'vue3-signature',
   'crypto-js',
   'cropperjs',
   'lodash-es',

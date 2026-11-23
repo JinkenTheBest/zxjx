@@ -21,10 +21,10 @@
         <el-table-column v-if="!embedded" label="存货名称" prop="materialName" min-width="130" show-overflow-tooltip />
         <el-table-column v-if="!embedded" label="规格型号" prop="specModel" min-width="100" show-overflow-tooltip />
         <el-table-column v-if="embedded" label="单价变动（元）" min-width="310"><template #default="{ row }">
-          <div class="stock-cost-records__prices"><div><small>调整前</small><span class="price-before" :title="formatCostPrice(row.beforeUnitPrice ?? row.checkedUnitPrice)">{{ formatCostPrice(row.beforeUnitPrice ?? row.checkedUnitPrice) }}</span></div><span class="stock-cost-records__arrow">→</span><div><small>{{ row.status === 'posted' ? '入账单价' : '申请单价' }}</small><span class="price-after" :title="formatCostPrice(row.targetUnitPrice)">{{ formatCostPrice(row.targetUnitPrice) }}</span></div></div>
+          <div class="stock-cost-records__prices"><div><small>调整前</small><span class="price-before" :title="formatCostPrice(row.beforeUnitPrice ?? row.checkedUnitPrice)">{{ formatCostPrice(row.beforeUnitPrice ?? row.checkedUnitPrice) }}</span></div><span class="stock-cost-records__arrow">→</span><div><small>{{ row.status === 'posted' ? '入账单价' : '申请有效单价' }}</small><span class="price-after" :title="formatTargetUnitPrice(row)">{{ formatTargetUnitPrice(row) }}</span></div></div>
         </template></el-table-column>
         <el-table-column v-if="!embedded" label="原入库单价" min-width="150" align="right"><template #default="{ row }"><span class="price-before">{{ formatCostPrice(row.originalUnitPrice) }}</span></template></el-table-column>
-        <el-table-column v-if="!embedded" label="正式单价" min-width="130" align="right"><template #default="{ row }"><span class="price-after">{{ formatCostPrice(row.targetUnitPrice) }}</span></template></el-table-column>
+        <el-table-column v-if="!embedded" label="正式有效单价" min-width="145" align="right" show-overflow-tooltip><template #default="{ row }"><span class="price-after">{{ formatTargetUnitPrice(row) }}</span></template></el-table-column>
         <el-table-column label="调价差额" min-width="130" align="right"><template #default="{ row }">{{ formatCostAmount(row.differenceAmount) }}</template></el-table-column>
         <el-table-column label="状态" width="115"><template #default="{ row }"><el-tag :type="row.status === 'posted' ? 'success' : row.status === 'rejected' ? 'danger' : 'info'">{{ statuses[row.status] }}</el-tag></template></el-table-column>
         <el-table-column label="申请人" prop="applicantName" min-width="100" show-overflow-tooltip />
@@ -45,7 +45,7 @@
 import { ProjectStockCostAdjustmentApi, type StockCostAdjustmentSummary, type StockCostAdjustmentStatus, type StockCostAdjustmentDetail as StockCostAdjustmentDetailData } from '@/api/project/stockCostAdjustment'
 import { checkPermi } from '@/utils/permission'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
-import { formatCostPrice, formatCostAmount, stockCostError } from './stockCostAdjustmentDisplay'
+import { formatCostPrice, formatCostAmount, formatTargetUnitPrice, stockCostError } from './stockCostAdjustmentDisplay'
 import StockCostAdjustmentForm from './StockCostAdjustmentForm.vue'
 import StockCostAdjustmentDetail from './StockCostAdjustmentDetail.vue'
 import ApprovalProcessSettings from '@/views/project/shared/ApprovalProcessSettings.vue'

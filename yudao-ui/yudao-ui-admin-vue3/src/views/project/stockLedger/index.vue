@@ -40,7 +40,7 @@
           <el-table-column label="操作人" min-width="150" show-overflow-tooltip><template #default="{ row }">{{ getOperatorLabel(row) }}</template></el-table-column>
           <el-table-column align="right" label="原记录可用库存（前）" width="130"><template #default="{ row }">{{ totalQty(row, 'beforeAvailableQty') }}</template></el-table-column>
           <el-table-column align="right" label="原记录可用库存（后）" width="130"><template #default="{ row }">{{ totalQty(row, 'afterAvailableQty') }}</template></el-table-column>
-          <el-table-column align="right" label="金额" width="125"><template #default="{ row }">{{ formatLedgerAmount(row) }}</template></el-table-column>
+          <el-table-column align="right" label="金额" min-width="145" show-overflow-tooltip><template #default="{ row }">{{ formatLedgerAmount(row) }}</template></el-table-column>
           <el-table-column align="center" label="创建时间" prop="createTime" width="180" :formatter="(row) => formatDateTime(row.createTime)" />
           <el-table-column align="center" fixed="right" label="操作" width="84"><template #default="{ row }"><el-button link type="primary" @click.stop="openDetail(row)">详情</el-button></template></el-table-column>
           <template #empty><div class="ledger-empty"><span><Icon icon="ep:data-line" :size="30" /></span><strong>当前没有匹配的库存流水</strong><p>调整筛选条件后可重新查询。</p></div></template>
@@ -57,7 +57,7 @@
         <el-alert v-if="isOutsourcingIssue(detail)" :closable="false" type="info" show-icon title="外协记录保留原始仓库与数量。历史供应商接收流水仅供追溯，不代表本仓入库。" />
         <div class="ledger-detail__summary"><article><span>库存动作</span><strong>{{ movementLabel(detail) }}</strong><small>{{ getBusinessType(detail.bizType).label }}</small></article><article><span>本条变动数量</span><strong>{{ formatDecimal(detail.changeQty) }}</strong></article><article><span>原记录物料总量（后）</span><strong>{{ totalQty(detail, 'afterQty') }}</strong><small>变动前 {{ totalQty(detail, 'beforeQty') }}</small></article></div>
         <section class="ledger-detail__section"><header><Icon icon="ep:link" /><h3>业务来源</h3></header><dl class="ledger-detail-grid"><div><dt>操作人</dt><dd>{{ getOperatorLabel(detail) }}</dd></div><div><dt>原记录可用库存（前）</dt><dd>{{ totalQty(detail, 'beforeAvailableQty') }}</dd></div><div><dt>原记录可用库存（后）</dt><dd>{{ totalQty(detail, 'afterAvailableQty') }}</dd></div><div><dt>业务类型</dt><dd>{{ getBusinessType(detail.bizType).label }}</dd></div><div><dt>业务单号 / 描述</dt><dd>{{ getBusinessLabel(detail) }}</dd></div><div><dt>创建时间</dt><dd>{{ formatDateTime(detail.createTime) }}</dd></div><div><dt>项目名称</dt><dd>{{ formatBusinessName(detail.projectName, detail.projectId) }}</dd></div><div><dt>物料名称</dt><dd>{{ formatBusinessName(detail.materialName, detail.materialId) }}</dd></div><div><dt>记录关系</dt><dd>{{ detail.reverseFlag ? '反向流水' : '原始流水' }}</dd></div><div><dt>冲销来源</dt><dd><el-button v-if="detail.reverseSourceId" link type="primary" @click="openSourceLedger(detail.reverseSourceId)">查看原始流水</el-button><span v-else>—</span></dd></div></dl></section>
-        <section class="ledger-detail__section"><header><Icon icon="ep:coin" /><h3>原始数量与金额</h3></header><dl class="ledger-detail-grid"><div><dt>库存位置</dt><dd>{{ warehouseLabel(detail) }}</dd></div><div><dt>原始数量口径</dt><dd>{{ scopeLabel(detail) }}</dd></div><div><dt>原口径可用（前）</dt><dd>{{ formatDecimal(detail.beforeAvailableQty) }}</dd></div><div><dt>原口径可用（后）</dt><dd>{{ formatDecimal(detail.afterAvailableQty) }}</dd></div><div><dt>变动数量</dt><dd>{{ formatDecimal(detail.changeQty) }}</dd></div><div><dt>原口径现存（前）</dt><dd>{{ formatDecimal(detail.beforeQty) }}</dd></div><div><dt>原口径现存（后）</dt><dd>{{ formatDecimal(detail.afterQty) }}</dd></div><div><dt>单价</dt><dd>{{ formatLedgerUnitPrice(detail) }}</dd></div><div><dt>金额</dt><dd>{{ formatLedgerAmount(detail) }}</dd></div></dl></section>
+        <section class="ledger-detail__section"><header><Icon icon="ep:coin" /><h3>数量与计价</h3></header><dl class="ledger-detail-grid"><div><dt>库存位置</dt><dd>{{ warehouseLabel(detail) }}</dd></div><div><dt>原始数量口径</dt><dd>{{ scopeLabel(detail) }}</dd></div><div><dt>原口径可用（前）</dt><dd>{{ formatDecimal(detail.beforeAvailableQty) }}</dd></div><div><dt>原口径可用（后）</dt><dd>{{ formatDecimal(detail.afterAvailableQty) }}</dd></div><div><dt>变动数量</dt><dd>{{ formatDecimal(detail.changeQty) }}</dd></div><div><dt>原口径现存（前）</dt><dd>{{ formatDecimal(detail.beforeQty) }}</dd></div><div><dt>原口径现存（后）</dt><dd>{{ formatDecimal(detail.afterQty) }}</dd></div><div><dt>单价</dt><dd>{{ formatLedgerUnitPrice(detail) }}</dd></div><div><dt>金额</dt><dd>{{ formatLedgerAmount(detail) }}</dd></div><template v-if="detail.netUnitPrice != null || detail.netAmount != null"><div><dt>原含税单价</dt><dd>{{ formatLedgerDecimal(detail.unitPrice, formatBatchPrice, '单价') }}</dd></div><div><dt>税率</dt><dd>{{ formatTaxMoney(detail.taxRate) }}%</dd></div><div><dt>原含税金额</dt><dd>{{ formatLedgerDecimal(detail.amount, formatStockDetailAmount, '金额') }}</dd></div></template></dl></section>
         <details v-if="scopeSnapshot.rows.length || scopeSnapshot.error" class="ledger-detail__section">
           <summary>历史库存分布快照（{{ scopeSnapshot.rows.length }} 项）</summary>
           <template v-if="scopeSnapshot.error"><p role="alert">{{ scopeSnapshot.error }}</p><pre style="white-space: pre-wrap; overflow-wrap: anywhere">{{ detail.scopeChanges }}</pre></template>
@@ -92,9 +92,9 @@
 </style>
 
 <script lang="ts" setup>
-import { formatInitializationAmount, formatInitializationUnitPrice } from '@/utils/stockInitializationDecimal'
 import { getBusinessErrorMessage } from '@/config/axios/businessError.mjs'
 import { formatBatchQuantity, formatBatchPrice, formatBatchAmount } from '@/views/project/warehouse/warehouseBatchDisplay'
+import { formatTaxMoney } from '@/views/project/shared/taxMoney'
 import { computed } from 'vue'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
 import MaterialSelect from '@/components/MaterialSelect/index.vue'
@@ -198,16 +198,14 @@ const movementLabel = (row: ProjectStockLedgerVO) => {
   return direction.key === 'out' ? '本仓发出' : '本仓收回'
 }
 const businessTypeMap: Record<string, { label: string; type: 'success' | 'warning' | 'info' | 'primary' }> = { STOCK_INITIALIZATION: { label: '首次库存初始化', type: 'success' }, MATERIAL_RECONCILIATION: { label: '历史库存补正', type: 'primary' }, MATERIAL_INITIAL: { label: '档案期初库存', type: 'primary' }, MATERIAL_ADJUSTMENT: { label: '档案库存调整', type: 'primary' }, PRODUCT_INBOUND: { label: '成品入库', type: 'success' }, PROJECT_PURCHASE_INBOUND: { label: '采购入库', type: 'success' }, PRODUCT_OUTBOUND: { label: '成品出库', type: 'warning' }, MATERIAL_REQUISITION: { label: '领料出库', type: 'warning' }, OUTSOURCING_ISSUE: { label: '外协发料', type: 'warning' }, OUTSOURCING_RECEIPT: { label: '外协收货', type: 'success' }, OUTSOURCING_RECONCILIATION: { label: '外协对账', type: 'primary' } }
-const formatLedgerAmount = (row: ProjectStockLedgerVO) => {
-  if (row.bizType?.toUpperCase() !== 'STOCK_INITIALIZATION') return formatLedgerDecimal(row.amount, formatBatchAmount, '金额')
-  try { return formatInitializationAmount(row.amount) }
-  catch (cause) { console.error('首次库存初始化金额展示失败：金额格式异常', cause); return '初始化金额异常' }
+const formatStockDetailAmount = (value: string) => {
+  formatBatchAmount(value)
+  return formatTaxMoney(value)
 }
-const formatLedgerUnitPrice = (row: ProjectStockLedgerVO) => {
-  if (row.bizType?.toUpperCase() !== 'STOCK_INITIALIZATION') return formatLedgerDecimal(row.unitPrice, formatBatchPrice, '单价')
-  try { return formatInitializationUnitPrice(row.unitPrice) }
-  catch (cause) { console.error('首次库存初始化单价展示失败：单价格式异常', cause); return '初始化单价异常' }
-}
+const formatLedgerAmount = (row: ProjectStockLedgerVO) =>
+  formatLedgerDecimal(row.netAmount ?? row.amount, formatStockDetailAmount, '金额')
+const formatLedgerUnitPrice = (row: ProjectStockLedgerVO) =>
+  formatLedgerDecimal(row.netUnitPrice ?? row.unitPrice, formatBatchPrice, '单价')
 const getBusinessType = (value: string) => {
   const key = typeof value === 'string' ? value.trim().toUpperCase() : ''
   return Object.prototype.hasOwnProperty.call(businessTypeMap, key) ? businessTypeMap[key] : { label: '未知业务', type: 'info' as const }

@@ -4,6 +4,15 @@ import { mapMaterialOutboundSummary, type MaterialOutboundSummary } from './mate
 import { readStockCostAdjustment, type StockCostAdjustmentDetail } from './stockCostAdjustment'
 
 export type ApplicationKind = 'cost' | 'material' | 'plan' | 'purchase'
+export type AttachmentApplicationKind = Extract<ApplicationKind, 'cost' | 'material'>
+export const isPurchasePlanType = (value?: string | null): boolean => {
+  const type = value?.trim().toLowerCase()
+  return type === 'purchase' || type === '采购'
+}
+export const isOutsourcingPlanType = (value?: string | null): boolean => {
+  const type = value?.trim().toLowerCase()
+  return type === 'outsourcing' || type === '外协'
+}
 export type ApprovalMode = 'todo' | 'done'
 export type ApplicationAction = 'EDIT' | 'SUBMIT' | 'DELETE' | 'WITHDRAW' | 'CHANGE'
 
@@ -30,6 +39,10 @@ export interface ApplicationRow {
   approvalStatus?: string
   status?: string
   amount?: string
+  budget?: string
+  taxRate?: string | null
+  netAmount?: string | null
+  effectiveAmount?: string | null
   costType?: string
   planType?: string
   itemCount?: number
@@ -57,6 +70,8 @@ export interface ApplicationItem {
 }
 
 export interface ApplicationDetail extends ApplicationRow {
+  applicantUserId?: string
+  applicantDeptId?: string
   planApprovalId?: string
   planApprovalNo?: string
   occurDate?: unknown
@@ -64,6 +79,9 @@ export interface ApplicationDetail extends ApplicationRow {
   reason?: string
   supplier?: string
   budget?: string
+  budgetTaxRate?: string | null
+  netBudget?: string | null
+  effectiveBudget?: string | null
   content?: string
   remark?: string
   attachmentUrls?: string[]
@@ -85,9 +103,63 @@ export interface CostApplicationSave {
   projectId: string
   costType: string
   amount: string
+  taxRate: string
   occurDate: string
   description?: string
   customData?: Record<string, string>
+}
+
+export interface CostApplicationUpdate extends Omit<CostApplicationSave, 'customData'> {
+  id: string
+  applicantUserId: string
+  applicantDeptId: string
+  customData?: Record<string, unknown>
+}
+
+export interface ApplicationAttachment {
+  fileName: string
+  fileUrl: string
+}
+
+export interface DraftApplicationAttachment extends ApplicationAttachment {
+  id: string
+}
+
+const attachmentObjectCode = (kind: AttachmentApplicationKind) =>
+  kind === 'cost' ? 'project_cost_apply' : 'project_material_requisition'
+
+export const getDraftApplicationAttachments = async (
+  kind: AttachmentApplicationKind, applicationId: string
+): Promise<DraftApplicationAttachment[]> => {
+  const items = await request<Array<ApplicationAttachment & { id: unknown }>>({
+    url: '/project/mobile/application-attachment/list',
+    query: { objectCode: attachmentObjectCode(kind), bizId: applicationId },
+    businessNode: '申请附件读取'
+  })
+  if (!Array.isArray(items) || items.some(item => typeof item?.fileName !== 'string' || !item.fileName.trim()
+      || typeof item.fileUrl !== 'string' || !item.fileUrl.trim())) {
+    throw new Error('申请附件读取：服务返回的附件信息无效')
+  }
+  return items.map(item => ({ ...item, id: longId(item.id, '申请附件读取') }))
+}
+
+export const createDraftApplicationAttachment = async (
+  kind: AttachmentApplicationKind, applicationId: string, file: ApplicationAttachment
+): Promise<string> => {
+  const id = await request<unknown>({
+    url: '/project/mobile/application-attachment/create', method: 'POST',
+    data: { objectCode: attachmentObjectCode(kind), bizId: applicationId, ...file },
+    businessNode: '申请附件关联', preventDuplicate: true
+  })
+  return longId(id, '申请附件关联')
+}
+
+export const deleteDraftApplicationAttachment = async (id: string): Promise<void> => {
+  const result = await request<boolean>({
+    url: '/project/mobile/application-attachment/delete', method: 'DELETE',
+    query: { id }, businessNode: '申请附件删除', preventDuplicate: true
+  })
+  if (result !== true) throw new Error('申请附件删除：服务未确认删除')
 }
 
 export interface MaterialApplicationSave {
@@ -118,6 +190,8 @@ export interface PlanApplicationSave {
   supplier?: string
   amount?: string
   budget?: string
+  taxRate?: string
+  budgetTaxRate?: string
   content?: string
   reason?: string
   remark?: string
@@ -140,6 +214,12 @@ type RawApplication = {
   approvalStatus?: string
   status?: string
   amount?: string
+  budget?: string
+  budgetText?: string | null
+  amountText?: string | null
+  taxRate?: string | null
+  netAmount?: string | null
+  effectiveAmount?: string | null
   costType?: string
   planType?: string
   itemCount?: number
@@ -157,8 +237,8 @@ const applicationEndpoints: Record<ApplicationKind, string> = {
 const applicationDetailEndpoints: Record<ApplicationKind, string> = {
   cost: '/project/mobile/cost-apply/get',
   material: '/project/mobile/material-requisition/get',
-  plan: '/project/plan-approval/get',
-  purchase: '/project/plan-approval/get'
+  plan: '/project/plan-approval/my-get',
+  purchase: '/project/plan-approval/my-get'
 }
 
 const applicationActionEndpoints: Record<ApplicationKind, string> = {
@@ -170,8 +250,10 @@ const applicationActionEndpoints: Record<ApplicationKind, string> = {
 
 const mapApplication = (kind: ApplicationKind, value: RawApplication): ApplicationRow => ({
   ...value,
+  amount: value.amountText ?? value.amount,
+  budget: value.budgetText ?? (value.budget == null ? undefined : String(value.budget)),
   id: longId(value.id, '申请列表读取'),
-  kind: (kind === 'plan' || kind === 'purchase') ? (value.planType === 'purchase' || value.planType === '采购' ? 'purchase' : 'plan') : kind,
+  kind: (kind === 'plan' || kind === 'purchase') ? (isPurchasePlanType(value.planType) ? 'purchase' : 'plan') : kind,
   number: value.applyNo || value.requisitionNo || value.planNo || '单号不可用',
   projectId: value.projectId == null ? undefined : longId(value.projectId, '申请项目读取'),
   ...(kind === 'material' && value.outboundSummary != null ? { outboundSummary: mapMaterialOutboundSummary(value.outboundSummary) } : {})
@@ -193,10 +275,16 @@ export const getApplicationPage = async (
 }
 
 export const getApplicationDetail = async (kind: ApplicationKind, applicationId: string, sourceContext = false): Promise<ApplicationDetail> => {
-  const raw = await request<RawApplication & Omit<ApplicationDetail, keyof ApplicationRow>>({
-    url: sourceContext && (kind === 'material' || kind === 'cost') ? (kind === 'material' ? '/project/material-requisition/get' : '/project/cost-apply/get') : applicationDetailEndpoints[kind], query: { id: applicationId }, businessNode: '申请详情读取'
+  const raw = await request<RawApplication & Omit<ApplicationDetail, keyof ApplicationRow | 'applicantUserId' | 'applicantDeptId'> & {
+    applicantUserId?: unknown
+    applicantDeptId?: unknown
+    budgetText?: string | null
+  }>({
+    url: sourceContext ? (kind === 'material' ? '/project/material-requisition/get'
+      : kind === 'cost' ? '/project/cost-apply/get' : '/project/plan-approval/get')
+      : applicationDetailEndpoints[kind], query: { id: applicationId }, businessNode: '申请详情读取'
   })
-  const { id: _rawId, projectId: _rawProjectId, ...detailFields } = raw
+  const { id: _rawId, projectId: _rawProjectId, applicantUserId, applicantDeptId, ...detailFields } = raw
   if (kind === 'material' && detailFields.items != null) {
     if (!Array.isArray(detailFields.items)) throw new Error('领料详情读取：服务返回的明细格式无效')
     detailFields.items = detailFields.items.map((item) => {
@@ -208,6 +296,11 @@ export const getApplicationDetail = async (kind: ApplicationKind, applicationId:
     })
   }
   return { ...detailFields, ...mapApplication(kind, raw),
+    budget: raw.budgetText ?? raw.budget,
+    ...(kind === 'cost' ? {
+      applicantUserId: applicantUserId == null ? undefined : longId(applicantUserId, '申请人读取'),
+      applicantDeptId: applicantDeptId == null ? undefined : longId(applicantDeptId, '申请部门读取')
+    } : { applicantUserId: undefined, applicantDeptId: undefined }),
     ...(kind === 'material' ? { items: detailFields.items, planApprovalId: detailFields.planApprovalId == null ? undefined : longId(detailFields.planApprovalId, '历史关联计划读取') } : {}) }
 }
 
@@ -227,6 +320,31 @@ export const createCostApplication = (data: CostApplicationSave) => request<stri
   url: '/project/mobile/cost-apply/create', method: 'POST', data, businessNode: '费用申请创建', preventDuplicate: true
 })
 
+export const createCostApplicationWithAttachments = (
+  requestId: string, application: CostApplicationSave, attachments: ApplicationAttachment[]
+) => request<string | number>({
+  url: '/project/mobile/application-attachment/create-cost', method: 'POST',
+  data: { requestId, application, attachments }, businessNode: '费用申请创建', preventDuplicate: true
+})
+
+export const updateCostApplication = (data: CostApplicationUpdate) => request<boolean>({
+  url: '/project/cost-apply/update', method: 'PUT', data, businessNode: '费用申请编辑', preventDuplicate: true
+})
+
+export const getApplicationAttachments = async (
+  kind: AttachmentApplicationKind, applicationId: string
+): Promise<ApplicationAttachment[]> => {
+  const items = await request<ApplicationAttachment[]>({
+    url: '/project/attachment/list',
+    query: { objectCode: kind === 'cost' ? 'project_cost_apply' : 'project_material_requisition', bizId: applicationId },
+    businessNode: '申请附件读取'
+  })
+  if (!Array.isArray(items) || items.some(item => typeof item?.fileName !== 'string' || typeof item.fileUrl !== 'string' || !item.fileUrl.trim())) {
+    throw new Error('申请附件读取：服务返回的附件信息无效')
+  }
+  return items
+}
+
 const materialSave = (data: MaterialApplicationSave): MaterialApplicationSave => ({
   requisitionNo: data.requisitionNo, ownerType: data.ownerType,
   ...(data.ownerType === 'PROJECT' ? { projectId: data.projectId } : {}),
@@ -236,6 +354,13 @@ const materialSave = (data: MaterialApplicationSave): MaterialApplicationSave =>
 
 export const createMaterialApplication = (data: MaterialApplicationSave) => request<string | number>({
   url: '/project/mobile/material-requisition/create', method: 'POST', data: materialSave(data), businessNode: '领料申请创建', preventDuplicate: true
+})
+
+export const createMaterialApplicationWithAttachments = (
+  requestId: string, application: MaterialApplicationSave, attachments: ApplicationAttachment[]
+) => request<string | number>({
+  url: '/project/mobile/application-attachment/create-material', method: 'POST',
+  data: { requestId, application: materialSave(application), attachments }, businessNode: '领料申请创建', preventDuplicate: true
 })
 
 export const updateMaterialApplication = (applicationId: string, data: MaterialApplicationSave) => request<boolean>({
@@ -277,8 +402,18 @@ export interface ApprovalTask {
   applicantDeptName?: string
   approvalStatus?: string
   amount?: string
+  amountText?: string | null
+  budget?: string | null
+  budgetText?: string | null
   createTime?: unknown
   endTime?: unknown
+}
+
+export const approvalAmountLabel = (application?: ApprovalTask): string => {
+  const outsourcing = application?.applicationType === 'plan_approval'
+    && isOutsourcingPlanType(application.planType)
+  const amount = outsourcing ? application?.budgetText ?? application?.budget : application?.amountText ?? application?.amount
+  return amount == null || amount === '' ? '—' : `${amount} 元`
 }
 
 export interface ApprovalHistoryTask { id?: string; name?: string; status?: number; reason?: string; createTime?: unknown; endTime?: unknown }
@@ -309,10 +444,18 @@ export interface ApprovalTaskDetail {
   approvalDetail?: {
     status?: number
     activityNodes?: ApprovalNode[]
-    todoTask?: ApprovalHistoryTask
+    todoTask?: ApprovalHistoryTask & { reasonRequire?: boolean }
   }
   canPricePurchase?: boolean
-  application?: ApprovalTask
+  application?: ApprovalTask & {
+    grossAmount?: string | null
+    taxRate?: string | null
+    netAmount?: string | null
+    budget?: string | null
+    budgetTaxRate?: string | null
+    netBudget?: string | null
+    effectiveBudget?: string | null
+  }
   materialItems?: ApplicationItem[]
   purchaseItems?: ApplicationItem[]
   historyTasks?: ApprovalHistoryTask[]
@@ -399,12 +542,14 @@ const purchasePricePrecision = (value: unknown): bigint | undefined => {
   return result > 0n ? result : undefined
 }
 
-export const purchaseLineAmount = (item: ApplicationItem): string => {
+export const purchaseLineAmount = (item: ApplicationItem, precision: 2 | 8 = 2): string => {
   const qty = purchaseQuantity(item.qty)
   const price = purchasePricePrecision(item.unitPrice)
   if (qty === undefined || price === undefined) return '待填写'
-  const cents = (qty * price + 500000n) / 1000000n
-  return `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`
+  const exact = qty * price
+  const scaled = precision === 8 ? exact : (exact + 500000n) / 1000000n
+  const digits = scaled.toString().padStart(precision + 1, '0')
+  return `${digits.slice(0, -precision)}.${digits.slice(-precision)}`
 }
 
 export const purchasePricingError = (items: ApplicationItem[]): string => {

@@ -10,6 +10,9 @@ export interface MonthlyExpenseRecord {
   expenseMonth: string
   expenseType: MonthlyExpenseType
   totalAmount: string
+  taxRate?: string | null
+  netTotalAmount?: string | null
+  effectiveTotalAmount?: string | null
   status: MonthlyExpenseStatus
   creatorName?: string
   createTime: string
@@ -52,9 +55,17 @@ export interface MonthlyExpensePreview {
   companyAmount: string
   allocations: MonthlyExpenseAllocation[]
 }
+export const monthlyExpenseEffectiveAmount = (record: MonthlyExpenseRecord) =>
+  record.netTotalAmount ?? record.totalAmount
+
 export const assertMonthlyPreview = (value: MonthlyExpensePreview | null | undefined, record: MonthlyExpenseRecord): void => {
   const decimal = (input: unknown, signed = false) => typeof input === 'string' && (signed ? /^-?\d+(\.\d+)?$/ : /^\d+(\.\d+)?$/).test(input)
-  if (!value || value.recordAmount !== record.totalAmount || value.confirmedAmount !== record.monthlyTotalAmount
+  const sameAmount = (left: string, right: string) => {
+    const normalize = (amount: string) => amount.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '').replace(/^0+(?=\d)/, '')
+    return decimal(left) && decimal(right) && normalize(left) === normalize(right)
+  }
+  if (!value || !sameAmount(value.recordAmount, monthlyExpenseEffectiveAmount(record))
+      || !sameAmount(value.confirmedAmount, record.monthlyTotalAmount)
       || !['recordAmount', 'confirmedAmount', 'totalAmount', 'totalBasis', 'projectAmount', 'companyAmount'].every(key => decimal(value[key as keyof MonthlyExpensePreview]))
       || !Array.isArray(value.allocations) || !value.allocations.every(row => row && typeof row.projectId === 'string' && /^[1-9]\d*$/.test(row.projectId)
         && typeof row.projectCode === 'string' && typeof row.projectName === 'string'
@@ -93,14 +104,17 @@ export interface MonthlyExpenseCreate {
   expenseMonth: string
   expenseType: MonthlyExpenseType
   totalAmount: string
+  taxRate: string
   requestId: string
 }
 export interface MonthlyExpenseConfirm {
   id: string
   expectedTotalAmount: string
+  expectedTaxRate: string
+  expectedAllocationVersion: string
   requestId: string
 }
-export interface MonthlyExpenseUpdate extends MonthlyExpenseConfirm { totalAmount: string }
+export interface MonthlyExpenseUpdate extends MonthlyExpenseConfirm { totalAmount: string; taxRate: string }
 export const MonthlyExpenseApi = {
   page: (params: MonthlyExpenseQuery): Promise<{ list: MonthlyExpenseRecord[]; total: number }> => request.get({ url: '/project/monthly-expense/page', params }),
   get: (id: string): Promise<MonthlyExpenseDetail> => request.get({ url: '/project/monthly-expense/get', params: { id } }),

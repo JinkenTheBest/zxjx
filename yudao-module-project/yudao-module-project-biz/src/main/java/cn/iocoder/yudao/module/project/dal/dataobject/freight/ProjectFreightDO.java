@@ -14,6 +14,7 @@ public class ProjectFreightDO extends TenantBaseDO {
     private LocalDate occurDate;
     private String direction;
     private BigDecimal totalAmount;
+    private BigDecimal effectiveTotalAmount;
     @TableField(typeHandler = JacksonTypeHandler.class)
     private List<String> attachmentUrls;
     private String requestId;

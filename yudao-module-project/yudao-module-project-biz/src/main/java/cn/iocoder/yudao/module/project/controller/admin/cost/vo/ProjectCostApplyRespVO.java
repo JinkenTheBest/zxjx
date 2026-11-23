@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.project.controller.admin.cost.vo;
 
+import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -68,9 +70,23 @@ public class ProjectCostApplyRespVO implements cn.iocoder.yudao.module.project.c
     @Schema(description = "费用类型", example = "transport")
     private String costType;
 
-    @Schema(description = "费用金额", example = "1200.00")
+    @Schema(description = "含税费用金额", example = "1200.00")
     @JsonSerialize(using = ToStringSerializer.class)
     private BigDecimal amount;
+
+    @Schema(description = "费用税率（百分数）", example = "13")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal taxRate;
+
+    @Schema(description = "税后费用金额")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal netAmount;
+
+    @Schema(description = "有效费用金额")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    public BigDecimal getEffectiveAmount() {
+        return ProjectTaxMoney.effective(amount, netAmount);
+    }
 
     @Schema(description = "发生日期")
     private LocalDate occurDate;

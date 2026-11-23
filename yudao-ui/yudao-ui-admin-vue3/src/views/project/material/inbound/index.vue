@@ -105,8 +105,12 @@
               <el-table-column label="成品名称" min-width="150" prop="productName" show-overflow-tooltip />
               <el-table-column label="原单规格" min-width="130" prop="specModel" show-overflow-tooltip /><el-table-column label="单位" width="75" prop="unit" />
               <el-table-column align="right" label="数量" width="110"><template #default="{ row }">{{ formatBatchQuantity(row.qty) }}</template></el-table-column>
-              <el-table-column align="right" label="原入库单价（元）" min-width="190" show-overflow-tooltip><template #default="{ row }">{{ displayInboundPrice(row.unitPrice) }}</template></el-table-column>
-              <el-table-column align="right" label="原单金额（元）" min-width="190" show-overflow-tooltip><template #default="{ row }">{{ displayInboundAmount(row.amount) }}</template></el-table-column>
+              <el-table-column align="right" label="入库单价（元）" min-width="180">
+                <template #default="{ row }"><TaxDetailAmounts :gross="row.unitPrice" :net="row.netUnitPrice" :tax-rate="row.taxRate" show-tax-rate /></template>
+              </el-table-column>
+              <el-table-column align="right" label="入库金额（元）" min-width="180">
+                <template #default="{ row }"><TaxDetailAmounts :gross="row.amount" :net="row.netAmount" /></template>
+              </el-table-column>
               <template v-if="detail.batchStatus === 'RECORDED'">
                 <el-table-column label="批次确认规格" min-width="140" show-overflow-tooltip><template #default="{ row }">{{ row.batchSpecModel || '—' }}</template></el-table-column>
                 <el-table-column align="right" label="批次原价（元）" min-width="190" show-overflow-tooltip><template #default="{ row }">{{ formatBatchPrice(row.originalUnitPrice) }}</template></el-table-column>
@@ -137,15 +141,61 @@
         <section v-if="formLoadErrorMessage || formSubmitErrorMessage" class="inbound-state" role="alert"><span><Icon icon="ep:warning" :size="26" /></span><div><strong>{{ formLoadErrorMessage ? '入库草稿未加载' : '入库单未完成保存' }}</strong><p>{{ formLoadErrorMessage || formSubmitErrorMessage }}</p></div><el-button v-if="formLoadErrorMessage" plain type="primary" @click="retryFormLoad">重新加载</el-button></section>
         <el-form ref="formRef" class="inbound-form" :model="formData" :disabled="formLoading || formSubmitting || !!formLoadErrorMessage" label-position="top" @submit.prevent>
           <section class="inbound-form__section"><header><span>01</span><div><h3>入库主体</h3><p>填写项目、日期和送货单位。</p></div></header><div class="inbound-form-grid"><el-form-item :error="formErrors.inboundNo" label="入库单号" required><el-input v-model="formData.inboundNo" maxlength="64" placeholder="请输入入库单号" /></el-form-item><el-form-item :error="formErrors.projectId" label="项目/订单" required><ProjectSelect v-model="formData.projectId" class="!w-100%" placeholder="请选择或检索项目/订单" @change="handleFormProjectChange" /></el-form-item><el-form-item :error="formErrors.inboundDate" label="入库日期" required><el-date-picker v-model="formData.inboundDate" class="!w-100%" type="date" value-format="YYYY-MM-DD" placeholder="请选择入库日期" /></el-form-item><el-form-item label="送货单位"><el-input v-model="formData.deliveryUnit" maxlength="100" /></el-form-item></div></section>
-          <section class="inbound-form__section"><header class="inbound-form__section-header"><span>02</span><div><h3>入库明细</h3><p>数量最多 4 位小数。有物料参考价时自动带入且不可修改；无参考价时可手填单价，最多 2 位小数。</p></div><el-button plain type="primary" @click="addInboundItem"><Icon class="mr-5px" icon="ep:plus" />添加明细</el-button></header><el-alert v-if="formCapacityErrorMessage" class="mb-12px" :closable="false" :title="formCapacityErrorMessage" show-icon type="error" /><el-alert v-if="warehouseError" class="mb-12px" :closable="false" :title="warehouseError" show-icon type="error"><el-button link type="primary" @click="loadWarehouses">重新加载仓库</el-button></el-alert><div class="inbound-form-table"><el-table :data="formData.items" border empty-text="请添加入库明细"><el-table-column align="center" label="#" type="index" width="50" /><el-table-column label="验收来源" min-width="235"><template #default="{ row }"><el-select v-model="row.acceptanceRecordId" class="!w-100%" placeholder="选择验收批次"><el-option v-for="capacityItem in capacities" :key="String(capacityItem.acceptanceRecordId)" :disabled="!quantityGreaterThanZero(capacityItem.availableQty)" :label="`${capacityItem.acceptanceNo}（可入库 ${formatDecimalDisplay(capacityItem.availableQty)}）`" :value="String(capacityItem.acceptanceRecordId)" /></el-select></template></el-table-column><el-table-column align="right" label="剩余容量" width="105"><template #default="{ row }">{{ formatDecimalDisplay(getCapacity(row.acceptanceRecordId)?.availableQty) }}</template></el-table-column><el-table-column label="物料" min-width="180"><template #default="{ row }"><MaterialSelect v-model="row.materialId" placeholder="请选择或检索物料" @change="handleInboundMaterialChange(row, $event)" /></template></el-table-column><el-table-column label="入库仓库" min-width="150" show-overflow-tooltip><template #default>{{ currentWarehouseName || '正在核对当前仓库' }}</template></el-table-column><el-table-column label="成品名称" min-width="155"><template #default="{ row }"><el-input v-model="row.productName" :disabled="isMaterialFieldLocked(row, 'materialName')" maxlength="100" /></template></el-table-column><el-table-column label="规格型号" min-width="135"><template #default="{ row }"><el-input v-model="row.specModel" :disabled="isMaterialFieldLocked(row, 'specModel')" maxlength="100" /></template></el-table-column><el-table-column label="单位" width="90"><template #default="{ row }"><el-input v-model="row.unit" :disabled="isMaterialFieldLocked(row, 'unit')" maxlength="32" /></template></el-table-column><el-table-column label="入库数量" min-width="145"><template #default="{ row }"><el-input v-model="row.qty" inputmode="decimal" placeholder="最多 4 位小数" /></template></el-table-column><el-table-column label="单价（元）" min-width="145">
-              <template #default="{ row }">
-                <template v-if="isMaterialFieldLocked(row, 'referencePrice')">
-                  <el-input :model-value="row.unitPrice" disabled />
-                  <small class="inbound-form__price-source">物料参考价 · 只读</small>
-                </template>
-                <el-input v-else v-model="row.unitPrice" inputmode="decimal" placeholder="选填" />
-              </template>
-            </el-table-column><el-table-column label="备注" min-width="150"><template #default="{ row }"><el-input v-model="row.remark" maxlength="500" /></template></el-table-column><el-table-column align="center" fixed="right" label="操作" width="72"><template #default="{ $index }"><el-button :disabled="formData.items.length === 1" link type="danger" @click="removeInboundItem($index)">删除</el-button></template></el-table-column></el-table></div></section>
+          <section class="inbound-form__section">
+            <header class="inbound-form__section-header">
+              <span>02</span>
+              <div>
+                <h3>入库明细</h3>
+                <p>数量最多 4 位小数。引用物料参考价时带入档案价税，手填单价最多 8 位小数。</p>
+              </div>
+              <el-button plain type="primary" @click="addInboundItem"><Icon class="mr-5px" icon="ep:plus" />添加明细</el-button>
+            </header>
+            <p v-if="formCapacityErrorMessage" class="inbound-form-error" role="alert">{{ formCapacityErrorMessage }}</p>
+            <div v-if="warehouseError" class="inbound-form-error" role="alert">
+              <span>{{ warehouseError }}</span>
+              <el-button link type="primary" @click="loadWarehouses">重新加载仓库</el-button>
+            </div>
+            <div v-for="(row, index) in formData.items" :key="row.id || index" class="inbound-item">
+              <header class="inbound-item-heading">
+                <h4>明细 {{ index + 1 }}</h4>
+                <el-button v-if="getInboundReference(row)" link type="primary" @click="setInboundPriceSource(row, !row.referencePriceSelected)">
+                  {{ row.referencePriceSelected ? '改为手填单价' : '引用物料参考价' }}
+                </el-button>
+              </header>
+              <div class="inbound-item-fields">
+                <el-form-item label="验收来源" required>
+                  <el-select v-model="row.acceptanceRecordId" placeholder="选择验收批次">
+                    <el-option v-for="capacityItem in capacities" :key="String(capacityItem.acceptanceRecordId)" :disabled="!quantityGreaterThanZero(capacityItem.availableQty)" :label="`${capacityItem.acceptanceNo}（可入库 ${formatDecimalDisplay(capacityItem.availableQty)}）`" :value="String(capacityItem.acceptanceRecordId)" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="剩余容量">{{ formatDecimalDisplay(getCapacity(row.acceptanceRecordId)?.availableQty) }}</el-form-item>
+                <el-form-item label="入库仓库">{{ currentWarehouseName || '正在核对当前仓库' }}</el-form-item>
+                <el-form-item label="物料" required>
+                  <MaterialSelect :model-value="row.materialId" placeholder="请选择或检索物料" @update:model-value="selectInboundMaterial(row, $event)" @change="handleInboundMaterialChange(row, $event)" />
+                </el-form-item>
+                <el-form-item label="成品名称" required><el-input v-model="row.productName" :disabled="isMaterialFieldLocked(row, 'materialName')" maxlength="100" /></el-form-item>
+                <el-form-item label="规格型号"><el-input v-model="row.specModel" :disabled="isMaterialFieldLocked(row, 'specModel')" maxlength="100" /></el-form-item>
+                <el-form-item label="单位"><el-input v-model="row.unit" :disabled="isMaterialFieldLocked(row, 'unit')" maxlength="32" /></el-form-item>
+                <el-form-item label="入库数量" required><el-input v-model="row.qty" inputmode="decimal" placeholder="最多 4 位小数" /></el-form-item>
+              </div>
+              <TaxMoneyFields
+                v-model:tax-rate="row.taxRate"
+                :amount="row.unitPrice"
+                :locked="isTaxRateLocked(row.savedTaxRate)"
+                :disabled="row.referencePriceSelected || formLoading || formSubmitting || !!formLoadErrorMessage"
+                net-label="税后单价"
+              >
+                <el-form-item label="含税单价" label-position="top">
+                  <el-input v-model="row.unitPrice" :disabled="row.referencePriceSelected" inputmode="decimal" :placeholder="!row.id && getInboundReference(row) ? '请输入含税单价' : '选填'" />
+                  <small v-if="row.referencePriceSelected" class="inbound-form__price-source">物料参考价 · 只读</small>
+                </el-form-item>
+              </TaxMoneyFields>
+              <div class="inbound-item-footer">
+                <el-form-item label="备注"><el-input v-model="row.remark" maxlength="500" /></el-form-item>
+                <el-button :disabled="formData.items.length === 1" link type="danger" @click="removeInboundItem(index)">删除</el-button>
+              </div>
+            </div>
+          </section>
           <section class="inbound-form__section"><header><span>03</span><div><h3>补充信息</h3><p>按字段名称和内容补充扩展信息即可。</p></div></header><el-form-item :error="formErrors.customData" label="自定义字段"><CustomFieldsEditor v-model="formData.customData" v-model:valid="customFieldsValid" /></el-form-item><el-form-item label="备注"><el-input v-model="formData.remark" :rows="3" maxlength="500" show-word-limit type="textarea" /></el-form-item></section>
         </el-form>
       </div>
@@ -185,7 +235,16 @@
 .inbound-detail__section, .inbound-form__section { min-width: 0; padding: 18px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); } .inbound-detail__section > header { display: flex; align-items: center; gap: 8px; margin-bottom: 15px; color: var(--ui-blue-600); } .inbound-detail__section h3, .inbound-form__section h3 { margin: 0; color: var(--ui-navy-900); font-size: 15px; }
 .inbound-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin: 0; } .inbound-detail-grid > div { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 12px; padding: 11px 0; border-bottom: 1px dashed var(--ui-border); } .inbound-detail-grid dt, .inbound-detail-grid dd { margin: 0; overflow-wrap: anywhere; } .inbound-detail-grid dt { color: var(--ui-text-secondary); font-size: 12px; } .inbound-detail-grid dd { color: var(--ui-text); font-family: 'DIN Alternate', 'Microsoft YaHei', sans-serif; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .inbound-form-shell, .inbound-form { display: grid; min-width: 0; max-width: 100%; gap: 16px; } .inbound-form__section > header { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; } .inbound-form__section > header > span { display: inline-flex; width: 30px; height: 30px; flex: 0 0 30px; align-items: center; justify-content: center; border-radius: 50%; color: var(--ui-gold-700); background: var(--ui-gold-050); font-family: 'DIN Alternate', sans-serif; font-size: 12px; font-weight: 700; } .inbound-form__section header p { margin: 4px 0 0; color: var(--ui-text-secondary); font-size: 12px; } .inbound-form__section-header > .el-button { margin-left: auto; }
-.inbound-form-grid { display: grid; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; } .inbound-form-table { width: 100%; min-width: 0; max-width: 100%; overflow-x: auto; } .inbound-form-table :deep(.el-table) { min-width: 1240px; } .inbound-form :deep(.el-input), .inbound-form :deep(.el-select), .inbound-form :deep(.el-date-editor) { width: 100%; }
+.inbound-form-grid { display: grid; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; } .inbound-form :deep(.el-input), .inbound-form :deep(.el-select), .inbound-form :deep(.el-date-editor) { width: 100%; }
+.inbound-form-error { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 12px; color: var(--el-color-danger); line-height: 1.5; overflow-wrap: anywhere; }
+.inbound-item { min-width: 0; padding: 14px 16px 0; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); }
+.inbound-item + .inbound-item { margin-top: 12px; }
+.inbound-item-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 12px; }
+.inbound-item-heading h4 { margin: 0; color: var(--ui-navy-900); font-size: 13px; }
+.inbound-item-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr)); gap: 0 16px; }
+.inbound-item-fields > *, .inbound-item-footer > :first-child { min-width: 0; }
+.inbound-item-footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.inbound-item-footer > .el-button { margin-bottom: 18px; }
 :deep(.inbound-form-dialog) { max-width: calc(100vw - 32px); }
 :deep(.inbound-form-dialog .el-dialog__body) { min-width: 0; max-width: 100%; overflow-x: hidden; }
 .inbound-form__price-source { display: block; margin-top: 4px; color: var(--ui-text-secondary); line-height: 1.4; }
@@ -200,6 +259,9 @@
 
 <script lang="ts" setup>
 import StockDocumentPrintButton from '@/views/project/shared/StockDocumentPrintButton.vue'
+import TaxMoneyFields from '@/views/project/shared/TaxMoneyFields.vue'
+import { isTaxRateLocked, taxRateError, taxRateText } from '@/views/project/shared/taxMoney'
+import TaxDetailAmounts from '@/views/project/shared/TaxDetailAmounts.vue'
 import { useInboundPrintCustomer } from './inboundPrintCustomer'
 import PurchaseInboundForm from './PurchaseInboundForm.vue'
 import PurchaseInboundDetail from './PurchaseInboundDetail.vue'
@@ -231,7 +293,24 @@ type QueryParams = Omit<ProjectProductInboundPageReqVO, 'projectId'> & { project
 type InboundApiItem = ProjectProductInboundDetailVO['items'][number]
 type InboundItemRow = Omit<InboundApiItem, 'id' | 'inboundId' | 'acceptanceRecordId' | 'materialId' | 'qty' | 'unitPrice' | 'amount'> & { id?: string; inboundId?: string; acceptanceRecordId: string; materialId: string; qty: string; unitPrice?: string; amount?: string }
 type InboundRow = Omit<ProjectProductInboundVO, 'id' | 'projectId' | 'items'> & { id: string; projectId: string; items: InboundItemRow[]; batchStatus?: ProjectProductInboundDetailVO['batchStatus']; inboundType?: 'acceptance' | 'purchase'; ownerType?: 'PROJECT' | 'COMPANY'; planNo?: string }
-interface InboundItemFormData { id?: string; acceptanceRecordId: string; materialId: string; warehouseId: string; warehouseName?: string; productName: string; specModel: string; unit: string; qty: string; unitPrice: string; remark: string; selectedMaterial?: ProjectMaterialVO }
+interface InboundItemFormData {
+  id?: string
+  acceptanceRecordId: string
+  materialId: string
+  warehouseId: string
+  warehouseName?: string
+  productName: string
+  specModel: string
+  unit: string
+  qty: string
+  unitPrice: string
+  taxRate: string
+  savedTaxRate?: string
+  referencePriceSelected?: boolean
+  materialSelectionPending?: boolean
+  remark: string
+  selectedMaterial?: ProjectMaterialVO
+}
 interface InboundFormData { warehouseId: string; inboundNo: string; projectId: string; inboundDate: string; deliveryUnit: string; customData: Record<string, unknown>; remark: string; items: InboundItemFormData[] }
 
 const LONG_MAX = '9223372036854775807'
@@ -287,7 +366,7 @@ const openPurchaseForm = (id?: string) => {
   if (requireCurrentWarehouse()) void purchaseFormRef.value?.open({ id, warehouseId: currentWarehouseId.value! })
 }
 const openRowEdit = (row: InboundRow) => row.inboundType === 'purchase' ? openPurchaseForm(row.id) : openEdit(row.id)
-const isValidPrice = (value: string) => /^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/.test(value)
+const isValidPrice = (value: string) => /^(?:0|[1-9]\d{0,15})(?:\.\d{1,8})?$/.test(value)
 const quantityGreaterThanZero = (value: unknown) => { try { return toScaledQuantity(value) > 0n } catch { return false } }
 const getQuantityValidationError = (value: string) => {
   try { return toScaledQuantity(value) > 0n ? '' : '必须大于 0' } catch { return '格式不正确，最多 14 位整数和 4 位小数' }
@@ -307,7 +386,6 @@ const displayDate = (value: unknown) => value == null || value === '' ? '—' : 
 const displayDateTime = (value: unknown) => value == null || value === '' ? '—' : formatDisplayDateTime(value, '日期异常')
 const batchStatuses: Record<string, string> = { NOT_CONFIRMED: '尚未确认入库', NO_BATCH_RECORD: '暂无批次记录', RECORDED: '已记录批次' }
 const displayInboundPrice = (value?: string | null) => value == null ? '—' : formatBatchPrice(value)
-const displayInboundAmount = (value?: string | null) => value == null ? '—' : formatBatchAmount(value)
 
 const loading = ref(false)
 const total = ref(0)
@@ -377,7 +455,13 @@ const loadDetail = async (id: string) => {
   await runLatestDetailRequest({
     request: async (inboundId: string) => {
       const data = toInboundRow(await ProjectProductInboundApi.getInbound(inboundId))
-      for (const item of data.items) { formatBatchQuantity(item.qty); displayInboundPrice(item.unitPrice); displayInboundAmount(item.amount) }
+      for (const item of data.items) {
+        formatBatchQuantity(item.qty)
+        displayInboundPrice(item.unitPrice)
+        if (item.netUnitPrice != null) displayInboundPrice(item.netUnitPrice)
+        if (item.amount != null) formatBatchAmount(item.amount)
+        if (item.netAmount != null) formatBatchAmount(item.netAmount)
+      }
       return data
     }, args: [id],
     onStart: () => { clearPrintCustomer(); detail.value = undefined; detailLoading.value = true; detailErrorMessage.value = '' },
@@ -411,7 +495,7 @@ const loadWarehouses = async () => {
   } catch { if (requestId === warehouseRequestId) warehouseError.value = '入库仓库加载失败，已保留填写内容，请重试。' }
   finally { if (requestId === warehouseRequestId) warehousesLoading.value = false }
 }
-const createInboundItem = (): InboundItemFormData => ({ acceptanceRecordId: '', materialId: '', warehouseId: currentWarehouseId.value || '', productName: '', specModel: '', unit: '', qty: '', unitPrice: '', remark: '' })
+const createInboundItem = (): InboundItemFormData => ({ acceptanceRecordId: '', materialId: '', warehouseId: currentWarehouseId.value || '', productName: '', specModel: '', unit: '', qty: '', unitPrice: '', taxRate: '0', remark: '' })
 const createEmptyForm = (): InboundFormData => ({ warehouseId: currentWarehouseId.value || '', inboundNo: '', projectId: queryParams.projectId || '', inboundDate: dayjs().format('YYYY-MM-DD'), deliveryUnit: '', customData: {}, remark: '', items: [createInboundItem()] })
 const formDialogVisible = ref(false)
 const formMode = ref<FormMode>('create')
@@ -433,7 +517,23 @@ const clearFormErrors = () => Object.assign(formErrors, { inboundNo: '', project
 const resetFormState = () => { formDetailRequestId += 1; warehouseRequestId += 1; warehouses.value = []; warehousesLoading.value = false; warehouseError.value = ''; Object.assign(formData, createEmptyForm()); formSourceId.value = undefined; formLoading.value = false; formSubmitting.value = false; formLoadErrorMessage.value = ''; formSubmitErrorMessage.value = ''; customFieldsValid.value = true; clearFormErrors(); formRef.value?.resetFields() }
 const assignInboundDetail = (data: InboundRow) => Object.assign(formData, {
   inboundNo: data.inboundNo || '', projectId: asLongString(data.projectId), inboundDate: data.inboundDate || '', deliveryUnit: data.deliveryUnit || '',
-  customData: data.customData ? { ...data.customData } : {}, remark: data.remark || '', items: (data.items || []).map((item) => ({ id: asLongString(item.id), acceptanceRecordId: asLongString(item.acceptanceRecordId), materialId: asLongString(item.materialId), warehouseId: asLongString(item.warehouseId), warehouseName: item.warehouseName, productName: item.productName || '', specModel: item.specModel || '', unit: item.unit || '', qty: String(item.qty ?? ''), unitPrice: item.unitPrice == null ? '' : String(item.unitPrice), remark: item.remark || '' }))
+  customData: data.customData ? { ...data.customData } : {},
+  remark: data.remark || '',
+  items: (data.items || []).map((item) => ({
+    id: asLongString(item.id),
+    acceptanceRecordId: asLongString(item.acceptanceRecordId),
+    materialId: asLongString(item.materialId),
+    warehouseId: asLongString(item.warehouseId),
+    warehouseName: item.warehouseName,
+    productName: item.productName || '',
+    specModel: item.specModel || '',
+    unit: item.unit || '',
+    qty: String(item.qty ?? ''),
+    unitPrice: item.unitPrice == null ? '' : String(item.unitPrice),
+    taxRate: taxRateText(item.taxRate),
+    savedTaxRate: taxRateText(item.taxRate),
+    remark: item.remark || ''
+  }))
 })
 const loadFormDetail = async (sourceId: string) => {
   const requestId = ++formDetailRequestId
@@ -463,19 +563,51 @@ const materialFieldValue = (material: ProjectMaterialVO | undefined, field: Mate
   return value == null ? '' : String(value).trim()
 }
 const isMaterialFieldLocked = (row: InboundItemFormData, field: MaterialAutofillField) => Boolean(materialFieldValue(row.selectedMaterial, field))
+const getInboundReference = (row: InboundItemFormData) => {
+  const price = materialFieldValue(row.selectedMaterial, 'referencePrice')
+  if (!isValidPrice(price) || !/[1-9]/.test(price)) return undefined
+  const rate = taxRateText(row.selectedMaterial?.taxRate)
+  if (taxRateError(rate) || (isTaxRateLocked(row.savedTaxRate) && rate !== row.savedTaxRate)) return undefined
+  return { price, rate }
+}
+const setInboundPriceSource = (row: InboundItemFormData, useReference: boolean) => {
+  if (!useReference) {
+    row.referencePriceSelected = false
+    row.taxRate = taxRateText(row.savedTaxRate)
+    return
+  }
+  const reference = getInboundReference(row)
+  if (!reference) return
+  row.referencePriceSelected = true
+  row.unitPrice = reference.price
+  row.taxRate = reference.rate
+}
+const selectInboundMaterial = (row: InboundItemFormData, materialId: string) => {
+  if (materialId === row.materialId) return
+  row.materialId = materialId
+  row.selectedMaterial = undefined
+  row.materialSelectionPending = !!materialId
+  row.referencePriceSelected = false
+  if (!isTaxRateLocked(row.savedTaxRate)) {
+    row.unitPrice = ''
+    row.taxRate = '0'
+  }
+}
 const handleInboundMaterialChange = (row: InboundItemFormData, material?: ProjectMaterialVO) => {
+  if (!material || String(material.id) !== row.materialId) return
   row.selectedMaterial = material
-  if (!material) return
+  if (!row.materialSelectionPending) return
+  row.materialSelectionPending = false
   const fields = [
     ['materialName', 'productName'],
     ['specModel', 'specModel'],
-    ['unit', 'unit'],
-    ['referencePrice', 'unitPrice']
+    ['unit', 'unit']
   ] as const
   for (const [source, target] of fields) {
     const value = materialFieldValue(material, source)
     if (value) row[target] = value
   }
+  setInboundPriceSource(row, true)
 }
 const validateInboundItems = () => {
   if (!formData.items.length) return '至少需要一条入库明细'
@@ -485,6 +617,7 @@ const validateInboundItems = () => {
     const capacity = getCapacity(item.acceptanceRecordId)
     if (!normalizePositiveLong(item.acceptanceRecordId) || !capacity) return `第 ${row} 条明细请选择有效的验收来源`
     if (!normalizePositiveLong(item.materialId)) return `第 ${row} 条明细请选择物料`
+    if (item.materialSelectionPending) return `第 ${row} 条明细的物料资料尚未加载，请核对所选物料`
     if (!currentWarehouseId.value || formData.warehouseId !== currentWarehouseId.value || item.warehouseId !== currentWarehouseId.value || !warehouses.value.some(warehouse => warehouse.id === item.warehouseId && warehouse.status === 0)) return `第 ${row} 条明细入库仓库必须为当前可用仓库`
     item.productName = item.productName.trim(); item.qty = item.qty.trim(); item.unitPrice = item.unitPrice.trim()
     if (!item.productName) return `第 ${row} 条明细请输入成品名称`
@@ -492,7 +625,10 @@ const validateInboundItems = () => {
     const quantityError = getQuantityValidationError(item.qty)
     if (quantityError) return `第 ${row} 条明细的入库数量${quantityError}`
     if (quantityExceeds(item.qty, capacity.availableQty)) return `第 ${row} 条明细不能超过验收批次剩余可入库数量`
-    if (item.unitPrice && !isValidPrice(item.unitPrice)) return `第 ${row} 条明细的单价格式不正确，最多 2 位小数`
+    if (!item.id && !item.unitPrice && getInboundReference(item)) return `第 ${row} 条明细请输入含税单价或引用物料参考价`
+    if (item.unitPrice && !isValidPrice(item.unitPrice)) return `第 ${row} 条明细的单价格式不正确，最多 16 位整数和 8 位小数`
+    const rateError = taxRateError(item.taxRate)
+    if (rateError) return `第 ${row} 条明细${rateError}`
     const requested = requestedByAcceptanceId.get(item.acceptanceRecordId) || []; requested.push(item.qty); requestedByAcceptanceId.set(item.acceptanceRecordId, requested)
   }
   for (const [acceptanceRecordId, quantities] of requestedByAcceptanceId) {
@@ -515,7 +651,20 @@ const buildPayload = (): ProjectProductInboundSaveReqVO => ({
   ...(formSourceId.value ? { id: formSourceId.value } : {}), warehouseId: formData.warehouseId, inboundNo: formData.inboundNo, projectId: normalizePositiveLong(formData.projectId)!, inboundDate: formData.inboundDate,
   deliveryUnit: formData.deliveryUnit.trim() || undefined,
   customData: Object.keys(formData.customData).length ? { ...formData.customData } : undefined, remark: formData.remark.trim() || undefined,
-  items: formData.items.map((item) => ({ ...(item.id ? { id: item.id } : {}), acceptanceRecordId: normalizePositiveLong(item.acceptanceRecordId)!, materialId: normalizePositiveLong(item.materialId)!, warehouseId: normalizePositiveLong(item.warehouseId)!, productName: item.productName, specModel: item.specModel.trim() || undefined, unit: item.unit.trim() || undefined, qty: item.qty, unitPrice: item.unitPrice || undefined, remark: item.remark.trim() || undefined }))
+  items: formData.items.map((item) => ({
+    ...(item.id ? { id: item.id } : {}),
+    acceptanceRecordId: normalizePositiveLong(item.acceptanceRecordId)!,
+    materialId: normalizePositiveLong(item.materialId)!,
+    warehouseId: normalizePositiveLong(item.warehouseId)!,
+    productName: item.productName,
+    specModel: item.specModel.trim() || undefined,
+    unit: item.unit.trim() || undefined,
+    qty: item.qty,
+    unitPrice: item.unitPrice || undefined,
+    taxRate: item.taxRate.trim() || '0',
+    ...(item.referencePriceSelected ? { referencePriceSelected: true } : {}),
+    remark: item.remark.trim() || undefined
+  }))
 })
 const saveInboundDraft = async (current: number) => {
   const payload = buildPayload()

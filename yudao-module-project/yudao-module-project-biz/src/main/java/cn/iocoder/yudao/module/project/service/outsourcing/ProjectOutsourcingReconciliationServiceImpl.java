@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.service.outsourcing;
 
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.service.project.ProjectStatsService;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO;
 
@@ -127,13 +128,15 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         reconciliationPolicy.requireDraftableOrder(order);
         List<ProjectOutsourcingOrderItemDO> orderItems = orderItemMapper.selectListByOrderIdForUpdate(order.getId());
         requireNoLosses(request.getLosses());
+        BigDecimal finalTaxRate = reconciliationPolicy.resolveFinalTaxRate(null, request.getFinalTaxRate());
         ProjectOutsourcingReconciliationDO reconciliation = ProjectOutsourcingReconciliationDO.builder()
                 .reconciliationNo(request.getReconciliationNo()).orderId(order.getId())
                 .projectId(order.getProjectId()).status(DRAFT).activeSlot(1)
                 .serviceGrossAmount(ZERO_MONEY).serviceNetAmount(ZERO_MONEY).serviceTaxAmount(ZERO_MONEY)
                 .companyLossCost(ZERO_MONEY).vendorLossDeduction(ZERO_MONEY)
                 .adjustmentAmount(request.getAdjustmentAmount()).payableAmount(ZERO_MONEY)
-                .finalPayableAmount(request.getFinalPayableAmount())
+                .finalPayableAmount(request.getFinalPayableAmount()).finalTaxRate(finalTaxRate)
+                .finalNetPayableAmount(ProjectTaxMoney.net(request.getFinalPayableAmount(), finalTaxRate))
                 .remark(request.getRemark()).build();
         reconciliation.setTenantId(TenantContextHolder.getRequiredTenantId());
         try {
@@ -172,6 +175,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         reconciliationPolicy.requireSameContext(visible, reconciliation, order);
         reconciliationPolicy.requireDraft(reconciliation);
         reconciliationPolicy.requireSameAmountMode(reconciliation, request.getFinalPayableAmount());
+        BigDecimal finalTaxRate = reconciliationPolicy.resolveFinalTaxRate(reconciliation, request.getFinalTaxRate());
         reconciliationPolicy.requireDraftableOrder(order);
         List<ProjectOutsourcingOrderItemDO> orderItems = orderItemMapper.selectListByOrderIdForUpdate(order.getId());
         requireNoLosses(request.getLosses());
@@ -189,6 +193,10 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         reconciliation.setRemark(request.getRemark());
         reconciliation.setAdjustmentAmount(request.getAdjustmentAmount());
         reconciliation.setFinalPayableAmount(request.getFinalPayableAmount());
+        reconciliation.setFinalTaxRate(finalTaxRate);
+        if (request.getFinalPayableAmount() != null) {
+            reconciliation.setFinalNetPayableAmount(ProjectTaxMoney.net(request.getFinalPayableAmount(), finalTaxRate));
+        }
         requireSingleRow(reconciliationMapper.updateById(reconciliation));
         requireExactRows(chargeMapper.deleteByReconciliationId(reconciliation.getId()), oldCharges.size());
         requireExactRows(lossMapper.deleteByReconciliationId(reconciliation.getId()), oldLosses.size());
@@ -321,7 +329,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
                 snapshotAssembler.snapshot(visible, losses, draftCharges, draftSnapshots),
                 snapshotAssembler.snapshotWithSummary(
                         reconciliation, summary, persistedLosses, persistedCharges, persistedSnapshots));
-        dedupCoordinator.complete(command, reconciliationId, CONFIRMED);
+        dedupCoordinator.completeSettlement(command, reconciliation, CONFIRMED);
     }
 
     @Override
@@ -366,7 +374,7 @@ public class ProjectOutsourcingReconciliationServiceImpl implements ProjectOutso
         createLog(reconciliation, "outsourcing_reconciliation_reverse", "冲销外协对账",
                 reason, operatorUserId, snapshotAssembler.snapshot(visible, losses, charges, snapshots),
                 snapshotAssembler.snapshot(reconciliation, losses, charges, snapshots));
-        dedupCoordinator.complete(command, reconciliationId, REVERSED);
+        dedupCoordinator.completeSettlement(command, reconciliation, REVERSED);
     }
 
     @Override

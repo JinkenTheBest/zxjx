@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ReportResult } from '@/api/report'
-import { formatNumber } from '@/domain/businessDisplay'
+import { formatTaxTotal } from '@/domain/taxAmount'
 import { normalizeReportCode } from '@/domain/reportCatalog'
 const props = defineProps<{ result: ReportResult }>()
 const definitions: Record<string, { dimension: string; label: string; value: string; title: string }> = {
@@ -31,7 +31,7 @@ const pointStyle = (value: number) => ({ left: `${range.value ? (Math.min(0,valu
 </script>
 <template>
   <view v-if="definition" class="report-chart"><view class="chart-heading"><text>{{ definition.title }}</text><text>金额 · 元</text></view>
-    <template v-if="points.length"><view class="chart-axis"><text>{{ minimum }}</text><text>{{ maximum }}</text></view><view v-for="(point,index) in points" :key="index" :data-point="point.label" class="chart-row"><view class="chart-label"><text>{{ point.label }}</text><text>{{ formatNumber(point.raw) }}</text></view><view class="chart-track"><view class="chart-zero" :style="{left:zero+'%'}" /><view class="chart-bar" :class="{'chart-bar--negative':point.value<0}" :data-negative="point.value<0" :style="pointStyle(point.value)" /></view></view></template>
+    <template v-if="points.length"><view class="chart-axis"><text>{{ formatTaxTotal(minimum) }}</text><text>{{ formatTaxTotal(maximum) }}</text></view><view v-for="(point,index) in points" :key="index" :data-point="point.label" class="chart-row"><view class="chart-label"><text>{{ point.label }}</text><text>{{ formatTaxTotal(point.raw) }}</text></view><view class="chart-track"><view class="chart-zero" :style="{left:zero+'%'}" /><view class="chart-bar" :class="{'chart-bar--negative':point.value<0}" :data-negative="point.value<0" :style="pointStyle(point.value)" /></view></view></template>
     <text v-else class="chart-empty">图表数据不足，请查看上方明细或调整查询条件</text>
   </view>
 </template>

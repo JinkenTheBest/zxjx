@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.project.controller.admin.dispatch.vo.ProjectDispatchHistoryRespVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTaskDO;
 import cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTaskMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import org.springframework.stereotype.Component;
 
 import javax.annotation.Resource;
@@ -49,7 +50,11 @@ public class ProjectDispatchHistoryResponseAssembler {
             if (response == null) continue;
             cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectProcessLaborDO cost = labor.get(response.getId());
             if (cost != null) {
-                response.setAdditionalLaborAmount(cost.getAmount()); response.setFeeDate(cost.getFeeDate());
+                response.setAdditionalLaborAmount(ProjectTaxMoney.effective(cost.getAmount(), cost.getNetAmount()));
+                response.setGrossAdditionalLaborAmount(cost.getAmount());
+                response.setTaxRate(cost.getTaxRate());
+                response.setNetAdditionalLaborAmount(cost.getNetAmount());
+                response.setFeeDate(cost.getFeeDate());
                 response.setOccurDate(cost.getOccurDate()); response.setLaborMonth(cost.getOccurDate() == null ? null : cost.getOccurDate().toString().substring(0, 7));
                 response.setTotalLaborAmount(cost.getTotalLaborAmount());
             }

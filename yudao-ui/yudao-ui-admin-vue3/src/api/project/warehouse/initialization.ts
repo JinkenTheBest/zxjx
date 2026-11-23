@@ -2,6 +2,7 @@ import request from '@/config/axios'
 import { normalizeWarehouseId } from './index'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
 import { StockInitializationValidationError, parseInitializationQuantity, parseInitializationPrice, parseInitializationAmount } from '@/utils/stockInitializationDecimal'
+import { calculateNetAmount, isTaxRateLocked, taxRateError } from '@/views/project/shared/taxMoney'
 
 export interface StockInitializationReqVO {
   warehouseId: string
@@ -11,10 +12,14 @@ export interface StockInitializationReqVO {
   unit?: string
   quantity: string
   unitPrice?: string
+  taxRate?: string
 }
-export interface StockInitializationRespVO extends Omit<StockInitializationReqVO, 'materialId' | 'unitPrice'> {
+export interface StockInitializationRespVO extends Omit<StockInitializationReqVO, 'materialId' | 'unitPrice' | 'taxRate'> {
   materialId: string
   unitPrice: string | null
+  taxRate?: string | null
+  netUnitPrice?: string | null
+  netAmount?: string | null
   initializationId: string
   batchId: string
   stockLedgerId: string
@@ -39,7 +44,17 @@ export const normalizeInitializationInput = (data: StockInitializationReqVO): St
   parseInitializationQuantity(data.quantity)
   const unitPrice = data.unitPrice?.trim() || undefined
   if (unitPrice !== undefined) parseInitializationPrice(unitPrice)
-  return { warehouseId, ...(materialId ? { materialId } : { materialName, specModel, unit }), quantity: data.quantity.trim(), unitPrice }
+  const taxRate = data.taxRate?.trim()
+  const rateError = taxRateError(taxRate)
+  if (rateError) throw new StockInitializationValidationError(rateError)
+  if (unitPrice === undefined && isTaxRateLocked(taxRate)) throw new StockInitializationValidationError('未定价库存不能填写税率')
+  return {
+    warehouseId,
+    ...(materialId ? { materialId } : { materialName, specModel, unit }),
+    quantity: data.quantity.trim(),
+    unitPrice,
+    ...(unitPrice !== undefined && taxRate ? { taxRate } : {})
+  }
 }
 
 export const StockInitializationApi = {
@@ -52,10 +67,22 @@ export const StockInitializationApi = {
       const quantity = parseInitializationQuantity(result.quantity)
       if (quantity !== parseInitializationQuantity(payload.quantity)) throw new Error('确认数量不一致')
       if (payload.unitPrice === undefined) {
-        if (result.unitPrice !== null || result.amount !== null) throw new Error('未填单价的确认结果不一致')
+        if (result.unitPrice !== null || result.amount !== null || result.netUnitPrice != null || result.netAmount != null || isTaxRateLocked(result.taxRate)) throw new Error('未填单价的确认结果不一致')
       } else {
         const unitPrice = parseInitializationPrice(result.unitPrice)
         if (unitPrice !== parseInitializationPrice(payload.unitPrice) || parseInitializationAmount(result.amount) !== quantity * unitPrice) throw new Error('确认价格或金额不一致')
+        const returnedRate = result.taxRate ?? '0'
+        const expectedRate = payload.taxRate ?? '0'
+        if (taxRateError(returnedRate) || parseInitializationAmount(returnedRate) !== parseInitializationAmount(expectedRate)) throw new Error('确认税率不一致')
+        const netUnitPrice = calculateNetAmount(payload.unitPrice, payload.taxRate)
+        if (netUnitPrice === null) {
+          if (result.netUnitPrice != null || result.netAmount != null) throw new Error('确认税后价格或金额不一致')
+        } else {
+          const netPrice = parseInitializationAmount(netUnitPrice) / 10000n
+          const exactNetAmount = quantity * netPrice
+          const netAmount = ((exactNetAmount + 5000n) / 10000n) * 10000n
+          if (parseInitializationAmount(result.netUnitPrice) !== parseInitializationAmount(netUnitPrice) || parseInitializationAmount(result.netAmount) !== netAmount) throw new Error('确认税后价格或金额不一致')
+        }
       }
     } catch {
       throw new StockInitializationValidationError('未确认初始化结果，请刷新核对后重试')

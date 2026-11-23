@@ -33,6 +33,8 @@ public interface ProjectPlanApprovalService {
 
     ProjectPlanApprovalDO validatePlanApproval(Long id);
 
+    ProjectPlanApprovalDO validateMyPlanApproval(Long applicantUserId, Long id);
+
     PageResult<ProjectPlanApprovalDO> getPlanApprovalPage(ProjectPlanApprovalPageReqVO pageReqVO);
 
     PageResult<ProjectPlanApprovalDO> getMyPlanApprovalPage(ProjectPlanApprovalPageReqVO pageReqVO);

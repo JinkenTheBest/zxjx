@@ -96,7 +96,7 @@
           </el-table-column>
           <el-table-column align="center" label="项目名称" prop="projectName" min-width="150"><template #default="{ row }">{{ formatBusinessName(row.projectName, row.projectId) }}</template></el-table-column>
           <el-table-column label="费用类型" min-width="130" prop="costType" show-overflow-tooltip><template #default="{ row }">{{ formatCostType(row.costType) }}</template></el-table-column>
-          <el-table-column align="right" label="金额（元）" prop="amount" width="145"><template #default="{ row }"><strong class="cost-apply-number">{{ formatAmount(row.amount) }}</strong></template></el-table-column>
+          <el-table-column align="right" label="金额（元）" prop="amount" width="145" show-overflow-tooltip><template #default="{ row }"><strong class="cost-apply-number">{{ formatAmount(row) }}</strong></template></el-table-column>
           <el-table-column align="center" label="发生日期" prop="occurDate" width="120"><template #default="{ row }">{{ formatDisplayDate(row.occurDate, row.occurDate ? '日期异常' : '—') }}</template></el-table-column>
           <el-table-column align="center" label="审批状态" prop="approvalStatus" width="112"><template #default="{ row }"><el-tag effect="light" :type="getStatusType(row.approvalStatus)">{{ getStatusLabel(row.approvalStatus) }}</el-tag></template></el-table-column>
           <el-table-column align="center" label="AI 风险" prop="aiRiskLevel" width="96"><template #default="{ row }"><el-tag effect="plain" :type="getRiskType(row.aiRiskLevel)">{{ getRiskLabel(row.aiRiskLevel) }}</el-tag></template></el-table-column>
@@ -122,10 +122,10 @@
     <el-drawer v-model="detailDrawerVisible" class="cost-apply-drawer" destroy-on-close size="min(780px, 100%)" @closed="clearDetail">
       <template #header><div class="cost-apply-drawer__header"><span>费用申请详情</span><strong>{{ detail?.applyNo || '正在加载' }}</strong></div></template>
       <div v-loading="detailLoading || versionLoading" class="cost-apply-detail">
-        <section v-if="detailErrorMessage" class="cost-apply-state" role="alert"><span><Icon icon="ep:warning" :size="26" /></span><div><strong>费用详情暂时无法加载</strong><p>{{ detailErrorMessage }}</p></div><el-button plain type="primary" @click="retryDetail">重试详情</el-button></section>
+        <section v-if="detailErrorMessage" class="cost-apply-state" role="alert"><span><Icon icon="ep:warning" :size="26" /></span><div><strong>费用详情暂时无法加载</strong><p>{{ detailErrorMessage }}</p></div><el-button v-if="detailId" plain type="primary" @click="retryDetail">重试详情</el-button></section>
         <template v-if="detail">
           <div class="cost-apply-detail__summary">
-            <article><span>费用金额</span><strong>{{ formatAmount(detail.amount) }}</strong><small>元</small></article>
+            <article><span>有效费用金额</span><strong>{{ formatAmount(detail) }}</strong><small>元</small></article>
             <article><span>审批状态</span><strong>{{ getStatusLabel(detail.approvalStatus) }}</strong><small>{{ detail.processInstanceId ? '流程已发起' : '流程未发起' }}</small></article>
             <article><span>当前版本</span><strong>V{{ detail.versionNo || 1 }}</strong><small>{{ detail.latestFlag ? '最新版本' : '历史版本' }}</small></article>
           </div>
@@ -135,16 +135,19 @@
               <div><dt>申请单号</dt><dd>{{ detail.applyNo }}</dd></div>
               <div><dt>项目名称</dt><dd>{{ formatBusinessName(detail.projectName, detail.projectId) }}</dd></div>
               <div><dt>计划审批单号</dt><dd>{{ formatBusinessName(detail.planApprovalNo, detail.planApprovalId) }}</dd></div><div><dt>费用类型</dt><dd>{{ formatCostType(detail.costType) }}</dd></div>
+              <div><dt>含税费用金额</dt><dd>{{ formatTaxMoney(detail.amount) }}</dd></div>
+              <div><dt>税率</dt><dd>{{ taxRateText(detail.taxRate) }}%</dd></div>
+              <div><dt>税后费用金额</dt><dd>{{ formatTaxMoney(detail.netAmount) }}</dd></div>
               <div><dt>申请人</dt><dd>{{ formatBusinessName(detail.applicantUserName, detail.applicantUserId) }}</dd></div><div><dt>申请部门</dt><dd>{{ formatBusinessName(detail.applicantDeptName, detail.applicantDeptId) }}</dd></div>
               <div><dt>发生日期</dt><dd>{{ formatDisplayDate(detail.occurDate, detail.occurDate ? '日期异常' : '—') }}</dd></div><div><dt>创建时间</dt><dd>{{ formatDisplayDateTime(detail.createTime, detail.createTime ? '时间异常' : '—') }}</dd></div>
-              <div><dt>AI 风险</dt><dd>{{ getRiskLabel(detail.aiRiskLevel) }} <el-button v-if="canAnalyze(detail)" v-hasPermi="['project:ai:analyze']" :disabled="actionLoadingId !== undefined" :loading="actionLoadingId === asLongString(detail.id)" link type="primary" @click="executeAiAnalysis(detail)">AI 评估</el-button></dd></div>
+              <div><dt>AI 风险</dt><dd>{{ getRiskLabel(detail.aiRiskLevel) }} <el-button v-if="!detailSourceReadonly && canAnalyze(detail)" v-hasPermi="['project:ai:analyze']" :disabled="actionLoadingId !== undefined" :loading="actionLoadingId === asLongString(detail.id)" link type="primary" @click="executeAiAnalysis(detail)">AI 评估</el-button></dd></div>
             </dl>
           </section>
           <section class="cost-apply-detail__section">
             <ProjectApprovalTracePanel business-type="cost-apply" :business-id="detail.id" />
           </section>
           <ProjectApplicationApprovalActions
-            v-if="detail.processInstanceId"
+            v-if="!detailSourceReadonly && detail.processInstanceId"
             :application-no="detail.applyNo"
             :process-instance-id="detail.processInstanceId"
             @completed="handleDetailApprovalCompleted"
@@ -158,9 +161,9 @@
             <el-empty v-else :image-size="54" description="暂无自定义字段" />
           </section>
           <section class="cost-apply-detail__section">
-            <ProjectAttachmentPanel :biz-id="detail.id" object-code="project_cost_apply" />
+            <ProjectAttachmentPanel :biz-id="detail.id" object-code="project_cost_apply" :readonly="detailSourceReadonly" />
           </section>
-          <section v-if="detail.availableActions?.length" class="cost-apply-detail-actions" aria-label="费用申请操作">
+          <section v-if="!detailSourceReadonly && detail.availableActions?.length" class="cost-apply-detail-actions" aria-label="费用申请操作">
             <span>当前可用操作</span>
             <el-button
               v-if="hasAction(detail, 'SUBMIT')"
@@ -211,7 +214,7 @@
               变更版本
             </el-button>
           </section>
-          <section v-if="actionErrorMessage" class="cost-apply-state cost-apply-state--action" role="alert">
+          <section v-if="!detailSourceReadonly && actionErrorMessage" class="cost-apply-state cost-apply-state--action" role="alert">
             <span><Icon icon="ep:circle-close" :size="26" /></span>
             <div><strong>费用操作未完成</strong><p>{{ actionErrorMessage }}</p></div>
             <el-button v-if="lastAction" plain type="primary" @click="retryAction">重试操作</el-button>
@@ -225,7 +228,10 @@
             <el-table-column label="申请单号" min-width="160" prop="applyNo" show-overflow-tooltip /><el-table-column align="center" label="版本" prop="versionNo" width="72" />
             <el-table-column align="center" label="最新" width="72"><template #default="{ row }">{{ row.latestFlag ? '是' : '否' }}</template></el-table-column>
             <el-table-column align="center" label="审批状态" width="100"><template #default="{ row }">{{ getStatusLabel(row.approvalStatus) }}</template></el-table-column>
-            <el-table-column align="right" label="金额" width="120"><template #default="{ row }">{{ formatAmount(row.amount) }}</template></el-table-column>
+            <el-table-column align="right" label="含税金额" width="120" show-overflow-tooltip><template #default="{ row }">{{ formatTaxMoney(row.amount) }}</template></el-table-column>
+            <el-table-column align="right" label="税率" width="110" show-overflow-tooltip><template #default="{ row }">{{ taxRateText(row.taxRate) }}%</template></el-table-column>
+            <el-table-column align="right" label="税后金额" width="130" show-overflow-tooltip><template #default="{ row }">{{ formatTaxMoney(row.netAmount) }}</template></el-table-column>
+            <el-table-column align="right" label="版本有效额" width="130" show-overflow-tooltip><template #default="{ row }">{{ formatAmount(row) }}</template></el-table-column>
             <el-table-column align="center" label="创建时间" min-width="168" prop="createTime" :formatter="(row) => formatDisplayDateTime(row.createTime, row.createTime ? '时间异常' : '—')" />
           </el-table>
         </section>
@@ -285,7 +291,7 @@
 .cost-apply-detail__summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .cost-apply-detail__summary article { display: flex; min-height: 88px; align-items: baseline; align-content: center; flex-wrap: wrap; gap: 6px; padding: 16px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); }
 .cost-apply-detail__summary article:first-child { border-top: 3px solid var(--ui-gold-600); }
-.cost-apply-detail__summary span { width: 100%; color: var(--ui-text-secondary); font-size: 12px; } .cost-apply-detail__summary strong { color: var(--ui-navy-900); font-family: 'DIN Alternate', sans-serif; font-size: 20px; } .cost-apply-detail__summary small { color: var(--ui-text-secondary); font-size: 11px; overflow-wrap: anywhere; }
+.cost-apply-detail__summary span { width: 100%; color: var(--ui-text-secondary); font-size: 12px; } .cost-apply-detail__summary strong { min-width: 0; color: var(--ui-navy-900); font-family: 'DIN Alternate', sans-serif; font-size: 20px; overflow-wrap: anywhere; } .cost-apply-detail__summary small { color: var(--ui-text-secondary); font-size: 11px; overflow-wrap: anywhere; }
 .cost-apply-detail__section { padding: 18px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); }
 .cost-apply-detail__section > header { display: flex; align-items: center; gap: 8px; margin-bottom: 15px; color: var(--ui-blue-600); }
 .cost-apply-detail__section h3 { margin: 0; color: var(--ui-navy-900); font-size: 15px; }
@@ -323,7 +329,8 @@ import ProjectAttachmentPanel from '@/views/project/shared/ProjectAttachmentPane
 import ProjectOperationLogPanel from '@/views/project/shared/ProjectOperationLogPanel.vue'
 import ProjectApprovalTracePanel from '@/views/project/shared/ProjectApprovalTracePanel.vue'
 import { formatBusinessName, formatCostType } from '@/views/project/shared/businessDisplay'
-import { canUseDraftActions, formatCostAmount, runCostApplyAction } from './costApplyActions.mjs'
+import { canUseDraftActions, runCostApplyAction } from './costApplyActions.mjs'
+import { formatTaxMoney, taxRateText } from '../shared/taxMoney'
 import CostApplyForm from './CostApplyForm.vue'
 import FilterUserSelect from '@/views/project/shared/FilterUserSelect.vue'
 import FilterDeptSelect from '@/views/project/shared/FilterDeptSelect.vue'
@@ -360,7 +367,8 @@ const riskLabels: Record<string, string> = { normal: '正常', low: '低', mediu
 const getRiskLabel = (risk?: string) => riskLabels[risk || ''] || (risk ? '未知风险' : '未评估')
 const getRiskType = (risk?: string) => risk === 'high' ? 'danger' : risk === 'medium' ? 'warning' : risk === 'low' || risk === 'normal' ? 'success' : 'info'
 const canAnalyze = (row: ProjectCostApplyVO) => !row.aiRiskLevel && !!row.processInstanceId
-const formatAmount = (amount: string) => formatCostAmount(String(amount))
+const formatAmount = (row: ProjectCostApplyVO) =>
+  formatTaxMoney(row.effectiveAmount ?? row.netAmount ?? row.amount)
 
 const loading = ref(false)
 const errorMessage = ref('')
@@ -386,6 +394,7 @@ const handleQuery = () => { queryParams.pageNo = 1; void getList() }
 const resetQuery = () => { queryFormRef.value?.resetFields(); Object.assign(queryErrors, { projectId: '', applicantUserId: '', applicantDeptId: '' }); handleQuery() }
 
 const detailDrawerVisible = ref(false)
+const detailSourceReadonly = ref(false)
 const detailLoading = ref(false)
 const detailErrorMessage = ref('')
 const detail = ref<ProjectCostApplyVO>()
@@ -417,7 +426,8 @@ const loadVersions = async (id: string) => {
     onFinish: () => { if (requestId === versionRequestId) versionLoading.value = false }
   })
 }
-const openDetail = async (id: string) => {
+const openDetail = async (id: string, sourceReadonly = false) => {
+  detailSourceReadonly.value = sourceReadonly
   detailId.value = asLongString(id)
   detail.value = undefined
   versionChain.value = []
@@ -545,5 +555,18 @@ const openForm = (mode: FormMode, id?: string) => {
   void costApplyFormRef.value?.open(mode, id == null ? undefined : asLongString(id))
 }
 
-onMounted(getList)
+const route = useRoute()
+onMounted(() => {
+  void getList()
+  const source = route.query.sourceCostApplyId
+  if (source === undefined) return
+  const id = typeof source === 'string' ? normalizePositiveLong(source) : undefined
+  if (!checkPermi(['project:cost-apply:query']) || !id) {
+    detailSourceReadonly.value = true
+    detailDrawerVisible.value = true
+    detailErrorMessage.value = id ? '费用来源查询失败：没有查看权限' : '费用来源查询失败：来源标识无效'
+    return
+  }
+  void openDetail(id, true)
+})
 </script>

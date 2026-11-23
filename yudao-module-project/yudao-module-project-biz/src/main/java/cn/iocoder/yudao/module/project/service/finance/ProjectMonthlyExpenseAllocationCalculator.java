@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.service.finance;
 
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -16,7 +17,7 @@ import java.util.Set;
 @Component
 public class ProjectMonthlyExpenseAllocationCalculator {
 
-    private static final int MONEY_SCALE = 2;
+    private static final int MONEY_SCALE = ProjectTaxMoney.DETAIL_SCALE;
     private static final MathContext DETAIL_CONTEXT = MathContext.DECIMAL128;
 
     public AllocationResult calculate(BigDecimal totalAmount, List<ProjectBasis> projectBases) {
@@ -83,7 +84,7 @@ public class ProjectMonthlyExpenseAllocationCalculator {
         try {
             return totalAmount.setScale(MONEY_SCALE, RoundingMode.UNNECESSARY);
         } catch (ArithmeticException ex) {
-            throw new IllegalArgumentException("月度费用分摊失败：费用总额最多保留两位小数", ex);
+            throw new IllegalArgumentException("月度费用分摊失败：费用总额最多保留8位小数", ex);
         }
     }
 

@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectProductInboundItemMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectProductInboundMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.enums.ProjectInboundStatusEnum;
 import cn.iocoder.yudao.module.project.service.config.ProjectCustomIndexService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
@@ -83,7 +84,7 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
         validateInboundNoUnique(null, createReqVO.getInboundNo());
         validateInboundItems(createReqVO.getItems());
         Long currentWarehouseId = requireCurrentWarehouse(createReqVO.getWarehouseId(), "验收入库保存").getId();
-        List<ProjectProductInboundItemDO> items = buildItemList(null, createReqVO.getItems(), currentWarehouseId);
+        List<ProjectProductInboundItemDO> items = buildItemList(null, createReqVO.getItems(), currentWarehouseId, null);
         ProjectProductInboundDO inbound = BeanUtils.toBean(createReqVO, ProjectProductInboundDO.class);
         inbound.setStatus(ProjectInboundStatusEnum.DRAFT.getStatus());
         inbound.setWarehouseCode(null);
@@ -113,7 +114,11 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
             validateCurrentWarehouseMatch(oldItem.getWarehouseId(), currentWarehouseId, "验收入库编辑原单");
         }
         validateItemWarehouses(oldItems, "验收入库编辑原单");
-        List<ProjectProductInboundItemDO> items = buildItemList(updateReqVO.getId(), updateReqVO.getItems(), currentWarehouseId);
+        boolean hasSubmittedIds = updateReqVO.getItems().stream().anyMatch(item -> item.getId() != null);
+        Map<Long, ProjectProductInboundItemDO> remaining = ProjectProductDraftRows.originals(oldItems,
+                ProjectProductInboundItemDO::getId, ProjectProductInboundItemDO::getTaxRate, hasSubmittedIds, "验收入库明细保存");
+        List<ProjectProductInboundItemDO> items = buildItemList(updateReqVO.getId(), updateReqVO.getItems(),
+                currentWarehouseId, remaining);
         ProjectProductInboundDO updateObj = BeanUtils.toBean(updateReqVO, ProjectProductInboundDO.class);
         updateObj.setStatus(dbInbound.getStatus());
         updateObj.setWarehouseCode(null);
@@ -124,9 +129,22 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
                         .eq(ProjectProductInboundDO::getId, updateObj.getId())
                         .set(ProjectProductInboundDO::getWarehouseCode, null)
                         .set(ProjectProductInboundDO::getWarehouseName, null)));
-        requireAffectedRows("updateProductInbound.deleteItems",
-                projectProductInboundItemMapper.deleteByInboundId(updateReqVO.getId()), oldItems.size());
-        insertItems("updateProductInbound.insertItems", items);
+        if (!hasSubmittedIds) {
+            requireAffectedRows("updateProductInbound.deleteItems",
+                    projectProductInboundItemMapper.deleteByInboundId(updateReqVO.getId()), oldItems.size());
+            insertItems("updateProductInbound.insertItems", items);
+        } else {
+            for (Long removedId : remaining.keySet()) {
+                requireSingleRowWrite("updateProductInbound.deleteItems", projectProductInboundItemMapper.deleteById(removedId));
+            }
+            for (ProjectProductInboundItemDO item : items) {
+                if (item.getId() == null) {
+                    requireSingleRowWrite("updateProductInbound.insertItems", projectProductInboundItemMapper.insert(item));
+                } else {
+                    requireSingleRowWrite("updateProductInbound.updateItems", projectProductInboundItemMapper.updateById(item));
+                }
+            }
+        }
         projectCustomIndexService.refreshIndex(ProjectBizTypeConstants.PRODUCT_INBOUND, updateReqVO.getId(),
                 updateReqVO.getCustomData());
     }
@@ -229,6 +247,9 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
                 .qty(defaultDecimal(item.getQty()))
                 .unitPrice(unitPrice)
                 .amount(defaultAmount(item.getAmount(), item.getQty(), unitPrice))
+                .taxRate(item.getTaxRate())
+                .netUnitPrice(item.getNetUnitPrice())
+                .netAmount(stockNetAmount(item))
                 .operatorUserId(operatorUserId)
                 .idempotencyKey(buildStockIdempotencyKey(ProjectBizTypeConstants.PRODUCT_INBOUND, inbound.getId(),
                         item))
@@ -301,6 +322,9 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
                 .qty(defaultDecimal(item.getQty()))
                 .unitPrice(unitPrice)
                 .amount(defaultAmount(item.getAmount(), item.getQty(), unitPrice))
+                .taxRate(item.getTaxRate())
+                .netUnitPrice(item.getNetUnitPrice())
+                .netAmount(stockNetAmount(item))
                 .idempotencyKey(buildReverseStockIdempotencyKey(ProjectBizTypeConstants.PRODUCT_INBOUND,
                         inbound.getId(), item))
                 .reverseFlag(true)
@@ -311,21 +335,52 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
     }
 
     private List<ProjectProductInboundItemDO> buildItemList(Long inboundId,
-            List<ProjectProductInboundSaveReqVO.Item> items, Long currentWarehouseId) {
+            List<ProjectProductInboundSaveReqVO.Item> items, Long currentWarehouseId,
+            Map<Long, ProjectProductInboundItemDO> originals) {
         return items.stream().map(item -> {
-            validateCurrentWarehouseMatch(item.getWarehouseId(), currentWarehouseId, "验收入库明细保存");
-            ProjectWarehouseDO warehouse = warehouseService.requireAvailable(item.getWarehouseId(), "验收入库明细保存");
+            String node = "验收入库明细保存";
+            ProjectProductInboundItemDO original = ProjectProductDraftRows.takeOriginal(originals, item.getId(), node);
+            validateCurrentWarehouseMatch(item.getWarehouseId(), currentWarehouseId, node);
+            ProjectWarehouseDO warehouse = warehouseService.requireAvailable(item.getWarehouseId(), node);
             ProjectMaterialDO material = validateMaterialExists(item.getMaterialId());
-            BigDecimal unitPrice = defaultUnitPrice(item.getUnitPrice(), material.getReferencePrice());
+            BigDecimal submittedRate = item.getTaxRate();
+            BigDecimal storedRate = original == null ? null : original.getTaxRate();
+            BigDecimal unitPrice = item.getUnitPrice();
+            if (Boolean.TRUE.equals(item.getReferencePriceSelected())) {
+                BigDecimal referencePrice = material.getReferencePrice();
+                if (referencePrice == null) {
+                    throw inboundPriceFailure("物料参考价不存在，请重新选择物料或填写本行单价");
+                }
+                if (unitPrice != null && unitPrice.compareTo(referencePrice) != 0) {
+                    throw inboundPriceFailure("参考单价与物料档案不一致，请重新选择物料");
+                }
+                unitPrice = referencePrice;
+                BigDecimal referenceRate = ProjectTaxMoney.rate(material.getTaxRate(), node);
+                if (submittedRate != null && ProjectTaxMoney.rate(submittedRate, node).compareTo(referenceRate) != 0) {
+                    throw inboundPriceFailure("参考税率与物料档案不一致，请重新选择物料");
+                }
+                submittedRate = referenceRate;
+            } else if (unitPrice == null) {
+                unitPrice = original == null ? material.getReferencePrice() : original.getUnitPrice();
+                if (original == null && unitPrice != null && submittedRate == null) {
+                    submittedRate = material.getTaxRate();
+                }
+                unitPrice = defaultDecimal(unitPrice);
+            }
+            BigDecimal taxRate = ProjectTaxMoney.resolveRate(storedRate, submittedRate, node);
             validateUnitPrice(unitPrice);
+            BigDecimal amount = calculateAmount(item.getQty(), unitPrice);
             ProjectProductInboundItemDO itemDO = BeanUtils.toBean(item, ProjectProductInboundItemDO.class);
-            itemDO.setId(null);
+            itemDO.setId(original == null ? null : original.getId());
             itemDO.setInboundId(inboundId);
             itemDO.setWarehouseId(warehouse.getId());
             itemDO.setWarehouseCode(warehouse.getCode());
             itemDO.setWarehouseName(warehouse.getName());
             itemDO.setUnitPrice(unitPrice);
-            itemDO.setAmount(calculateAmount(item.getQty(), unitPrice));
+            itemDO.setAmount(amount);
+            itemDO.setTaxRate(taxRate);
+            itemDO.setNetUnitPrice(ProjectTaxMoney.net(unitPrice, taxRate));
+            itemDO.setNetAmount(ProjectTaxMoney.net(amount, taxRate));
             return itemDO;
         }).collect(Collectors.toList());
     }
@@ -450,6 +505,9 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
         snapshot.put("qty", item.getQty());
         snapshot.put("unitPrice", item.getUnitPrice());
         snapshot.put("amount", item.getAmount());
+        snapshot.put("taxRate", item.getTaxRate());
+        snapshot.put("netUnitPrice", item.getNetUnitPrice());
+        snapshot.put("netAmount", item.getNetAmount());
         snapshot.put("remark", item.getRemark());
         return snapshot;
     }
@@ -521,6 +579,10 @@ public class ProjectProductInboundServiceImpl implements ProjectProductInboundSe
 
     private BigDecimal calculateAmount(BigDecimal qty, BigDecimal unitPrice) {
         return defaultDecimal(qty).multiply(defaultDecimal(unitPrice));
+    }
+
+    private BigDecimal stockNetAmount(ProjectProductInboundItemDO item) {
+        return item.getNetUnitPrice() == null ? null : item.getQty().multiply(item.getNetUnitPrice());
     }
 
     private void validateUnitPrice(BigDecimal price) {

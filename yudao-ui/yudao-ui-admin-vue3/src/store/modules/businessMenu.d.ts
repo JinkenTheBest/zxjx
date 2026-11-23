@@ -23,7 +23,7 @@ export declare const filterBusinessMenuRecords: <T extends {
   name: string
   path?: string
   component?: string
-}>(records?: T[], options?: { roleAssignment?: boolean }) => T[]
+}>(records?: T[], options?: { roleAssignment?: boolean; includeEmptyBusinessRoots?: boolean }) => T[]
 export declare const groupBusinessPermissionMenuRecords: <T extends {
   id: number
   parentId: number

@@ -56,6 +56,7 @@ export interface ProjectOutsourcingOrderItemVO extends ProjectOutsourcingOrderIt
   cancelledQuantity: string
   settlementQuantity: string
   taxIncludedUnitPriceText?: string | null
+  netUnitPrice?: string | null
 }
 
 export interface ProjectOutsourcingOrderVO extends Omit<
@@ -102,13 +103,15 @@ export const ProjectOutsourcingOrderApi = {
   createOrder: async (data: ProjectOutsourcingOrderSaveReqVO) =>
     request.post<string>({
       url: '/project/outsourcing/order/create',
-      data
+      data,
+      suppressBusinessError: true
     }),
 
   updateOrder: async (data: ProjectOutsourcingOrderSaveReqVO) =>
     request.put<boolean>({
       url: '/project/outsourcing/order/update',
-      data
+      data,
+      suppressBusinessError: true
     }),
 
   deleteOrder: async (id: string, reason: string, requestId: string) =>

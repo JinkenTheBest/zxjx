@@ -103,7 +103,7 @@ class ProjectOutsourcingVendorServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("张三", inserted.getContactName());
         assertEquals("13800000000", inserted.getContactPhone());
         assertEquals("91330100TEST", inserted.getTaxNumber());
-        assertEquals(new BigDecimal("0.1300"), inserted.getDefaultTaxRate());
+        assertEquals(BigDecimal.ZERO, inserted.getDefaultTaxRate());
         assertEquals("长期合作", inserted.getRemark());
         ArgumentCaptor<ProjectOperationLogCreateReqDTO> logCaptor =
                 ArgumentCaptor.forClass(ProjectOperationLogCreateReqDTO.class);
@@ -194,50 +194,6 @@ class ProjectOutsourcingVendorServiceImplTest extends BaseMockitoUnitTest {
                 () -> vendorService.createVendor(request, 30L));
 
         assertEquals("name cannot exceed 200 code points", failure.getMessage());
-        verifyNoInteractions(vendorMapper, orderMapper, commandDedupMapper, requestHasher, operationLogService);
-    }
-
-    @Test
-    void testCreateVendor_rejectsNullDefaultTaxRateBeforeMapper() {
-        ProjectOutsourcingVendorSaveDTO request = saveRequest().setDefaultTaxRate(null);
-
-        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                () -> vendorService.createVendor(request, OPERATOR_ID));
-
-        assertEquals("defaultTaxRate cannot be null", failure.getMessage());
-        verifyNoInteractions(vendorMapper, orderMapper, commandDedupMapper, requestHasher, operationLogService);
-    }
-
-    @Test
-    void testCreateVendor_rejectsNegativeDefaultTaxRateBeforeMapper() {
-        ProjectOutsourcingVendorSaveDTO request = saveRequest().setDefaultTaxRate(new BigDecimal("-0.0001"));
-
-        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                () -> vendorService.createVendor(request, OPERATOR_ID));
-
-        assertEquals("defaultTaxRate must be between 0 and 100", failure.getMessage());
-        verifyNoInteractions(vendorMapper, orderMapper, commandDedupMapper, requestHasher, operationLogService);
-    }
-
-    @Test
-    void testCreateVendor_rejectsDefaultTaxRateOver100BeforeMapper() {
-        ProjectOutsourcingVendorSaveDTO request = saveRequest().setDefaultTaxRate(new BigDecimal("100.0001"));
-
-        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                () -> vendorService.createVendor(request, OPERATOR_ID));
-
-        assertEquals("defaultTaxRate must be between 0 and 100", failure.getMessage());
-        verifyNoInteractions(vendorMapper, orderMapper, commandDedupMapper, requestHasher, operationLogService);
-    }
-
-    @Test
-    void testCreateVendor_rejectsDefaultTaxRateScaleOverFourBeforeMapper() {
-        ProjectOutsourcingVendorSaveDTO request = saveRequest().setDefaultTaxRate(new BigDecimal("0.12345"));
-
-        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                () -> vendorService.createVendor(request, OPERATOR_ID));
-
-        assertEquals("defaultTaxRate scale cannot exceed 4", failure.getMessage());
         verifyNoInteractions(vendorMapper, orderMapper, commandDedupMapper, requestHasher, operationLogService);
     }
 
@@ -808,7 +764,6 @@ class ProjectOutsourcingVendorServiceImplTest extends BaseMockitoUnitTest {
                 .contactName("张三")
                 .contactPhone("13800000000")
                 .taxNumber("91330100TEST")
-                .defaultTaxRate(new BigDecimal("0.1300"))
                 .remark("长期合作")
                 .build();
     }

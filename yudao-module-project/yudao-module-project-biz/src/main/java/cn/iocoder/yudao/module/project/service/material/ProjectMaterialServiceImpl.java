@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMater
 import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMaterialSaveReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.service.config.ProjectCustomIndexService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
@@ -19,6 +20,7 @@ import org.springframework.validation.annotation.Validated;
 
 import javax.annotation.Resource;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -55,6 +57,9 @@ public class ProjectMaterialServiceImpl implements ProjectMaterialService {
         }
         validateMaterialCodeUnique(null, createReqVO.getMaterialCode());
         ProjectMaterialDO material = BeanUtils.toBean(createReqVO, ProjectMaterialDO.class);
+        material.setTaxRate(ProjectTaxMoney.rate(createReqVO.getTaxRate(),"物料参考单价"));
+        material.setReferencePrice(material.getReferencePrice()==null?BigDecimal.ZERO:material.getReferencePrice().setScale(2,RoundingMode.HALF_UP));
+        material.setNetReferencePrice(ProjectTaxMoney.net(material.getReferencePrice(),material.getTaxRate()));
         material.setCurrentStock(BigDecimal.ZERO);
         material.setAvailableStock(BigDecimal.ZERO);
         int inserted = projectMaterialMapper.insert(material);
@@ -79,6 +84,10 @@ public class ProjectMaterialServiceImpl implements ProjectMaterialService {
         }
         validateMaterialCodeUnique(updateReqVO.getId(), updateReqVO.getMaterialCode());
         ProjectMaterialDO updateObj = BeanUtils.toBean(updateReqVO, ProjectMaterialDO.class);
+        if(updateObj.getReferencePrice()!=null)updateObj.setReferencePrice(updateObj.getReferencePrice().setScale(2,RoundingMode.HALF_UP));
+        updateObj.setTaxRate(ProjectTaxMoney.resolveRate(before.getTaxRate(),updateReqVO.getTaxRate(),"物料参考单价"));
+        BigDecimal referencePrice=updateObj.getReferencePrice()==null?before.getReferencePrice():updateObj.getReferencePrice();
+        updateObj.setNetReferencePrice(ProjectTaxMoney.net(referencePrice,updateObj.getTaxRate()));
         // 库存只由首次初始化、出入库记账修改，档案保存不写回客户端的库存快照。
         updateObj.setCurrentStock(null);
         updateObj.setAvailableStock(null);
@@ -217,6 +226,8 @@ public class ProjectMaterialServiceImpl implements ProjectMaterialService {
         snapshot.put("currentStock", material.getCurrentStock());
         snapshot.put("availableStock", material.getAvailableStock());
         snapshot.put("referencePrice", material.getReferencePrice());
+        snapshot.put("taxRate", material.getTaxRate());
+        snapshot.put("netReferencePrice", material.getNetReferencePrice());
         snapshot.put("warningLevel", material.getWarningLevel());
         snapshot.put("status", material.getStatus());
         snapshot.put("customData", material.getCustomData());

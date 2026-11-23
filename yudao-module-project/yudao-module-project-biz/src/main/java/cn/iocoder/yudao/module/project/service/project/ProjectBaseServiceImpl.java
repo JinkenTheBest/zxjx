@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectBaseSa
 import cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectBaseStatusTransitionReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
 import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectTypeEnum;
@@ -86,6 +87,8 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
         fillProjectCode(createReqVO);
         validateProjectCodeUnique(null, createReqVO.getProjectCode());
         ProjectBaseDO project = BeanUtils.toBean(createReqVO, ProjectBaseDO.class);
+        project.setTaxRate(ProjectTaxMoney.rate(createReqVO.getTaxRate(), "项目金额保存失败"));
+        project.setNetAmount(ProjectTaxMoney.net(project.getContractAmount(), project.getTaxRate()));
         project.setStatus(ProjectTypeEnum.REPAIR.getType().equals(project.getProjectType())
                 ? ProjectMainStatusEnum.PRODUCING.getStatus() : ProjectMainStatusEnum.OPENED.getStatus());
         project.setReceivedAmount(BigDecimal.ZERO);
@@ -157,6 +160,9 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
         if (updateObj.getContractAmount() == null) {
             updateObj.setContractAmount(dbProject.getContractAmount());
         }
+        updateObj.setTaxRate(ProjectTaxMoney.resolveRate(dbProject.getTaxRate(),
+                updateReqVO.getTaxRate(), "项目金额保存失败"));
+        updateObj.setNetAmount(ProjectTaxMoney.net(updateObj.getContractAmount(), updateObj.getTaxRate()));
         ProjectProfitCalculator.refreshStored(updateObj);
         updateObj.setProgressPercent(dbProject.getProgressPercent());
         // 仅项目表单明确清空该日期时写入NULL，避免全局ALWAYS策略影响其它局部更新。
@@ -279,6 +285,8 @@ public class ProjectBaseServiceImpl implements ProjectBaseService {
         snapshot.put("status", project.getStatus());
         snapshot.put("acceptanceStatus", project.getAcceptanceStatus());
         snapshot.put("contractAmount", project.getContractAmount());
+        snapshot.put("taxRate", project.getTaxRate());
+        snapshot.put("netAmount", project.getNetAmount());
         snapshot.put("receivedAmount", project.getReceivedAmount());
         snapshot.put("totalCostAmount", project.getTotalCostAmount());
         snapshot.put("profitAmount", project.getProfitAmount());

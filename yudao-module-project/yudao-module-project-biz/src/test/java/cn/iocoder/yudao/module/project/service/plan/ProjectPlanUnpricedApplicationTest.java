@@ -90,7 +90,10 @@ class ProjectPlanUnpricedApplicationTest extends BaseMockitoUnitTest {
             ProjectPlanApprovalDO row = invocation.getArgument(0); row.setId(100L); assertNull(row.getAmount()); return 1;
         });
         assertEquals(100L, service.createPlanApproval(1L, 1L, request()));
-        draft("draft", "1");
+        ProjectPlanApprovalDO stored = draft("draft", "1");
+        stored.setBudget(new BigDecimal("113.75"));
+        stored.setBudgetTaxRate(new BigDecimal("13"));
+        stored.setNetBudget(new BigDecimal("100.66371681"));
         when(config.getPlanApprovalProcessKey()).thenReturn("project_plan_approval");
         when(processes.createProcessInstance(eq(1L), any())).thenReturn("process-026");
         when(mapper.updateById(any(ProjectPlanApprovalDO.class))).thenReturn(1);
@@ -99,9 +102,120 @@ class ProjectPlanUnpricedApplicationTest extends BaseMockitoUnitTest {
                 ArgumentCaptor.forClass(cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO.class);
         verify(processes).createProcessInstance(eq(1L), process.capture());
         assertNull(process.getValue().getVariables().get("amount"));
+        assertEquals(new BigDecimal("113.75"), process.getValue().getVariables().get("budget"));
         ArgumentCaptor<ProjectPlanApprovalDO> saved = ArgumentCaptor.forClass(ProjectPlanApprovalDO.class);
         verify(mapper).updateById(saved.capture()); assertNull(saved.getValue().getAmount());
         assertEquals("processing", saved.getValue().getStatus());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"expense", "material", "费用", "领料"})
+    void ordinaryPlanCreationRejectsHistoricalTypes(String historicalType) {
+        ProjectPlanApprovalSaveReqVO req = request();
+        req.setPlanType(historicalType);
+
+        ServiceException error = assertThrows(ServiceException.class, () -> service.createPlanApproval(1L, 1L, req));
+
+        assertTrue(error.getMessage().contains("仅支持新增外协计划"));
+        verifyNoInteractions(mapper, items, projects);
+    }
+
+    @Test
+    void outsourcingPlanStoresOnlyBudgetWithoutTaxCalculation() {
+        ProjectPlanApprovalSaveReqVO req = request();
+        req.setPlanType("外协");
+        req.setProjectId(10L);
+        req.setAmount(new BigDecimal("113"));
+        req.setTaxRate(new BigDecimal("13"));
+        req.setBudget(new BigDecimal("106"));
+        req.setBudgetTaxRate(new BigDecimal("6"));
+        when(projects.selectByIdForApplicationForUpdate(10L))
+                .thenReturn(new cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO());
+        when(mapper.insert(any(ProjectPlanApprovalDO.class))).thenReturn(1);
+
+        service.createPlanApproval(1L, 1L, req);
+
+        ArgumentCaptor<ProjectPlanApprovalDO> saved = ArgumentCaptor.forClass(ProjectPlanApprovalDO.class);
+        verify(mapper).insert(saved.capture());
+        assertNull(saved.getValue().getAmount());
+        assertNull(saved.getValue().getTaxRate());
+        assertNull(saved.getValue().getNetAmount());
+        assertEquals(new BigDecimal("106"), saved.getValue().getBudget());
+        assertNull(saved.getValue().getBudgetTaxRate());
+        assertNull(saved.getValue().getNetBudget());
+    }
+
+    @Test
+    void outsourcingDraftChangesBudgetWithoutChangingHistoricalTaxValues() {
+        ProjectPlanApprovalDO stored = draft("draft", "1");
+        stored.setPlanType("outsourcing");
+        stored.setAmount(new BigDecimal("113.00"));
+        stored.setTaxRate(new BigDecimal("13"));
+        stored.setNetAmount(new BigDecimal("100.00000000"));
+        stored.setBudget(new BigDecimal("106.00"));
+        stored.setBudgetTaxRate(new BigDecimal("6"));
+        stored.setNetBudget(new BigDecimal("100.00000000"));
+        ProjectPlanApprovalSaveReqVO req = request();
+        req.setPlanType("outsourcing");
+        req.setProjectId(10L);
+        req.setAmount(new BigDecimal("999"));
+        req.setTaxRate(BigDecimal.ZERO);
+        req.setBudget(new BigDecimal("149.63"));
+        req.setBudgetTaxRate(BigDecimal.ZERO);
+        when(projects.selectByIdForApplicationForUpdate(10L))
+                .thenReturn(new cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO());
+        when(mapper.updateDraft(any())).thenReturn(1);
+
+        service.updatePlanApproval(1L, 1L, req);
+
+        ArgumentCaptor<ProjectPlanApprovalDO> saved = ArgumentCaptor.forClass(ProjectPlanApprovalDO.class);
+        verify(mapper).updateDraft(saved.capture());
+        assertEquals(new BigDecimal("113.00"), saved.getValue().getAmount());
+        assertEquals(new BigDecimal("13"), saved.getValue().getTaxRate());
+        assertEquals(new BigDecimal("100.00000000"), saved.getValue().getNetAmount());
+        assertEquals(new BigDecimal("149.63"), saved.getValue().getBudget());
+        assertEquals(new BigDecimal("6"), saved.getValue().getBudgetTaxRate());
+        assertEquals(new BigDecimal("100.00000000"), saved.getValue().getNetBudget());
+    }
+
+    @Test
+    void purchaseStoresOnlyTheRawBudgetAndIgnoresOldClientRates() {
+        ProjectPlanApprovalSaveReqVO req = request();
+        req.setTaxRate(new BigDecimal("5"));
+        req.setBudget(new BigDecimal("113"));
+        req.setBudgetTaxRate(new BigDecimal("101.00000001"));
+        when(mapper.insert(any(ProjectPlanApprovalDO.class))).thenReturn(1);
+
+        service.createPlanApproval(1L, 1L, req);
+
+        ArgumentCaptor<ProjectPlanApprovalDO> saved = ArgumentCaptor.forClass(ProjectPlanApprovalDO.class);
+        verify(mapper).insert(saved.capture());
+        assertNull(saved.getValue().getAmount());
+        assertNull(saved.getValue().getTaxRate());
+        assertNull(saved.getValue().getNetAmount());
+        assertEquals(new BigDecimal("113"), saved.getValue().getBudget());
+        assertNull(saved.getValue().getBudgetTaxRate());
+        assertNull(saved.getValue().getNetBudget());
+    }
+
+    @Test
+    void purchaseDraftChangesRawBudgetAndPreservesHistoricalTaxColumns() {
+        ProjectPlanApprovalDO stored = draft("draft", "1");
+        stored.setBudget(new BigDecimal("113.00"));
+        stored.setBudgetTaxRate(new BigDecimal("13"));
+        stored.setNetBudget(new BigDecimal("100.00000000"));
+        ProjectPlanApprovalSaveReqVO req = request();
+        req.setBudget(new BigDecimal("149.63"));
+        req.setBudgetTaxRate(BigDecimal.ZERO);
+        when(mapper.updateDraft(any())).thenReturn(1);
+
+        service.updatePlanApproval(1L, 1L, req);
+
+        ArgumentCaptor<ProjectPlanApprovalDO> saved = ArgumentCaptor.forClass(ProjectPlanApprovalDO.class);
+        verify(mapper).updateDraft(saved.capture());
+        assertEquals(new BigDecimal("149.63"), saved.getValue().getBudget());
+        assertEquals(new BigDecimal("13"), saved.getValue().getBudgetTaxRate());
+        assertEquals(new BigDecimal("100.00000000"), saved.getValue().getNetBudget());
     }
     @Test void missingPurchaseNodeRejectsBeforeProcessAndStatusWrite() {
         draft("draft", "1");

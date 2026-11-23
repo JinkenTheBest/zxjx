@@ -15,6 +15,8 @@ public class ProjectProcessLaborDO extends TenantBaseDO {
  private String kind;
  private String actionType;
  private BigDecimal amount;
+ private BigDecimal taxRate;
+ private BigDecimal netAmount;
  private Long ownerDeptId;
  private Long ownerUserId;
  private Long operatorUserId;

@@ -1,7 +1,9 @@
 package cn.iocoder.yudao.module.project.dal.dataobject.material;
 
 import cn.iocoder.yudao.module.project.dal.dataobject.ProjectTenantDO;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.KeySequence;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.AllArgsConstructor;
@@ -41,8 +43,10 @@ public class ProjectProductOutboundItemDO extends ProjectTenantDO {
 
     private String productName;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String specModel;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String unit;
 
     private BigDecimal qty;
@@ -51,6 +55,13 @@ public class ProjectProductOutboundItemDO extends ProjectTenantDO {
 
     private BigDecimal amount;
 
+    private BigDecimal taxRate;
+
+    private BigDecimal netUnitPrice;
+
+    private BigDecimal netAmount;
+
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String remark;
 
 }

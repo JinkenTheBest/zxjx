@@ -29,7 +29,14 @@ public class ProjectWarehouseBatchRespVO {
     private String consumedQty;
     private String remainingQty;
     private String originalUnitPrice;
+    private String originalTaxRate;
+    private String originalNetUnitPrice;
     private String effectiveUnitPrice;
+    private String effectiveGrossUnitPrice;
+    private String effectiveTaxRate;
+    private String effectiveNetUnitPrice;
+    private String effectiveAdjustmentId;
+    private String effectiveRemainingAmount;
     private Integer priceVersion;
     private String operatorUserId;
     private String operatorName;
@@ -62,6 +69,9 @@ public class ProjectWarehouseBatchRespVO {
         private String qty;
         private String unitPrice;
         private String amount;
+        private String taxRate;
+        private String netUnitPrice;
+        private String netAmount;
         private Integer priceVersion;
         private String operatorUserId;
         private String operatorName;
@@ -77,6 +87,9 @@ public class ProjectWarehouseBatchRespVO {
         private String qty;
         private String unitPrice;
         private String amount;
+        private String taxRate;
+        private String netUnitPrice;
+        private String netAmount;
         private String operatorUserId;
         private String operatorName;
         private String operateTime;
@@ -90,6 +103,12 @@ public class ProjectWarehouseBatchRespVO {
         private String costAdjustmentId;
         private String beforeUnitPrice;
         private String afterUnitPrice;
+        private String beforeGrossUnitPrice;
+        private String beforeTaxRate;
+        private String beforeNetUnitPrice;
+        private String afterGrossUnitPrice;
+        private String afterTaxRate;
+        private String afterNetUnitPrice;
         private String reason;
         private String operatorUserId;
         private String operatorName;

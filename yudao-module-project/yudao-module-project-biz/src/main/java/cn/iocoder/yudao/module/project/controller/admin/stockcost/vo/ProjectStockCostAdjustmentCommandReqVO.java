@@ -22,13 +22,17 @@ public final class ProjectStockCostAdjustmentCommandReqVO {
     }
     @Data public static class Save extends Strict {
         @JsonDeserialize(using=TextOnly.class)
-        private String id,requestKey,sourceDocumentId,sourceItemId,warehouseId,targetUnitPrice,reason;
+        private String id,requestKey,sourceDocumentId,sourceItemId,warehouseId,targetUnitPrice,reason,taxRate;
         public ProjectStockCostAdjustmentCommandDTO.SaveDraft command(boolean update){
             ProjectStockCostAdjustmentCommandDTO.SaveDraft c=new ProjectStockCostAdjustmentCommandDTO.SaveDraft();
             if(update)c.setId(id(id));else if(id!=null)throw bad("新建不能指定调整单编号");
             c.setRequestKey(requestKey);c.setSourceDocumentId(id(sourceDocumentId));c.setSourceItemId(id(sourceItemId));c.setWarehouseId(id(warehouseId));
             if(targetUnitPrice==null || !targetUnitPrice.matches("(?:0|[1-9][0-9]{0,15})(?:\\.[0-9]{1,8})?"))throw bad("正式单价格式无效，最多8位小数");
             BigDecimal price=new BigDecimal(targetUnitPrice);if(price.signum()<=0)throw bad("正式单价必须大于0");
+            if(taxRate!=null){
+                if(!taxRate.matches("(?:0|[1-9][0-9]{0,2})(?:\\.[0-9]{1,8})?"))throw bad("税率格式无效，最多8位小数");
+                c.setTaxRate(new BigDecimal(taxRate));
+            }
             c.setTargetUnitPrice(price);c.setReason(reason);return c;
         }
     }

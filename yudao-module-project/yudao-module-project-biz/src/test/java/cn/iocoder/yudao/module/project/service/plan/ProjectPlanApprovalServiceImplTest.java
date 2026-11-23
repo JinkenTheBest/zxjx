@@ -287,6 +287,7 @@ class ProjectPlanApprovalServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testCreatePlanApproval_successCreatesDraftWithApplicantAndCustomIndex() {
         ProjectPlanApprovalSaveReqVO reqVO = saveReqVO();
+        reqVO.setPlanType("outsourcing");
         when(projectBaseMapper.selectByIdForApplicationForUpdate(eq(20L))).thenReturn(ProjectBaseDO.builder().id(20L).build());
         doAnswer(invocation -> {
             ProjectPlanApprovalDO inserted = invocation.getArgument(0);
@@ -318,13 +319,17 @@ class ProjectPlanApprovalServiceImplTest extends BaseMockitoUnitTest {
         when(projectPlanApprovalMapper.selectByPlanNo(anyString()))
                 .thenReturn(ProjectPlanApprovalDO.builder().id(99L).build());
 
-        assertServiceException(() -> projectPlanApprovalService.createPlanApproval(30L, 40L, saveReqVO()),
+        ProjectPlanApprovalSaveReqVO req = saveReqVO();
+        req.setPlanType("outsourcing");
+        assertServiceException(() -> projectPlanApprovalService.createPlanApproval(30L, 40L, req),
                 PLAN_APPROVAL_NO_DUPLICATE);
     }
 
     @Test
     void testCreatePlanApproval_projectNotExists() {
-        assertServiceException(() -> projectPlanApprovalService.createPlanApproval(30L, 40L, saveReqVO()),
+        ProjectPlanApprovalSaveReqVO req = saveReqVO();
+        req.setPlanType("outsourcing");
+        assertServiceException(() -> projectPlanApprovalService.createPlanApproval(30L, 40L, req),
                 PROJECT_NOT_EXISTS);
     }
 
@@ -334,8 +339,10 @@ class ProjectPlanApprovalServiceImplTest extends BaseMockitoUnitTest {
         when(projectBaseMapper.selectByIdForApplicationForUpdate(eq(20L))).thenReturn(ProjectBaseDO.builder().id(20L).build());
         when(projectPlanApprovalMapper.insert(any(ProjectPlanApprovalDO.class))).thenReturn(insertedRows);
 
+        ProjectPlanApprovalSaveReqVO req = saveReqVO();
+        req.setPlanType("outsourcing");
         IllegalStateException exception = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
-                () -> projectPlanApprovalService.createPlanApproval(30L, 40L, saveReqVO()));
+                () -> projectPlanApprovalService.createPlanApproval(30L, 40L, req));
 
         assertEquals("Failed to create plan approval: expected 1 inserted row, but got " + insertedRows,
                 exception.getMessage());
@@ -1132,7 +1139,11 @@ class ProjectPlanApprovalServiceImplTest extends BaseMockitoUnitTest {
         snapshot.put("planType", planApproval.getPlanType());
         snapshot.put("supplier", planApproval.getSupplier());
         snapshot.put("amount", planApproval.getAmount());
+        snapshot.put("taxRate", planApproval.getTaxRate());
+        snapshot.put("netAmount", planApproval.getNetAmount());
         snapshot.put("budget", planApproval.getBudget());
+        snapshot.put("budgetTaxRate", planApproval.getBudgetTaxRate());
+        snapshot.put("netBudget", planApproval.getNetBudget());
         snapshot.put("status", planApproval.getStatus());
         snapshot.put("processInstanceId", planApproval.getProcessInstanceId());
         snapshot.put("applicantUserId", planApproval.getApplicantUserId());

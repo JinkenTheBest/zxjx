@@ -5,12 +5,24 @@ export interface PageResult<T>{list:T[];total:number}
 const longId=(value:unknown,node:string)=>{const result=normalizeLongId(value);if(!result)throw new Error(`${node}：服务返回了无效编号`);return result}
 const page=<T>(value:RawPage<T>):PageResult<T>=>({list:value.list||value.records||[],total:Number(value.total||0)})
 export const getMyProcessProjectOptions = async () => {
-  const raw = await request<RawPage<{ id: unknown; projectName: string }>>({
-    url: '/project/mobile/project-option/my-process-page',
-    query: { pageNo: 1, pageSize: 100 },
-    businessNode: '报工本人项目选项读取'
-  })
-  return page(raw).list.map((item) => ({
+  const projects: { id: unknown; projectName: string }[] = []
+  let pageNo = 1
+  let total = 0
+  do {
+    const raw = await request<RawPage<{ id: unknown; projectName: string }>>({
+      url: '/project/mobile/project-option/my-process-page',
+      query: { pageNo, pageSize: 100 },
+      businessNode: '报工项目选项读取'
+    })
+    const result = page(raw)
+    if (!result.list.length && projects.length < result.total) {
+      throw new Error('报工项目选项读取：分页数据不完整，请重试')
+    }
+    projects.push(...result.list)
+    total = result.total
+    pageNo++
+  } while (projects.length < total)
+  return projects.map((item) => ({
     id: longId(item.id, '报工本人项目选项读取'),
     name: item.projectName.trim() || '项目名称不可用'
   }))
@@ -25,7 +37,7 @@ export const pauseProcess=(id:string)=>request<boolean>({url:'/project/mobile/pr
 export const finishProcess=(id:string,attachmentUrls:string[],remark:string)=>request<boolean>({url:'/project/mobile/process-task/finish',method:'POST',data:{id,attachmentUrls,remark},businessNode:'完成工序',preventDuplicate:true})
 export interface WorkReport{id:string;projectId:string;projectName?:string;projectCode?:string;processTaskId:string;processName?:string;reportUserId?:string;reportUserName?:string;reportDeptId?:string;reportDeptName?:string;reportDate:unknown;completedQty?:string;processStatus?:string;currentProgressPercent?:string;progressPercent?:string;reportContent?:string;problemDesc?:string;nextPlan?:string;attachmentUrls?:string[];customData?:Record<string,unknown>;status?:string}
 type RawReport=Omit<WorkReport,'id'|'projectId'|'processTaskId'>&{id:unknown;projectId:unknown;processTaskId:unknown}
-const report=(value:RawReport):WorkReport=>({...value,id:longId(value.id,'报工记录读取'),projectId:longId(value.projectId,'报工项目读取'),processTaskId:longId(value.processTaskId,'报工工序读取')})
+const report=(value:RawReport):WorkReport=>({...value,id:longId(value.id,'报工记录读取'),projectId:longId(value.projectId,'报工项目读取'),processTaskId:longId(value.processTaskId,'报工工序读取'),reportUserId:value.reportUserId == null ? undefined : longId(value.reportUserId,'报工人读取')})
 export const createWorkReport=(data:{requestId:string;processTaskId:string;reportDate:string;completedQty:string;reportContent?:string;problemDesc?:string;nextPlan?:string;attachmentUrls?:string[];customData?:Record<string,unknown>})=>request<string>({url:'/project/mobile/work-report/create',method:'POST',data,businessNode:'数量报工提交',preventDuplicate:true})
 export const updateWorkReport=(data:{id:string;processTaskId:string;reportUserId?:string;reportDeptId?:string;reportDate:string;completedQty:string;reportContent?:string;problemDesc?:string;nextPlan?:string;attachmentUrls?:string[];customData?:Record<string,unknown>})=>request<boolean>({url:'/project/work-report/update',method:'PUT',data,businessNode:'报工记录修改',preventDuplicate:true})
 export const getWorkReportPage=async(query:Record<string,string|number|undefined>)=>{const raw=await request<RawPage<RawReport>>({url:'/project/mobile/work-report/page',query,businessNode:'报工记录列表读取'});const result=page(raw);return{...result,list:result.list.map(report)}}

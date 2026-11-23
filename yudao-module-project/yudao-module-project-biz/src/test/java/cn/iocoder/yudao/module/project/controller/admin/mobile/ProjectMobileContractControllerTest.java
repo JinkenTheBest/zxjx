@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.project.controller.admin.mobile.vo.ProjectMobileC
 import cn.iocoder.yudao.module.project.dal.dataobject.contract.ProjectContractDO;
 import cn.iocoder.yudao.module.project.service.contract.ProjectContractBindingService;
 import cn.iocoder.yudao.module.project.service.contract.ProjectContractService;
+import cn.iocoder.yudao.module.project.service.project.ProjectResponseNameAssembler;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -23,6 +24,7 @@ import javax.validation.ConstraintViolation;
 import javax.validation.Validation;
 import javax.validation.Validator;
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -48,6 +50,8 @@ class ProjectMobileContractControllerTest extends BaseMockitoUnitTest {
     private ProjectContractService contractService;
     @Mock
     private ProjectContractBindingService bindingService;
+    @Mock
+    private ProjectResponseNameAssembler projectNameAssembler;
 
     @Test
     void testCreateAndUpdateDelegateOnlyMetadata() {
@@ -74,7 +78,7 @@ class ProjectMobileContractControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void testGetAndPageIncludeOrderAssociations() {
+    void testGetAndPageIncludeVisibleOrderAssociationsAndEffectiveAmount() {
         ProjectContractDO contract = ProjectContractDO.builder()
                 .id(31L).contractNo("HT-2026-001").status("active").build();
         ProjectContractPageReqVO pageReqVO = new ProjectContractPageReqVO();
@@ -83,12 +87,30 @@ class ProjectMobileContractControllerTest extends BaseMockitoUnitTest {
                 .thenReturn(new PageResult<>(Collections.singletonList(contract), 1L));
         when(bindingService.getProjectIdsByContractIds(eq(Collections.singletonList(31L))))
                 .thenReturn(Collections.singletonMap(31L, Arrays.asList(10L, 11L)));
+        BigDecimal effectiveAmount = new BigDecimal("1978.45776106");
+        when(bindingService.getProjectAmountsByContractIds(Collections.singletonList(31L)))
+                .thenReturn(Collections.singletonMap(31L, effectiveAmount));
 
         CommonResult<ProjectContractRespVO> detail = controller.getContract(31L);
         CommonResult<PageResult<ProjectContractRespVO>> page = controller.getContractPage(pageReqVO);
 
         assertEquals(Arrays.asList(10L, 11L), detail.getData().getProjectIds());
         assertEquals(Arrays.asList(10L, 11L), page.getData().getList().get(0).getProjectIds());
+        assertEquals(effectiveAmount, detail.getData().getContractAmount());
+        assertEquals(effectiveAmount, page.getData().getList().get(0).getContractAmount());
+    }
+
+    @Test
+    void testGetAndPageReturnZeroAmountWithoutVisibleOrders() {
+        ProjectContractDO contract = ProjectContractDO.builder()
+                .id(31L).contractNo("HT-2026-001").status("active").build();
+        ProjectContractPageReqVO pageReqVO = new ProjectContractPageReqVO();
+        when(contractService.validateContract(31L)).thenReturn(contract);
+        when(contractService.getContractPage(pageReqVO))
+                .thenReturn(new PageResult<>(Collections.singletonList(contract), 1L));
+
+        assertEquals(BigDecimal.ZERO, controller.getContract(31L).getData().getContractAmount());
+        assertEquals(BigDecimal.ZERO, controller.getContractPage(pageReqVO).getData().getList().get(0).getContractAmount());
     }
 
     @Test

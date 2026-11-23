@@ -7,6 +7,7 @@ public class ProjectMonthlyExpenseCreateReqVO {
     private String expenseMonth;
     private String expenseType;
     private BigDecimal totalAmount;
+    private BigDecimal taxRate;
     private String requestId;
 }
 

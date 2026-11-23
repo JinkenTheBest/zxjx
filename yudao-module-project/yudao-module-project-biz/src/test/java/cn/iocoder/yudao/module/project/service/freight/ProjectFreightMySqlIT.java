@@ -90,11 +90,17 @@ class ProjectFreightMySqlIT extends BaseDbUnitTest {
         assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM project_cost_ledger WHERE tenant_id=? AND source_type='freight_allocation' AND source_document_id=?",Integer.class,TENANT,id));
         assertEquals(1L,service.page(new ProjectFreightPageReqVO()).getTotal());
     }
-    @Test void mismatchAndMissingAttachmentProduceNoFactOrCost() {
+    @Test void mismatchProducesNoFactOrCostAndMissingAttachmentIsAccepted() {
         assertThrows(ServiceException.class,()->service.create(request("bad","40","50"),USER,null));
-        ProjectFreightCreateReqVO req=request("missing","40","60"); req.setAttachmentUrls(Collections.emptyList());
-        assertThrows(ServiceException.class,()->service.create(req,USER,null));
         assertEquals(0,count("project_freight")); assertEquals(0,count("project_cost_ledger"));
+        ProjectFreightCreateReqVO req=request("missing","40","60"); req.setAttachmentUrls(null);
+        Long id=service.create(req,USER,null);
+        assertNotNull(id); assertEquals(1,count("project_freight")); assertEquals(2,count("project_cost_ledger"));
+        assertEquals(Collections.emptyList(),service.get(id).getAttachmentUrls());
+        req.setAttachmentUrls(Collections.emptyList());
+        assertEquals(id,service.create(req,USER,null));
+        assertEquals(1,count("project_freight")); assertEquals(2,count("project_cost_ledger"));
+        money("40",cost(A)); money("60",cost(B));
     }
     @Test void repeatedPayloadCreatesOnceAndChangedPayloadIsRejected() {
         Long id=service.create(request("retry","40","60"),USER,null);

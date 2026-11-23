@@ -25,7 +25,9 @@ public interface ProjectStockBatchFactsMapper {
     List<Long> selectBatchIds(@Param("tenantId") Long tenantId, @Param("warehouseId") Long warehouseId,
                              @Param("materialId") Long materialId, @Param("offset") long offset, @Param("size") int size);
 
-    @Select("SELECT id,tenant_id,deleted,material_id,project_id,warehouse_code,biz_type,biz_no,biz_id,biz_item_id,direction,reverse_flag,reverse_source_id,change_qty,unit_price,amount,creator,create_time FROM project_stock_ledger WHERE tenant_id=#{tenantId} AND id=#{id} AND deleted=0")
+    @Select("SELECT id,tenant_id,deleted,material_id,project_id,warehouse_code,biz_type,biz_no,biz_id,biz_item_id,"
+            + "direction,reverse_flag,reverse_source_id,change_qty,unit_price,amount,tax_rate,net_unit_price,net_amount,creator,create_time "
+            + "FROM project_stock_ledger WHERE tenant_id=#{tenantId} AND id=#{id} AND deleted=0")
     ProjectStockLedgerDO selectLedger(@Param("tenantId") Long tenantId, @Param("id") Long id);
 
     @Select("SELECT id,tenant_id FROM project_material WHERE tenant_id=#{tenantId} AND id=#{id} AND deleted=0")

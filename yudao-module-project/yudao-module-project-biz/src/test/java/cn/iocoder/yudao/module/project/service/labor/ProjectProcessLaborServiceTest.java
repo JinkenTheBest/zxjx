@@ -67,6 +67,30 @@ class ProjectProcessLaborServiceTest {
   verify(posting).post(argThat(p->p.getPersonId().equals(4L)&&p.getAmount().compareTo(new BigDecimal("300"))==0&&p.getOccurDate().equals(start.toLocalDate())&&p.getSourceType().equals("process_initial_labor")));
   verify(posting).post(argThat(p->p.getPersonId().equals(6L)&&p.getAmount().compareTo(new BigDecimal("100"))==0&&p.getOccurDate().equals(start.toLocalDate())&&p.getSourceType().equals("process_dispatch_labor")));
  }
+ @Test void taxedInitialAndIndependentAdditionalKeepRawFactsAndPostEffectiveValuesOnce(){
+  task.setInitialLaborAmount(new BigDecimal("113"));
+  task.setTaxRate(new BigDecimal("13"));
+  task.setNetInitialLaborAmount(new BigDecimal("100.00000000"));
+  LocalDate requested = LocalDate.of(2026,8,1);
+  LocalDateTime start = requested.plusDays(1).atStartOfDay();
+  BigDecimal gross = new BigDecimal("106");
+  BigDecimal rate = new BigDecimal("6");
+  service.preserveInitial(task);
+  service.recordAdditional(task,5L,6L,7L,"supplement","a",gross,rate,requested,"taxed",11L,requested);
+  assertTrue(service.isRetry(task,5L,6L,7L,"supplement","a",gross,new BigDecimal("6.000"),requested,"taxed",requested));
+  assertThrows(ServiceException.class,()->service.isRetry(task,5L,6L,7L,"supplement","a",gross,BigDecimal.ZERO,requested,"taxed",requested));
+  assertEquals(new BigDecimal("113"),rows.get(0).getAmount());
+  assertEquals(new BigDecimal("13"),rows.get(0).getTaxRate());
+  assertEquals(gross,rows.get(1).getAmount());
+  assertEquals(rate,rows.get(1).getTaxRate());
+  assertEquals(new BigDecimal("100.00000000"),rows.get(1).getNetAmount());
+  assertEquals(new BigDecimal("200.00000000"),rows.get(1).getTotalLaborAmount());
+  service.postAtStart(task,start);
+  service.postAtStart(task,start.plusDays(1));
+  verify(posting,times(2)).post(argThat(p->p.getAmount().compareTo(new BigDecimal("100"))==0
+   &&p.getOccurDate().equals(start.toLocalDate())));
+  verify(posting,times(2)).post(any());
+ }
  @Test void missingInitialSnapshotCannotInventZeroCostAtFirstStart(){
   task.setInitialLaborAmount(null);
   assertThrows(ServiceException.class,()->service.postAtStart(task,LocalDateTime.now()));

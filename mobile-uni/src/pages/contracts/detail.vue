@@ -18,6 +18,7 @@ import {
   type Contract
 } from '@/api/contracts'
 import { normalizeLongId } from '@/domain/longId'
+import { formatTaxTotal } from '@/domain/taxAmount'
 import { requireSession } from '@/platform/pageAccess'
 import { decidePermission } from '@/platform/permissions'
 
@@ -162,11 +163,12 @@ onShow(async () => { await load(); if (contract.value) await loadActionOptions()
       <view class="detail-card zx-card">
         <text class="detail-card__title">基本信息</text>
         <view class="detail-row"><text>客户</text><text>{{ contract.customerName || '未选择' }}</text></view>
+        <view class="detail-row"><text>合同金额（元）</text><text>{{ formatTaxTotal(contract.contractAmount) }}</text></view>
         <view class="detail-row"><text>创建时间</text><text>{{ formatTime(contract.createTime) }}</text></view>
         <view class="detail-row"><text>更新时间</text><text>{{ formatTime(contract.updateTime) }}</text></view>
         <view class="detail-row detail-row--block"><text>备注</text><text>{{ contract.remark || '—' }}</text></view>
       </view>
-      <view class="detail-card zx-card"><text class="detail-card__title">合同附件</text><AttachmentEditor :model-value="contract.attachmentUrls || []" disabled /></view>
+      <view class="detail-card zx-card"><text class="detail-card__title">合同附件</text><AttachmentEditor :model-value="contract.attachmentUrls || []" disabled utf8-text-preview allow-download /></view>
       <view v-if="customEntries.length" class="detail-card zx-card"><text class="detail-card__title">补充字段</text><view v-for="([key,value]) in customEntries" :key="key" class="detail-row"><text>{{ key }}</text><text>{{ value }}</text></view></view>
       <view class="detail-card zx-card">
         <view class="detail-card__head"><text class="detail-card__title">关联项目</text><text>{{ contract.projectIds.length }} 个</text></view>

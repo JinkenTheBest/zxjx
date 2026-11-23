@@ -30,5 +30,8 @@ public class ProjectStockBatchConsumptionDO extends ProjectCreateOnlyDO {
     private BigDecimal unitPrice;
     /** 4位数量与8位价格的完整乘积，汇总前不截为2位。 */
     private BigDecimal amount;
+    private BigDecimal taxRate;
+    private BigDecimal netUnitPrice;
+    private BigDecimal netAmount;
     private Integer priceVersion;
 }

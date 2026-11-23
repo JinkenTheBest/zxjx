@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import type { StockCostAdjustmentDetail } from '@/api/stockCostAdjustment'
 import { formatDate } from '@/domain/businessDisplay'
+import { formatTaxDetail } from '@/domain/taxAmount'
 import StockCostImpactRequisition from './StockCostImpactRequisition.vue'
 
 defineProps<{ detail: StockCostAdjustmentDetail }>()
@@ -23,8 +24,11 @@ const recordedVersion = (value: unknown): string => typeof value === 'number' &&
       <text class="cost-caption">{{ detail.materialName }} · {{ detail.warehouseName }}</text>
       <view class="cost-prices">
         <view><text>原入库单价（元）</text><text class="price-before">{{ detail.originalUnitPrice }}</text></view>
-        <view><text>{{ detail.status === 'posted' ? '本次入账单价（元）' : '申请调整单价（元）' }}</text><text class="price-after">{{ detail.targetUnitPrice }}</text></view>
+        <view><text>{{ detail.status === 'posted' ? '本次入账单价（元）' : '申请调整有效单价（元）' }}</text><text class="price-after">{{ detail.effectiveTargetUnitPrice }}</text></view>
       </view>
+      <view class="cost-fact"><text>本次正式含税单价</text><text>{{ formatTaxDetail(detail.targetUnitPrice) }}</text></view>
+      <view class="cost-fact"><text>本次税率</text><text>{{ formatTaxDetail(detail.taxRate, '%') }}</text></view>
+      <view class="cost-fact"><text>本次税后单价</text><text>{{ formatTaxDetail(detail.netTargetUnitPrice) }}</text></view>
       <text class="cost-note">整批调整 {{ detail.inboundQty }} {{ detail.unit }} · 当前库存 {{ detail.currentRemainingQty }} {{ detail.unit }}</text>
       <text class="cost-caption">调整原因</text><text class="cost-reason">{{ detail.reason }}</text>
       <button class="cost-fold" @click="factsOpen = !factsOpen">单据资料与价格信息 <text>{{ factsOpen ? '收起 −' : '展开 ＋' }}</text></button>
@@ -36,6 +40,9 @@ const recordedVersion = (value: unknown): string => typeof value === 'number' &&
       <view class="cost-fact"><text>原入库 / 调整数量</text><text>{{ detail.inboundQty }} {{ detail.unit }}</text></view>
       <view class="cost-fact"><text>当前库存数量</text><text>{{ detail.currentRemainingQty }} {{ detail.unit }}</text></view>
       <view class="cost-fact"><text>当前有效单价</text><text :class="detail.currentPriceVersion > 0 ? 'price-after' : 'price-before'">{{ detail.currentUnitPrice }} 元</text></view>
+      <view class="cost-fact"><text>当前含税单价</text><text>{{ formatTaxDetail(detail.currentGrossUnitPrice) }}</text></view>
+      <view class="cost-fact"><text>当前税率</text><text>{{ formatTaxDetail(detail.currentTaxRate, '%') }}</text></view>
+      <view class="cost-fact"><text>当前税后单价</text><text>{{ formatTaxDetail(detail.currentNetUnitPrice) }}</text></view>
       <view class="cost-fact"><text>当前价格版本</text><text>{{ detail.currentPriceVersion }}</text></view>
       <text class="cost-note">整批调价，原入库及领用数量保持不变。</text>
       </view>
@@ -58,10 +65,12 @@ const recordedVersion = (value: unknown): string => typeof value === 'number' &&
       <view class="cost-fact"><text>办理阶段</text><text>{{ detail.statusName }}</text></view>
       <view class="cost-fact"><text>核对轮次</text><text>{{ detail.checkRound }}</text></view>
       <view v-if="detail.checkedUnitPrice !== null" class="cost-fact"><text>核对单价</text><text>{{ detail.checkedUnitPrice }} 元</text></view>
+      <view v-if="detail.checkedUnitPrice !== null" class="cost-fact"><text>核对时价税</text><text>含税 {{ formatTaxDetail(detail.checkedGrossUnitPrice) }} · 税率 {{ formatTaxDetail(detail.checkedTaxRate, '%') }} · 税后 {{ formatTaxDetail(detail.checkedNetUnitPrice) }}</text></view>
       <view v-if="detail.checkerName" class="cost-fact"><text>仓库核对人</text><text>{{ detail.checkerName }}</text></view>
       <view v-if="detail.checkTime" class="cost-fact"><text>核对时间</text><text>{{ formatDate(detail.checkTime, true) }}</text></view>
       <template v-if="detail.status === 'posted'">
         <view class="cost-fact"><text>调整前单价</text><text class="price-before">{{ detail.beforeUnitPrice ?? '未记录' }} 元</text></view>
+        <view class="cost-fact"><text>调整前价税</text><text>含税 {{ formatTaxDetail(detail.beforeGrossUnitPrice) }} · 税率 {{ formatTaxDetail(detail.beforeTaxRate, '%') }} · 税后 {{ formatTaxDetail(detail.beforeNetUnitPrice) }}</text></view>
         <view class="cost-fact"><text>调整前 / 后金额</text><text>{{ detail.beforeAmount ?? '未记录' }} / {{ detail.afterAmount ?? '未记录' }} 元</text></view>
         <view class="cost-fact"><text>差异金额</text><text>{{ detail.differenceAmount ?? '未记录' }} 元</text></view>
         <view class="cost-fact"><text>入账时库存数量</text><text>{{ detail.remainingQty ?? '未记录' }}</text></view>
@@ -77,7 +86,10 @@ const recordedVersion = (value: unknown): string => typeof value === 'number' &&
       <button v-if="detail.vouchers.length" class="cost-expand" @click="vouchersOpen = !vouchersOpen">{{ vouchersOpen ? '收起' : '查看' }}计价记录（{{ detail.vouchers.length }}）</button>
       <template v-if="vouchersOpen"><view v-for="voucher in detail.vouchers" :key="voucher.id" class="cost-record">
         <text class="cost-caption">{{ voucher.voucherType === 'RED' ? '红字冲销' : '蓝字入账' }} · {{ voucher.voucherNo }}</text>
-        <text>数量 {{ voucher.quantity }} · 单价 {{ voucher.unitPrice }} 元</text><text>金额 {{ voucher.amount }} 元</text>
+        <text>数量 {{ voucher.quantity }} · 有效单价 {{ voucher.unitPrice }} 元</text><text>有效金额 {{ voucher.amount }} 元</text>
+        <text>含税单价 {{ formatTaxDetail(voucher.grossUnitPrice) }}</text>
+        <text>税率 {{ formatTaxDetail(voucher.taxRate, '%') }}</text>
+        <text>税后单价 {{ formatTaxDetail(voucher.netUnitPrice) }} · 税后金额 {{ formatTaxDetail(voucher.netAmount) }}</text>
       </view></template>
       <button v-if="detail.impacts.length" class="cost-expand" @click="impactsOpen = !impactsOpen">{{ impactsOpen ? '收起' : '查看' }}领料成本影响（{{ detail.impacts.length }}）</button>
       <template v-if="impactsOpen"><StockCostImpactRequisition v-for="impact in detail.impacts" :key="impact.id" :impact="impact" :estimated="false" /></template>

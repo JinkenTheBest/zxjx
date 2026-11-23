@@ -54,8 +54,8 @@ function fixture(api = {}) {
 
 test('金额以精确字符串校验，真实日期只能今天及以后', () => {
   const { module } = fixture()
-  for (const amount of ['0', '0.00', '9999999999999999.99']) assert.equal(module.validateReworkLabor(amount, today, today), '')
-  for (const amount of ['', '-1', '1e3', '1.001', '10000000000000000', '1.']) assert.match(module.validateReworkLabor(amount, today, today), /金额/)
+  for (const amount of ['0', '0.00', '9999999999999999.99999999']) assert.equal(module.validateReworkLabor(amount, today, today), '')
+  for (const amount of ['', '-1', '1e3', '1.000000001', '10000000000000000', '1.']) assert.match(module.validateReworkLabor(amount, today, today), /金额/)
   for (const date of ['', '2026-02-30', '2026-10-20', '2026-13-01']) assert.match(module.validateReworkLabor('1', date, today), /日期/)
   assert.equal(module.validateReworkLabor('1', '2026-11-01', today), '')
 })
@@ -158,7 +158,7 @@ test('冲突100可原样同键重试，主动放弃并重读120后才使用新�
   assert.equal(f.state.revisionForms[row.id].expectedAmount, '100.00')
   assert.equal(f.state.revisionForms[row.id].costAmount, '150.00')
   assert.equal(await f.state.rebaseRevision(row), true)
-  assert.deepEqual({ ...f.state.revisionForms[row.id] }, { costAmount: '120.00', feeDate: '2026-11-01', expectedAmount: '120.00', expectedFeeDate: '2026-11-01', reason: '' })
+  assert.deepEqual({ ...f.state.revisionForms[row.id] }, { costAmount: '120.00', taxRate: '0', taxRateLocked: false, feeDate: '2026-11-01', expectedAmount: '120.00', expectedFeeDate: '2026-11-01', reason: '' })
   Object.assign(f.state.revisionForms[row.id], { costAmount: '160.00', reason: '按最新工费核对' })
   assert.equal(await f.state.revise(row), true)
   assert.equal(attempts[2].data.expectedAmount, '120.00')
@@ -267,8 +267,8 @@ test('月度API使用移动端独立契约，ID保持字符串且不丢失精度
   } } })
   const api = load('api/quality.ts')
   assert.equal((await api.getReworkLaborPage({ id: record().id, pageNo: 1, pageSize: 10 })).list[0].id, labor().id)
-  assert.equal(await api.createReworkLabor(record().id, { costAmount: '9999999999999999.99', feeDate: today, requestId: 'create-1' }), '9007199254740995')
-  await api.reviseReworkLabor(labor().id, { costAmount: '1', feeDate: today, expectedAmount: '100.00', expectedFeeDate: today, requestId: 'revise-1', reason: '核对' })
+  assert.equal(await api.createReworkLabor(record().id, { costAmount: '9999999999999999.99', taxRate: '0', feeDate: today, requestId: 'create-1' }), '9007199254740995')
+  await api.reviseReworkLabor(labor().id, { costAmount: '1', taxRate: '0', feeDate: today, expectedAmount: '100.00', expectedFeeDate: today, requestId: 'revise-1', reason: '核对' })
   assert.deepEqual(calls.map(({ url, method = 'GET', query }) => ({ url, method, query })), [
     { url: '/project/mobile/rework-record/labor/page', method: 'GET', query: { id: record().id, pageNo: 1, pageSize: 10 } },
     { url: '/project/mobile/rework-record/labor/create', method: 'POST', query: { id: record().id } },
@@ -432,7 +432,11 @@ function mountHost(component, props) {
     insert(node, parent, anchor = null) { if (node.parent) this.remove(node); node.parent = parent; const at = parent.children.indexOf(anchor); parent.children.splice(at < 0 ? parent.children.length : at, 0, node) },
     remove(node) { if (node.parent) node.parent.children.splice(node.parent.children.indexOf(node), 1); node.parent = null },
     setText(node, text) { node.text = text }, setElementText(node, text) { node.text = text; node.children = [] },
-    patchProp(node, key, _previous, next) { node.props[key] = next }, parentNode: (node) => node.parent,
+    patchProp(node, key, _previous, next) {
+      node.props[key] = next
+      if (key === 'value') node.value = next
+      if (key === 'onInput') node.listeners.input = next
+    }, parentNode: (node) => node.parent,
     nextSibling: (node) => node.parent?.children[node.parent.children.indexOf(node) + 1] || null
   })
   const host = makeNode('root')
@@ -441,7 +445,7 @@ function mountHost(component, props) {
   return { host, app }
 }
 const flush = async () => { await new Promise(setImmediate); await vue.nextTick() }
-const inputValue = async (node, value) => { node.value = value; node.listeners.input({ target: node }); await vue.nextTick() }
+const inputValue = async (node, value) => { node.value = value; node.listeners.input({ target: node, detail: { value } }); await vue.nextTick() }
 
 test('日期确认点击不冒泡触发父label清空按钮，跨日后仍保留新日期', async () => {
   const load = loader({ '@dcloudio/uni-app': { onHide() {} } }, true)
@@ -601,7 +605,7 @@ test('真实Vue已开新增及更正表单转作废后隐藏写入口，捕获�
     await vue.nextTick()
     await inputValue(findNodes(host, (node) => node.type === 'input')[0], '150.00')
     await inputValue(findNodes(host, (node) => node.type === 'textarea')[0], '核对')
-    await inputValue(findNodes(host, (node) => node.type === 'input')[1], '10.00')
+    await inputValue(findNodes(host, (node) => node.type === 'input' && node.props['aria-label'] === '含税工费（元）*')[1], '10.00')
     const oldCreate = button('上报实际工费').props.onClick
     const oldRevise = button('确认更正').props.onClick
     const oldRebase = button('放弃本次更正，按最新值重新填写').props.onClick

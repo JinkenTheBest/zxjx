@@ -42,7 +42,13 @@ public class ProjectStockBatchDO extends TenantBaseDO {
     private BigDecimal inboundQty;
     private BigDecimal remainingQty;
     private BigDecimal originalUnitPrice;
+    private BigDecimal originalTaxRate;
+    private BigDecimal originalNetUnitPrice;
     private BigDecimal effectiveUnitPrice;
+    private BigDecimal effectiveGrossUnitPrice;
+    private BigDecimal effectiveTaxRate;
+    private BigDecimal effectiveNetUnitPrice;
+    private Long effectiveAdjustmentId;
     /** 原始价格版本为0。 */
     private Integer priceVersion;
 }

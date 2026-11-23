@@ -7,6 +7,11 @@
       </el-form-item>
       <el-form-item v-for="field in quickFields" :key="field.value" :label="field.label" :class="{ 'is-date': field.type === 'date' }">
         <el-date-picker v-if="field.type === 'date'" :model-value="quickValue(field)" type="daterange" value-format="YYYY-MM-DD" range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期" @update:model-value="updateQuickValue(field, $event)" />
+        <el-select v-else-if="searchableFields.includes(field.value)" :model-value="quickValue(field)" clearable filterable :loading="optionsLoading" :placeholder="`请选择或搜索${field.label}`" @visible-change="loadOptions" @update:model-value="updateQuickValue(field, $event)">
+          <el-option v-for="option in optionsFor(field.value)" :key="option" :label="option" :value="option" />
+          <template #empty>{{ optionsLoading ? '正在加载筛选选项' : optionsError || '没有匹配的选项' }}</template>
+          <template v-if="optionsError" #footer><el-button link type="danger" @click="loadOptions(true)">重新加载筛选选项</el-button></template>
+        </el-select>
         <el-select v-else-if="businessOptions(field.value).length" :model-value="quickValue(field)" clearable filterable allow-create default-first-option placeholder="全部类型" @update:model-value="updateQuickValue(field, $event)">
           <el-option v-for="option in businessOptions(field.value)" :key="option.value" :label="option.label" :value="option.value" />
         </el-select>
@@ -64,7 +69,8 @@
 
 <script lang="ts" setup>
 import ProjectSelect from '@/components/ProjectSelect/index.vue'
-import { REPORT_FIELD_CODES } from './reportRequest.mjs'
+import { ProjectReportApi } from '@/api/project/report'
+import { buildReportQueryRequest, REPORT_FIELD_CODES } from './reportRequest.mjs'
 import { REPORT_CATALOG } from './reportCatalog.mjs'
 import { costTypeOptions, costSourceOptions } from '@/views/project/shared/businessDisplay'
 
@@ -72,13 +78,51 @@ interface FieldOption { value: string; label: string; type?: string }
 interface FilterDraft { fieldCode: string; operator: string; value: any }
 interface SortDraft { fieldCode: string; order: 'asc' | 'desc' }
 
-const props = defineProps<{ report?: { code: string; name: string; description: string; cutoffDate?: boolean; monthRange?: boolean }; fields: FieldOption[]; groupFields: FieldOption[] }>()
+const props = defineProps<{ report?: { code: string; reportCode: string; name: string; description: string; cutoffDate?: boolean; monthRange?: boolean }; fields: FieldOption[]; groupFields: FieldOption[] }>()
 defineEmits<{ run: [] }>()
 const filters = defineModel<FilterDraft[]>('filters', { required: true })
 const groupBy = defineModel<string[]>('groupBy', { required: true })
 const sorts = defineModel<SortDraft[]>('sorts', { required: true })
 const cutoffDate = defineModel<string>('cutoffDate', { default: '' })
 const monthRange = defineModel<string[]>('monthRange', { default: () => [] })
+const searchableFields = ['project_name', 'material_code', 'material_name']
+const optionRows = ref<Record<string, unknown>[]>([])
+const optionsLoading = ref(false)
+const optionsError = ref('')
+const optionsLoaded = ref(false)
+let optionsSequence = 0
+const optionsFor = (field: string) => [...new Set(optionRows.value
+  .map(row => row[field])
+  .filter((value): value is string => typeof value === 'string' && value.trim().length > 0))]
+const loadOptions = async (visible: boolean) => {
+  if (!visible || optionsLoading.value || (optionsLoaded.value && !optionsError.value) || !props.report?.reportCode) return
+  const sequence = ++optionsSequence
+  optionsLoading.value = true
+  optionsError.value = ''
+  try {
+    const data = await ProjectReportApi.queryReport(buildReportQueryRequest({
+      reportCode: props.report.reportCode,
+      asOfDate: props.report.cutoffDate ? cutoffDate.value : undefined
+    }))
+    if (sequence !== optionsSequence) return
+    optionRows.value = [...(data.rows || []), ...(data.sections || []).flatMap(section => section.rows || [])]
+    optionsLoaded.value = true
+  } catch (error) {
+    if (sequence !== optionsSequence) return
+    optionsError.value = '筛选选项加载失败'
+    console.error('报表筛选选项加载失败', error)
+  } finally {
+    if (sequence === optionsSequence) optionsLoading.value = false
+  }
+}
+watch(cutoffDate, () => {
+  if (!props.report?.cutoffDate) return
+  optionsSequence++
+  optionRows.value = []
+  optionsLoaded.value = false
+  optionsLoading.value = false
+  optionsError.value = ''
+})
 const businessOptions = (field: string) => field === 'cost_type' ? costTypeOptions : field === 'source_type' ? costSourceOptions : []
 const sortFields = computed(() => {
   const options = new Map<string, FieldOption>(props.fields.map(field => [field.value, field]))
@@ -103,7 +147,7 @@ const quickFields = computed(() => props.fields.filter((field) =>
   REPORT_FIELD_CODES.includes(field.value) && field.type !== 'number' &&
   !['dimension', 'metric_name', 'warning_reason'].includes(field.value)
 ).slice(0, 4))
-const quickOperator = (field: FieldOption) => field.type === 'date' ? 'between' : field.type === 'enum' ? 'eq' : 'contains'
+const quickOperator = (field: FieldOption) => field.type === 'date' ? 'between' : field.type === 'enum' || searchableFields.includes(field.value) ? 'eq' : 'contains'
 const quickValue = (field: FieldOption) => filters.value.find((filter) => filter.fieldCode === field.value && filter.operator === quickOperator(field))?.value
 const updateQuickValue = (field: FieldOption, value: unknown) => {
   const operator = quickOperator(field)

@@ -1,25 +1,26 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ProjectReworkRecordApi, type ProjectReworkRecordVO, type ProjectReworkLaborVO,
   type ProjectReworkLaborCreateReqVO, type ProjectReworkLaborReviseReqVO } from '@/api/project/quality/reworkRecord'
-import { today, validFeeDate } from './useReworkCostForm'
+import { formatTaxMoney, taxRateText } from '@/views/project/shared/taxMoney'
+import { today, validateReworkFee } from './useReworkCostForm'
 
 const failureText = (failure: unknown, node: string) => {
   const message = (failure as { message?: unknown })?.message
   return typeof message === 'string' && message.startsWith('返工工费') && message.length < 180
     && !/[\r\n]|Exception|SQL|stack/i.test(message) ? message : `${node}失败，请核对后重试`
 }
-const validateFee = (amount: string, date: string, node: string) => {
-  if (!/^\d{1,16}(\.\d{1,2})?$/.test(amount)) return `${node}失败：金额必须非负，最多16位整数和2位小数`
-  if (!validFeeDate(date)) return `${node}失败：费用日期只能选择今天及以后`
-  return ''
-}
-
 export function useReworkLabor(record: () => ProjectReworkRecordVO, hasPermission: () => boolean, onSaved: () => void) {
   const rows = ref<ProjectReworkLaborVO[]>([]), page = ref(1), total = ref(0), loading = ref(false), error = ref(''), notice = ref('')
   const createOpen = ref(false), creating = ref(false), createError = ref('')
-  const createForm = reactive({ costAmount: '', feeDate: today(), remark: '' })
+  const createForm = reactive({ costAmount: '', taxRate: '0', feeDate: today(), remark: '' })
   const revisionTarget = ref<ProjectReworkLaborVO>(), revising = ref(false), reviseError = ref('')
-  const reviseForm = reactive({ costAmount: '', feeDate: today(), reason: '' })
+  const reviseForm = reactive({ costAmount: '', taxRate: '0', feeDate: today(), reason: '' })
+  const resetReviseForm = (row: ProjectReworkLaborVO) => Object.assign(reviseForm, {
+    costAmount: formatTaxMoney(row.originalCostAmount ?? row.costAmount),
+    taxRate: taxRateText(row.taxRate),
+    feeDate: row.feeDate,
+    reason: ''
+  })
   const readOnly = computed(() => record().status === 'voided')
   const canAdd = computed(() => hasPermission() && !readOnly.value && ['pending_rectification', 'rectifying'].includes(record().status) && !loading.value && !error.value)
   const canRevise = computed(() => hasPermission() && !readOnly.value)
@@ -44,7 +45,7 @@ export function useReworkLabor(record: () => ProjectReworkRecordVO, hasPermissio
   const openCreate = () => {
     if (!canAdd.value || creating.value || revising.value) return
     if (!createError.value) {
-      Object.assign(createForm, { costAmount: '', feeDate: today(), remark: '' })
+      Object.assign(createForm, { costAmount: '', taxRate: '0', feeDate: today(), remark: '' })
       createRequest = undefined
     }
     notice.value = ''; createOpen.value = true
@@ -53,11 +54,11 @@ export function useReworkLabor(record: () => ProjectReworkRecordVO, hasPermissio
   const create = async () => {
     if (creating.value || revising.value || !createOpen.value) return
     if (!canAdd.value) { createError.value = '返工工费上报失败：仅有修改权限的待整改或整改中记录可以新增工费'; return }
-    const costAmount = createForm.costAmount.trim(), remark = createForm.remark.trim()
-    createError.value = validateFee(costAmount, createForm.feeDate, '返工工费上报')
+    const costAmount = createForm.costAmount.trim(), taxRate = createForm.taxRate.trim() || '0', remark = createForm.remark.trim()
+    createError.value = validateReworkFee(costAmount, taxRate, createForm.feeDate, '返工工费上报')
     if (createError.value) return
     if (remark.length > 500) { createError.value = '返工工费上报失败：备注最多500字'; return }
-    const id = String(record().id), content = { costAmount, feeDate: createForm.feeDate, remark }
+    const id = String(record().id), content = { costAmount, taxRate, feeDate: createForm.feeDate, remark }
     const signature = JSON.stringify({ id, ...content })
     if (createRequest?.signature !== signature) createRequest = { signature, payload: { ...content, requestId: crypto.randomUUID() } }
     creating.value = true
@@ -75,7 +76,7 @@ export function useReworkLabor(record: () => ProjectReworkRecordVO, hasPermissio
     if (!canRevise.value || creating.value || revising.value) return
     if (!reviseError.value || String(revisionDraft?.id) !== String(row.id)) {
       revisionDraft = { ...row }; revisionRequest = undefined; reviseError.value = ''
-      Object.assign(reviseForm, { costAmount: String(row.costAmount), feeDate: row.feeDate, reason: '' })
+      resetReviseForm(row)
     }
     revisionTarget.value = { ...revisionDraft! }; notice.value = ''
   }
@@ -90,18 +91,18 @@ export function useReworkLabor(record: () => ProjectReworkRecordVO, hasPermissio
     const latest = rows.value.find(row => String(row.id) === id)
     if (!latest) { reviseError.value = '返工工费更正重填失败：本笔工费不在当前页，请查询所在页后重试'; return }
     revisionDraft = { ...latest }; revisionTarget.value = { ...latest }; revisionRequest = undefined; reviseError.value = ''
-    Object.assign(reviseForm, { costAmount: String(latest.costAmount), feeDate: latest.feeDate, reason: '' })
+    resetReviseForm(latest)
     notice.value = '已按最新工费重新填写，请核对金额、日期及更正原因'
   }
   const revise = async () => {
     if (revising.value || creating.value || loading.value || !revisionTarget.value) return
     if (!canRevise.value) { reviseError.value = readOnly.value ? '返工工费更正失败：已作废返工仅可查看' : '返工工费更正失败：没有返工修改权限'; return }
-    const costAmount = reviseForm.costAmount.trim(), reason = reviseForm.reason.trim()
-    reviseError.value = validateFee(costAmount, reviseForm.feeDate, '返工工费更正')
+    const costAmount = reviseForm.costAmount.trim(), taxRate = reviseForm.taxRate.trim() || '0', reason = reviseForm.reason.trim()
+    reviseError.value = validateReworkFee(costAmount, taxRate, reviseForm.feeDate, '返工工费更正')
     if (reviseError.value) return
     if (!reason || reason.length > 500) { reviseError.value = '返工工费更正失败：请填写更正原因，最多500字'; return }
     const parentId = String(record().id), target = revisionTarget.value
-    const content = { costAmount, feeDate: reviseForm.feeDate, expectedAmount: String(target.costAmount), expectedFeeDate: target.feeDate, reason }
+    const content = { costAmount, taxRate, feeDate: reviseForm.feeDate, expectedAmount: String(target.costAmount), expectedFeeDate: target.feeDate, reason }
     const signature = JSON.stringify({ id: String(target.id), ...content })
     if (revisionRequest?.signature !== signature) revisionRequest = { signature, payload: { ...content, requestId: crypto.randomUUID() } }
     revising.value = true

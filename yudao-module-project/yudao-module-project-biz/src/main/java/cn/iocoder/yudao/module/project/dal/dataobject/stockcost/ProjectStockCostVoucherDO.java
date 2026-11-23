@@ -33,6 +33,10 @@ public class ProjectStockCostVoucherDO extends ProjectCreateOnlyDO {
     private BigDecimal unitPrice;
     /** 带符号完整乘积quantity×unitPrice。 */
     private BigDecimal amount;
+    private BigDecimal grossUnitPrice;
+    private BigDecimal taxRate;
+    private BigDecimal netUnitPrice;
+    private BigDecimal netAmount;
     private Long operatorUserId;
     private LocalDateTime operateTime;
 }

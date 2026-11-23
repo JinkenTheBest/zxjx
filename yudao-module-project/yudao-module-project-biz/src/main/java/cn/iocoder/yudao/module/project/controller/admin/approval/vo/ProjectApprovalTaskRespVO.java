@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.project.controller.admin.approval.vo;
 
+import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
@@ -89,5 +92,44 @@ public class ProjectApprovalTaskRespVO implements cn.iocoder.yudao.module.projec
 
     @Schema(description = "Cost amount")
     private BigDecimal amount;
+
+    @Schema(description = "含税申请金额，仅业务审批详情返回")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal grossAmount;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal taxRate;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal netAmount;
+
+    @Schema(description = "含税计划预算，仅计划审批详情返回")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal budget;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal budgetTaxRate;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal netBudget;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal effectiveBudget;
+
+    public String getAmountText() {
+        return amount == null ? null : amount.toPlainString();
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getBudgetText() {
+        return budget == null ? null : budget.toPlainString();
+    }
 
 }

@@ -4,7 +4,7 @@
     <el-alert v-if="error" :title="error" :closable="false" type="error" show-icon />
     <el-alert v-if="taskExpired" title="审批任务已失效，正在读取最新状态…" :closable="false" type="info" show-icon />
     <template v-else-if="canApprove || canReject">
-      <el-input v-model="reason" type="textarea" :rows="2" :maxlength="500" show-word-limit :disabled="busy" placeholder="请输入办理意见；拒绝时必填" />
+      <el-input v-model="reason" type="textarea" :rows="2" :maxlength="500" show-word-limit :disabled="busy" :placeholder="requiresReason ? '请输入办理意见（通过或拒绝时必填）' : '请输入办理意见（拒绝时必填）'" />
       <div v-if="requiresSignature" class="stock-cost-actions__signature">
         <el-button :disabled="busy" plain @click="openSignature">签名</el-button>
         <el-image v-if="signature" :src="signature" fit="contain" class="stock-cost-actions__image" />
@@ -33,7 +33,7 @@ import SignDialog from '@/views/bpm/processInstance/detail/SignDialog.vue'
 import UserSelectForm from '@/components/UserSelectForm/index.vue'
 import { normalizeWarehouseId } from '@/api/project/warehouse'
 import { CandidateStrategy } from '@/components/SimpleProcessDesignerV2/src/consts'
-import { formatCostPrice, stockCostError } from './stockCostAdjustmentDisplay'
+import { formatCostPrice, formatTargetUnitPrice, stockCostError } from './stockCostAdjustmentDisplay'
 
 const TASK_NOT_EXISTS = 1009005002
 const PROCESS_INSTANCE_NOT_EXISTS = 1009004000
@@ -63,6 +63,7 @@ const contextKey = computed(() => props.detail.id + ':' + (currentTask.value?.ta
 const canApprove = computed(() => !taskExpired.value && props.active !== false && hasStagePermission.value && currentTask.value?.canApprove === true)
 const canReject = computed(() => !taskExpired.value && props.active !== false && hasStagePermission.value && currentTask.value?.canReject === true)
 const approvalInfo = computed(() => preview.value?.approvalDetail || props.detail.approvalDetail)
+const requiresReason = computed(() => approvalInfo.value?.todoTask?.reasonRequire === true)
 const requiresSignature = computed(() => approvalInfo.value?.todoTask?.signEnable === true)
 const selectionNodes = computed(() => (preview.value?.nextApprovalNodes || []).filter(node =>
   node.candidateStrategy === CandidateStrategy.APPROVE_USER_SELECT ||
@@ -121,7 +122,7 @@ const runAction = async (kind: 'approve' | 'reject') => {
   const task = currentTask.value
   if (!task) return
   const text = reason.value.trim()
-  if (text.length > 500 || (kind === 'reject' && !text) || (approvalInfo.value?.todoTask?.reasonRequire === true && !text)) {
+  if (text.length > 500 || ((kind === 'reject' || requiresReason.value) && !text)) {
     error.value = '成本调整办理失败：请填写不超过500字的办理意见'
     return
   }
@@ -151,8 +152,8 @@ const runAction = async (kind: 'approve' | 'reject') => {
       error.value = '成本调整办理失败：请先完成当前节点要求的签名'
       return
     }
-    if (kind === 'approve' && approvalInfo.value?.todoTask?.reasonRequire === true && !text) { error.value = '成本调整办理失败：请填写当前节点要求的办理意见'; return }
-    const priceNote = kind === 'approve' && preview.value ? '当前批次单价为' + formatCostPrice(preview.value.currentUnitPrice) + '，正式单价为' + formatCostPrice(props.detail.targetUnitPrice) + '。' : ''
+    if (kind === 'approve' && requiresReason.value && !text) { error.value = '成本调整办理失败：请填写当前节点要求的办理意见'; return }
+    const priceNote = kind === 'approve' && preview.value ? '当前批次有效单价为' + formatCostPrice(preview.value.currentUnitPrice) + '，本单有效单价为' + formatTargetUnitPrice(preview.value) + '。' : ''
     const confirmed = await confirmProjectAction(content => message.confirm(content), priceNote + '确认' + (kind === 'reject' ? '拒绝' : props.detail.status === 'warehouse_pending' ? '核对通过' : '审核入账') + '成本调整单【' + props.detail.adjustmentNo + '】吗？')
     if (!confirmed || !current(token, key) || !(kind === 'approve' ? canApprove.value : canReject.value)) return
     const data: StockCostAdjustmentActionRequest = { adjustmentId: props.detail.id, taskId: task.taskId, reason: text }

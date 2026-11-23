@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.project.service.cost;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import lombok.extern.slf4j.Slf4j;
 import java.math.BigDecimal;
 import java.util.Collections;
@@ -70,7 +71,8 @@ final class ProjectCostFactPolicy {
     static boolean fitsLedgerAmount(BigDecimal amount) {
         if (amount == null) return false;
         BigDecimal normalized = amount.stripTrailingZeros();
-        return normalized.scale() <= 2 && normalized.precision() - normalized.scale() <= 16;
+        return normalized.scale() <= ProjectTaxMoney.DETAIL_SCALE
+                && normalized.precision() - normalized.scale() <= 16;
     }
 
     private static ServiceException invalid(String reason) {

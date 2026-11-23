@@ -63,7 +63,7 @@
       </div>
     </ContentWrap>
 
-    <Dialog v-model="formVisible" :title="formMode === 'create' ? '新建工序模板' : '编辑工序模板'" width="min(1100px, calc(100vw - 32px))">
+    <Dialog v-model="formVisible" :title="formMode === 'create' ? '新建工序模板' : '编辑工序模板'" width="min(960px, calc(100vw - 32px))" scroll max-height="min(65dvh, 680px)">
       <el-form ref="formRef" v-loading="formLoading" :model="formData" :rules="formRules" label-position="top">
         <div class="process-template-form-grid">
           <el-form-item label="模板编码" prop="templateCode">
@@ -82,22 +82,28 @@
 
         <section class="process-template-items">
           <header><div><h3>工序明细</h3><p>工费是整道总额，不乘产量；日期为具体计划日期，生成后冻结。</p></div><el-button plain type="primary" @click="addItem"><Icon class="mr-5px" icon="ep:plus" />新增工序</el-button></header>
-          <div class="process-template-table-shell">
-            <el-table :data="formData.items" empty-text="请新增工序">
-              <el-table-column label="工序编码" min-width="150" show-overflow-tooltip><template #default="{ row }"><el-input v-model="row.processCode" maxlength="64" /></template></el-table-column>
-              <el-table-column label="工序名称" min-width="170"><template #default="{ row }"><el-input v-model="row.processName" maxlength="100" /></template></el-table-column>
-              <el-table-column label="初始总工费（元）" min-width="175"><template #default="{ row }"><el-input v-model="row.initialLaborAmount" inputmode="decimal" placeholder="整道费用，可为0" /></template></el-table-column>
-              <el-table-column label="目标产出数量" min-width="160"><template #default="{ row }"><el-input v-model="row.targetQty" inputmode="decimal" placeholder="须大于0" /></template></el-table-column>
-              <el-table-column label="计划开始日期" min-width="185"><template #default="{ row }"><el-date-picker v-model="row.planStartDate" type="date" value-format="YYYY-MM-DD" class="!w-full" /></template></el-table-column>
-              <el-table-column label="计划结束日期" min-width="185"><template #default="{ row }"><el-date-picker v-model="row.planFinishDate" type="date" value-format="YYYY-MM-DD" class="!w-full" /></template></el-table-column>
-              <el-table-column label="默认部门" min-width="170"><template #default="{ row }"><el-select v-model="row.defaultOwnerDeptId" clearable filterable placeholder="请选择部门"><el-option v-for="dept in deptOptions" :key="dept.id" :label="dept.name" :value="String(dept.id)" /></el-select></template></el-table-column>
-              <el-table-column label="默认负责人" min-width="170"><template #default="{ row }"><el-select v-model="row.defaultOwnerUserId" clearable filterable placeholder="请选择负责人"><el-option v-for="user in userOptions" :key="user.id" :label="user.nickname || user.username" :value="String(user.id)" /></el-select></template></el-table-column>
-              <el-table-column label="备注" min-width="160"><template #default="{ row }"><el-input v-model="row.remark" maxlength="200" /></template></el-table-column>
-              <el-table-column align="center" fixed="right" label="操作" width="80"><template #default="{ $index }"><el-button link type="danger" @click="removeItem($index)">删除</el-button></template></el-table-column>
-            </el-table>
-          </div>
+          <p v-if="!formData.items.length">请新增工序</p>
+          <fieldset v-for="(row, index) in formData.items" :key="row.sortNo" class="process-template-item">
+            <legend>第 {{ index + 1 }} 道工序</legend>
+            <div class="process-template-item-grid">
+              <el-form-item label="工序编码"><el-input v-model="row.processCode" maxlength="64" /></el-form-item>
+              <el-form-item label="工序名称"><el-input v-model="row.processName" maxlength="100" /></el-form-item>
+              <el-form-item label="目标产出数量"><el-input v-model="row.targetQty" inputmode="decimal" placeholder="须大于0" /></el-form-item>
+              <TaxMoneyFields v-model:tax-rate="row.taxRate" :amount="row.initialLaborAmount" net-label="税后工费（元）">
+                <el-form-item label="含税原工费（元）">
+                  <el-input v-model="row.initialLaborAmount" inputmode="decimal" maxlength="19" placeholder="整道费用，可为0" />
+                </el-form-item>
+              </TaxMoneyFields>
+              <el-form-item label="计划开始日期"><el-date-picker v-model="row.planStartDate" type="date" value-format="YYYY-MM-DD" class="!w-full" /></el-form-item>
+              <el-form-item label="计划结束日期"><el-date-picker v-model="row.planFinishDate" type="date" value-format="YYYY-MM-DD" class="!w-full" /></el-form-item>
+              <el-form-item label="默认部门"><el-select v-model="row.defaultOwnerDeptId" clearable filterable placeholder="请选择部门"><el-option v-for="dept in deptOptions" :key="dept.id" :label="dept.name" :value="String(dept.id)" /></el-select></el-form-item>
+              <el-form-item label="默认负责人"><el-select v-model="row.defaultOwnerUserId" clearable filterable placeholder="请选择负责人"><el-option v-for="user in userOptions" :key="user.id" :label="user.nickname || user.username" :value="String(user.id)" /></el-select></el-form-item>
+              <el-form-item label="备注"><el-input v-model="row.remark" maxlength="200" /></el-form-item>
+            </div>
+            <el-button link type="danger" @click="removeItem(index)">删除工序</el-button>
+          </fieldset>
         </section>
-        <el-alert v-if="formErrorMessage" :closable="false" class="mt-16px" :title="formErrorMessage" show-icon type="error" />
+        <p v-if="formErrorMessage" class="process-template-form-error" role="alert">{{ formErrorMessage }}</p>
       </el-form>
       <template #footer><el-button :disabled="submitLoading" @click="formVisible = false">取消</el-button><el-button :loading="submitLoading" type="primary" @click="submitForm">保存模板</el-button></template>
     </Dialog>
@@ -117,6 +123,8 @@ import {
 import * as DeptApi from '@/api/system/dept'
 import * as UserApi from '@/api/system/user'
 import { checkPermi } from '@/utils/permission'
+import TaxMoneyFields from '@/views/project/shared/TaxMoneyFields.vue'
+import { taxRateError, taxRateText } from '@/views/project/shared/taxMoney'
 
 defineOptions({ name: 'ProjectProcessTemplate' })
 
@@ -147,15 +155,17 @@ const getList = async () => {
 const handleQuery = () => { queryParams.pageNo = 1; void getList() }
 const resetQuery = () => { queryFormRef.value?.resetFields(); handleQuery() }
 
-const createItem = (sortNo: number): ProjectProcessTemplateItemVO => ({ processCode: '', processName: '', sortNo, weightPercent: '0', initialLaborAmount: '', targetQty: '', planStartDate: '', planFinishDate: '' })
-const createFormData = (): ProjectProcessTemplateSaveReqVO => ({ templateCode: '', templateName: '', enabled: true, remark: '', items: [createItem(1)] })
+type TemplateFormItem = ProjectProcessTemplateItemVO & { taxRate: string }
+type TemplateForm = Omit<ProjectProcessTemplateSaveReqVO, 'items'> & { items: TemplateFormItem[] }
+const createItem = (sortNo: number): TemplateFormItem => ({ processCode: '', processName: '', sortNo, weightPercent: '0', initialLaborAmount: '', taxRate: '0', targetQty: '', planStartDate: '', planFinishDate: '' })
+const createFormData = (): TemplateForm => ({ templateCode: '', templateName: '', enabled: true, remark: '', items: [createItem(1)] })
 const formVisible = ref(false)
 const formLoading = ref(false)
 const submitLoading = ref(false)
 const formErrorMessage = ref('')
 const formMode = ref<'create' | 'update'>('create')
 const formRef = ref<FormInstance>()
-const formData = ref<ProjectProcessTemplateSaveReqVO>(createFormData())
+const formData = ref<TemplateForm>(createFormData())
 const formRules = reactive<FormRules>({
   templateCode: [{ required: true, message: '请输入模板编码', trigger: 'blur' }],
   templateName: [{ required: true, message: '请输入模板名称', trigger: 'blur' }]
@@ -192,6 +202,7 @@ const openForm = async (mode: 'create' | 'update', id?: string) => {
           defaultOwnerUserId: item.defaultOwnerUserId == null ? undefined : String(item.defaultOwnerUserId),
           weightPercent: String(item.weightPercent),
           initialLaborAmount: item.initialLaborAmount == null ? '' : String(item.initialLaborAmount),
+          taxRate: taxRateText(item.taxRate),
           targetQty: item.targetQty == null ? '' : String(item.targetQty)
         }))
       }
@@ -202,14 +213,14 @@ const openForm = async (mode: 'create' | 'update', id?: string) => {
     }
   }
 }
-const addItem = () => formData.value.items.push(createItem(formData.value.items.length + 1))
+const addItem = () => formData.value.items.push(createItem(Math.max(0, ...formData.value.items.map(item => item.sortNo)) + 1))
 const removeItem = (index: number) => formData.value.items.splice(index, 1)
 const validateItems = () => {
   if (!formData.value.items.length) return '请至少新增一条工序'
   const invalid = formData.value.items.some((item) => !item.processCode.trim() || !item.processName.trim())
   if (invalid) return '请填写每条工序的编码和名称'
   for (const [index, item] of formData.value.items.entries()) {
-    const error = validateTemplatePlan(item)
+    const error = validateTemplatePlan(item) || taxRateError(item.taxRate)
     if (error) return `工序模板第${index + 1}行：${error}`
   }
   return ''
@@ -223,7 +234,14 @@ const submitForm = async () => {
   try {
     const data: ProjectProcessTemplateSaveReqVO = {
       ...formData.value,
-      items: formData.value.items.map((item, index) => ({ ...item, sortNo: index + 1, weightPercent: String(item.weightPercent ?? '0'), initialLaborAmount: item.initialLaborAmount == null ? '' : String(item.initialLaborAmount), targetQty: item.targetQty == null ? '' : String(item.targetQty) }))
+      items: formData.value.items.map((item, index) => ({
+        ...item,
+        sortNo: index + 1,
+        weightPercent: String(item.weightPercent ?? '0'),
+        initialLaborAmount: item.initialLaborAmount == null ? '' : String(item.initialLaborAmount),
+        taxRate: item.taxRate.trim() || '0',
+        targetQty: item.targetQty == null ? '' : String(item.targetQty)
+      }))
     }
     if (formMode.value === 'create') await ProjectProcessTemplateApi.createProcessTemplate(data)
     else await ProjectProcessTemplateApi.updateProcessTemplate(data)
@@ -268,11 +286,14 @@ onMounted(getList)
 .process-template-pagination { display: flex; justify-content: flex-end; padding: 14px 18px; border-top: 1px solid #edf1f6; }
 .process-template-form-grid { display: grid; grid-template-columns: 1fr 1fr 160px; gap: 18px; }
 .process-template-items { margin-top: 8px; padding: 18px; border: 1px solid #dbe5f0; border-radius: 14px; background: #f9fbfe; }
-.process-template-items header { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 14px; }
+.process-template-items header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .process-template-items h3 { margin: 0; }
 .process-template-items p { margin: 4px 0 0; color: #718096; }
-.process-template-table-shell { overflow-x: auto; }
-.process-template-table-shell :deep(.el-table) { min-width: 850px; }
-.process-template-table-shell :deep(.el-input-number) { width: 100%; }
+.process-template-item { min-inline-size: 0; margin: 0; padding: 12px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); }
+.process-template-item + .process-template-item { margin-top: 12px; }
+.process-template-item legend { padding: 0 4px; color: var(--ui-navy-900); font-weight: 600; }
+.process-template-item-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); column-gap: 12px; }
+.process-template-item-grid > :deep(.el-form-item) { min-width: 0; }
+.process-template-form-error { margin: 12px 0 0; color: var(--el-color-danger); overflow-wrap: anywhere; }
 @media (max-width: 900px) { .process-template-page { padding: 0 0 24px; } .process-template-hero { align-items: flex-start; flex-direction: column; } .process-template-form-grid { grid-template-columns: 1fr; gap: 0; } }
 </style>

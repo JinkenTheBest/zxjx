@@ -7,12 +7,14 @@ import { getProjectOptions } from '@/api/projectProcess'
 import BusinessPicker from '@/components/BusinessPicker.vue'
 import BusinessState from '@/components/BusinessState.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import TaxAmountFields from '@/components/TaxAmountFields.vue'
 import ReconciliationPicker from './ReconciliationPicker.vue'
 import ReconciliationReceiptTrace from './ReconciliationReceiptTrace.vue'
 import { createRequestId, formatDate } from '@/domain/businessDisplay'
 import { emptyOutsourcingForm, emptyRepairLine, hydrateOutsourcingForm, repairLinesFromOrder, buildOutsourcingPayload, type RepairLine } from '@/domain/outsourcingForm'
 import { outsourcingActions, outsourcingUpdatePayload } from '@/domain/outsourcingActions'
 import { normalizeLongId } from '@/domain/longId'
+import { isSavedTaxRateLocked } from '@/domain/taxAmount'
 import { navigateBack } from '@/platform/navigation'
 import { requireSession } from '@/platform/pageAccess'
 import { decidePermission } from '@/platform/permissions'
@@ -27,6 +29,7 @@ const form = ref(emptyOutsourcingForm())
 const reconciliationProjectLabel = ref(''), reconciliationOrderLabel = ref('')
 const orderContext = ref<ReconciliationOrderContext>(), orderContextError = ref('')
 const legacyReconciliation = ref(false)
+const finalTaxRateLocked = ref(false)
 const titles: Record<OutsourcingType,string> = { vendor:'外协供应商', order:'外协维修订单', issue:'虚拟发出', receipt:'维修返回', reconciliation:'外协对账' }
 const title = computed(()=>`${editId.value?'编辑':'新建'}${titles[type.value]}`)
 const allowed = (p:string) => decidePermission(p)==='allowed'
@@ -119,6 +122,7 @@ const load = async()=>{
     }else if(type.value==='reconciliation'){
       if(original){
         legacyReconciliation.value=original.finalPayableAmount==null
+        finalTaxRateLocked.value=isSavedTaxRateLocked(original.finalTaxRate)
         reconciliationProjectLabel.value=original.projectName||'当前关联项目'
         reconciliationOrderLabel.value=original.orderNo||'当前关联外协订单'
         void loadReconciliationContext()
@@ -159,7 +163,7 @@ onBeforeUnmount(() => { selectionVersion++ })
 </script>
 
 <template><view class="business-page secondary-page"><PageHeader :title="title" eyebrow="外协维修" back/><BusinessState v-if="loading" type="loading" :title="`正在准备${title}`"/><template v-else><view v-if="ready" class="form-card zx-card"><text class="form-card__title">基本信息</text>
-  <template v-if="type==='vendor'"><label class="form-field"><text>供应商编码 *</text><input v-model="form.vendorCode"/></label><label class="form-field"><text>供应商名称 *</text><input v-model="form.vendorName"/></label><label class="form-field"><text>联系人</text><input v-model="form.contactName"/></label><label class="form-field"><text>联系电话</text><input v-model="form.contactPhone"/></label><label class="form-field"><text>税号</text><input v-model="form.taxNumber"/></label><label class="form-field"><text>默认税率(%)</text><input v-model="form.defaultTaxRate" type="digit"/></label></template>
+  <template v-if="type==='vendor'"><label class="form-field"><text>供应商编码 *</text><input v-model="form.vendorCode"/></label><label class="form-field"><text>供应商名称 *</text><input v-model="form.vendorName"/></label><label class="form-field"><text>联系人</text><input v-model="form.contactName"/></label><label class="form-field"><text>联系电话</text><input v-model="form.contactPhone"/></label><label class="form-field"><text>税号</text><input v-model="form.taxNumber"/></label></template>
   <template v-else-if="type==='order'"><view class="rule-note">新建固定为外协维修；产品来自项目，可以没有名称，但必须有项目数量。</view><label class="form-field"><text>外协单号 *</text><input v-model="form.orderNo"/></label><label class="form-field"><text>项目 *</text><BusinessPicker :model-value="form.projectId" :options="projectOptions" @update:model-value="loadProduct"/></label><view v-if="product" class="product-card"><text>{{ product.productName||'产品未命名' }}</text><text>项目数量 {{ product.productQty }} {{ product.productUnit||'' }}</text></view><label class="form-field"><text>外协计划 *</text><BusinessPicker v-model="form.planApprovalId" :options="planOptions"/></label><label class="form-field"><text>供应商 *</text><BusinessPicker v-model="form.vendorId" :options="vendorOptions"/></label><label class="form-field"><text>计划开始</text><BusinessDatePicker :value="form.plannedStartDate" @change="form.plannedStartDate=String($event.detail.value)"><view class="picker-like">{{ form.plannedStartDate||'请选择' }}</view></BusinessDatePicker></label><label class="form-field"><text>计划结束</text><BusinessDatePicker :value="form.plannedEndDate" @change="form.plannedEndDate=String($event.detail.value)"><view class="picker-like">{{ form.plannedEndDate||'请选择' }}</view></BusinessDatePicker></label></template>
   <template v-else-if="type==='reconciliation'">
     <view class="form-field">
@@ -192,13 +196,20 @@ onBeforeUnmount(() => { selectionVersion++ })
       <label class="form-field"><text>调整金额（元）</text><input v-model="form.adjustmentAmount" placeholder="0.00，可填写负数"/></label>
       <label class="form-field"><text>调整原因（非零调整必填）</text><textarea v-model="form.adjustmentReason" maxlength="500"/></label>
     </template>
-    <label v-else class="form-field"><text>最终含税应付总额（元）*</text><input v-model="form.finalPayableAmount" type="digit" placeholder="填写整单最终应付金额"/></label>
+    <TaxAmountFields v-else v-model:amount="form.finalPayableAmount" v-model:tax-rate="form.finalTaxRate"
+      amount-label="最终含税应付总额（元）*" net-label="最终税后金额（元）"
+      :amount-disabled="saving" :locked="saving || finalTaxRateLocked" />
   </template>
   <template v-else><label class="form-field"><text>外协维修订单 *</text><BusinessPicker :disabled="!!editId||saving" :model-value="form.orderId" :options="orderOptions" @update:model-value="loadOrder"/></label><label v-if="type==='issue'" class="form-field"><text>发出单号 *</text><input v-model="form.issueNo" :disabled="!!editId"/></label><label v-if="type==='receipt'" class="form-field"><text>返回单号 *</text><input v-model="form.receiptNo" :disabled="!!editId"/></label></template>
   <template v-if="type==='order'||type==='issue'||type==='receipt'">
     <view v-for="(line,index) in lines" :key="index" class="repair-line">
       <view class="line-head"><text>维修明细 {{ index+1 }}</text><button v-if="type==='order'&&lines.length>1" :disabled="saving" @click="lines.splice(index,1)">移除</button></view>
-      <template v-if="type==='order'"><label class="form-field"><text>送修数量 *</text><input v-model="line.quantity" type="digit"/></label><label class="form-field"><text>服务单价（元）*</text><input v-model="line.servicePrice" type="digit"/></label><label class="form-field"><text>税率(%)</text><input v-model="line.taxRate" type="digit"/></label></template>
+      <template v-if="type==='order'">
+        <label class="form-field"><text>送修数量 *</text><input v-model="line.quantity" type="digit"/></label>
+        <TaxAmountFields v-model:amount="line.servicePrice" v-model:tax-rate="line.taxRate"
+          amount-label="参考含税服务单价（元）*" net-label="参考税后单价（元）"
+          :amount-disabled="saving" :locked="saving || line.taxRateLocked" />
+      </template>
       <template v-else><text>送修数量 {{ line.quantity }}</text><label v-if="type==='issue'" class="form-field"><text>发出数量</text><input v-model="line.issueQty" type="digit" placeholder="不填写则不发出此项"/></label><template v-else><label class="form-field"><text>修好返回数量</text><input v-model="line.repairedQty" type="digit" placeholder="0"/></label><label class="form-field"><text>未修好返回数量</text><input v-model="line.unrepairedQty" type="digit" placeholder="0"/></label></template></template>
     </view>
     <button v-if="type==='order'&&product&&lines.length<25" class="add-line" :disabled="saving" @click="lines.push(emptyRepairLine())">＋ 新增维修明细</button>
@@ -207,4 +218,7 @@ onBeforeUnmount(() => { selectionVersion++ })
   <ReconciliationReceiptTrace v-if="ready && orderContext?.receipts != null" :receipts="orderContext.receipts" />
   <text v-if="error" class="form-error">{{ error }}</text><button v-if="ready" class="primary-submit" :disabled="saving||selecting" @click="save">{{ saving?'提交中…':selecting?'读取中…':editId?'保存修改':'确认创建' }}</button><button v-else-if="error" class="primary-submit" @click="load">重新加载</button></template></view></template>
 
-<style scoped>.repair-line{margin-top:24rpx;padding:20rpx;border:1rpx solid var(--zx-color-border);border-radius:16rpx}.line-head{display:flex;align-items:center;justify-content:space-between;font-size:24rpx;font-weight:700}.line-head button{margin:0;padding:0 16rpx;font-size:22rpx;color:#c34545}.add-line{margin-top:20rpx;font-size:24rpx;color:var(--zx-color-primary)}.rule-note{padding:18rpx;border-radius:16rpx;background:#fff6df;color:#875d19;font-size:21rpx;line-height:1.55}.product-card{display:flex;justify-content:space-between;gap:18rpx;padding:18rpx;border-radius:16rpx;background:var(--zx-color-primary-soft);font-size:22rpx}.product-card text:first-child{font-weight:850}.picker-like{min-height:76rpx;padding:0 18rpx;border:1rpx solid var(--zx-color-border);border-radius:14rpx;background:#fff;line-height:76rpx}.reconciliation-order{padding:20rpx;border:1rpx solid var(--zx-color-border);border-radius:16rpx}</style>
+<style scoped>
+.repair-line{margin-top:24rpx;padding:20rpx;border:1rpx solid var(--zx-color-border);border-radius:16rpx}.line-head{display:flex;align-items:center;justify-content:space-between;font-size:24rpx;font-weight:700}.line-head button{margin:0;padding:0 16rpx;font-size:22rpx;color:#c34545}.add-line{margin-top:20rpx;font-size:24rpx;color:var(--zx-color-primary)}.rule-note{padding:18rpx;border-radius:16rpx;background:#fff6df;color:#875d19;font-size:21rpx;line-height:1.55}.product-card{display:flex;justify-content:space-between;gap:18rpx;padding:18rpx;border-radius:16rpx;background:var(--zx-color-primary-soft);font-size:22rpx}.product-card text:first-child{font-weight:850}.picker-like{min-height:76rpx;padding:0 18rpx;border:1rpx solid var(--zx-color-border);border-radius:14rpx;background:#fff;line-height:76rpx}.reconciliation-order{padding:20rpx;border:1rpx solid var(--zx-color-border);border-radius:16rpx}
+.form-error { padding: 0; background: transparent; overflow-wrap: anywhere; }
+</style>

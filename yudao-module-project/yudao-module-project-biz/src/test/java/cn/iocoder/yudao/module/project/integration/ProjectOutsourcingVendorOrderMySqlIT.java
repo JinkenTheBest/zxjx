@@ -1227,7 +1227,6 @@ class ProjectOutsourcingVendorOrderMySqlIT extends BaseDbUnitTest {
         request.setContactName("MYSQL contact");
         request.setContactPhone("13800000000");
         request.setTaxNumber("TAX-" + code);
-        request.setDefaultTaxRate(new BigDecimal("0.1300"));
         request.setRemark("vendor MySQL fixture");
         return request;
     }

@@ -1,4 +1,4 @@
-import { formatGroupedDecimalDisplay } from '@/utils/numberDisplay'
+import { formatGroupedTaxMoneyTotal } from '../shared/taxMoney'
 import type { EChartsOption } from 'echarts'
 import type { CostStructureResult, ProjectStatusResult } from '@/api/project/dashboard'
 import {
@@ -83,12 +83,12 @@ export const createCostOptions = (data?: CostStructureResult): EChartsOption => 
     grid: { top: 12, left: 100, right: 100, bottom: 26 },
     tooltip: { ...tooltipSurface, trigger: 'item', renderMode: 'richText', formatter: params => {
       const item = Array.isArray(params) ? params[0] : params
-      return `${item.name}\n${formatGroupedDecimalDisplay((item.data as { amount: unknown }).amount)} 元`
+      return `${item.name}\n${formatGroupedTaxMoneyTotal((item.data as { amount: unknown }).amount)} 元`
     } },
     xAxis: { type: 'value', axisLabel: { color: textColor, fontSize: 10, formatter: value => formatMoney(value) }, splitLine: { lineStyle: { color: gridLine } } },
     yAxis: { type: 'category', inverse: true, data: rows.map(row => getStructureLabel(row.structureType)), axisTick: { show: false }, axisLine: { show: false }, axisLabel: { color: strongTextColor, fontSize: 12, width: 88, overflow: 'truncate' } },
     series: [{ name: '项目支出', type: 'bar', barMaxWidth: 24, itemStyle: { color: '#2878e8', borderRadius: 3 },
-      label: { show: true, position: 'right', color: strongTextColor, formatter: params => `${formatGroupedDecimalDisplay((params.data as { amount: unknown }).amount)} 元` },
+      label: { show: true, position: 'right', color: strongTextColor, formatter: params => `${formatGroupedTaxMoneyTotal((params.data as { amount: unknown }).amount)} 元` },
       data: rows.map(row => ({ value: toNumber(row.amount), amount: row.amount }))
     }]
   }

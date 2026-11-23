@@ -111,11 +111,6 @@
         </el-table-column>
         <el-table-column label="联系人" min-width="120" prop="contactName" />
         <el-table-column label="联系电话" min-width="150" prop="contactPhone" />
-        <el-table-column align="right" label="默认税率" width="120">
-          <template #default="{ row }">
-            {{ formatDecimalDisplay(row.defaultTaxRate, '-') }}<span v-if="row.defaultTaxRate">%</span>
-          </template>
-        </el-table-column>
         <el-table-column align="center" fixed="right" label="操作" width="260">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row.id)">详情</el-button>
@@ -196,11 +191,6 @@
               <strong>{{ vendorStatusLabel(detail.status) }}</strong>
               <small>当前供应商可用状态</small>
             </article>
-            <article>
-              <span>默认税率</span>
-              <strong>{{ formatDecimalDisplay(detail.defaultTaxRate, '-') }}</strong>
-              <small v-if="detail.defaultTaxRate !== undefined">%</small>
-            </article>
           </div>
           <section class="outsourcing-detail__section">
             <header><Icon icon="ep:document" /><h3>供应商基础信息</h3></header>
@@ -236,7 +226,7 @@
   <Dialog
     v-model="formVisible"
     :title="formMode === 'create' ? '新增外协供应商' : '编辑外协供应商'"
-    width="720px"
+    width="min(720px, calc(100vw - 32px))"
   >
     <div v-loading="formLoading">
       <div class="outsourcing-form-intro">
@@ -247,7 +237,7 @@
         <p>保存失败时保留当前填写内容，可直接重试。</p>
       </div>
       <div v-if="formErrorMessage" class="mb-16px flex items-center gap-12px">
-        <el-alert :closable="false" :title="formErrorMessage" show-icon type="error" />
+        <p class="outsourcing-form-error" role="alert">{{ formErrorMessage }}</p>
         <el-button v-if="editingId && formLoadFailed" plain type="primary" @click="loadVendor(editingId)">
           重新加载
         </el-button>
@@ -262,39 +252,29 @@
         <section class="outsourcing-form__section">
           <header><span>01</span><div><h3>身份与联络</h3><p>供应商编码和名称用于后续订单快照，联系人信息便于业务协同。</p></div></header>
           <el-row :gutter="16">
-          <el-col :span="12">
+          <el-col :sm="12" :xs="24">
             <el-form-item label="供应商编码" prop="vendorCode">
               <el-input v-model="formData.vendorCode" :maxlength="64" />
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :sm="12" :xs="24">
             <el-form-item label="供应商名称" prop="name">
               <el-input v-model="formData.name" :maxlength="200" />
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :sm="12" :xs="24">
             <el-form-item label="联系人" prop="contactName">
               <el-input v-model="formData.contactName" :maxlength="100" />
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :sm="12" :xs="24">
             <el-form-item label="联系电话" prop="contactPhone">
               <el-input v-model="formData.contactPhone" :maxlength="64" />
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :sm="12" :xs="24">
             <el-form-item label="纳税人识别号" prop="taxNumber">
               <el-input v-model="formData.taxNumber" :maxlength="64" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="默认税率" prop="defaultTaxRate">
-              <el-input
-                v-model="formData.defaultTaxRate"
-                inputmode="decimal"
-                placeholder="0 至 100，最多 4 位小数"
-                class="!w-100%"
-              ><template #append>%</template></el-input>
             </el-form-item>
           </el-col>
           </el-row>
@@ -432,7 +412,7 @@
 .outsourcing-drawer-title small { color: var(--ui-text-secondary); font-size: 12px; }
 .outsourcing-detail { display: grid; gap: 16px; min-width: 0; }
 .outsourcing-detail .outsourcing-state { margin: 0; }
-.outsourcing-detail__summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.outsourcing-form-error { margin: 0; min-width: 0; color: var(--el-color-danger); overflow-wrap: anywhere; }
 .outsourcing-detail__summary article { min-height: 92px; padding: 16px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); }
 .outsourcing-detail__summary article:first-child { border-top: 3px solid var(--ui-gold-600); }
 .outsourcing-detail__summary span, .outsourcing-detail__summary small { display: block; color: var(--ui-text-secondary); font-size: 11px; }
@@ -458,14 +438,13 @@
 .outsourcing-page :deep(.el-button:focus-visible), .outsourcing-page :deep(.el-input__wrapper:focus-within), .outsourcing-page :deep(.el-select:focus-within) { outline: 2px solid var(--ui-gold-400); outline-offset: 2px; }
 @media (max-width: 1279px) { .outsourcing-page { padding: 0 0 24px; } .outsourcing-flow { overflow-x: auto; grid-template-columns: repeat(5, minmax(150px, 1fr)); } }
 @media (max-width: 960px) { .outsourcing-hero, .outsourcing-section-heading, .outsourcing-data-card__header, .outsourcing-pagination, .outsourcing-form-intro { align-items: flex-start; flex-direction: column; } .outsourcing-hero__actions { width: 100%; justify-content: space-between; } .outsourcing-hero__context { padding-right: 0; border-right: 0; text-align: left; } .outsourcing-result-count { padding-left: 0; border-left: 0; } .outsourcing-form-intro p { text-align: left; } }
-@media (max-width: 767px) { .outsourcing-hero__actions, .outsourcing-form-footer { align-items: stretch; flex-direction: column; } .outsourcing-state { display: flex; align-items: stretch; flex-direction: column; } .outsourcing-detail__summary { grid-template-columns: 1fr; } .outsourcing-form-footer > div { justify-content: flex-end; } }
+@media (max-width: 767px) { .outsourcing-hero__actions, .outsourcing-form-footer { align-items: stretch; flex-direction: column; } .outsourcing-state { display: flex; align-items: stretch; flex-direction: column; } .outsourcing-form-footer > div { justify-content: flex-end; } }
 @media (prefers-reduced-motion: reduce) { .outsourcing-page *, .outsourcing-page *::before, .outsourcing-page *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } }
 </style>
 
 <script lang="ts" setup>
-import { formatDecimalDisplay } from '@/utils/numberDisplay'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
-import type { FormInstance, FormItemRule, FormRules } from 'element-plus'
+import type { FormInstance, FormRules } from 'element-plus'
 import {
   ProjectOutsourcingVendorApi,
   type ProjectOutsourcingVendorPageReqVO,
@@ -570,7 +549,6 @@ interface VendorFormData {
   contactName: string
   contactPhone: string
   taxNumber: string
-  defaultTaxRate: string
   remark: string
 }
 const emptyForm = (): VendorFormData => ({
@@ -580,33 +558,12 @@ const emptyForm = (): VendorFormData => ({
   contactName: '',
   contactPhone: '',
   taxNumber: '',
-  defaultTaxRate: '0',
   remark: ''
 })
 const formData = reactive(emptyForm())
-const normalizeTaxRate = (value: string) => {
-  const normalized = value.trim()
-  const match = /^(\d{1,3})(?:\.(\d{1,4}))?$/.exec(normalized)
-  if (!match) throw new Error('默认税率必须是 0 至 100，且最多 4 位小数')
-  const scaled = BigInt(match[1]) * 10000n + BigInt((match[2] || '').padEnd(4, '0'))
-  if (scaled > 1000000n) throw new Error('默认税率不能超过 100')
-  return normalized
-}
-const validateTaxRate: FormItemRule['validator'] = (_rule, value, callback) => {
-  try {
-    normalizeTaxRate(typeof value === 'string' ? value : '')
-    callback()
-  } catch (error) {
-    callback(error instanceof Error ? error : new Error('默认税率不正确'))
-  }
-}
 const formRules: FormRules = {
   vendorCode: [{ required: true, message: '请输入供应商编码', trigger: 'blur' }],
-  name: [{ required: true, message: '请输入供应商名称', trigger: 'blur' }],
-  defaultTaxRate: [
-    { required: true, message: '请输入默认税率', trigger: 'blur' },
-    { validator: validateTaxRate, trigger: 'blur' }
-  ]
+  name: [{ required: true, message: '请输入供应商名称', trigger: 'blur' }]
 }
 
 const resetForm = () => Object.assign(formData, emptyForm())
@@ -623,7 +580,6 @@ const loadVendor = async (id: string) => {
       contactName: data.contactName ?? '',
       contactPhone: data.contactPhone ?? '',
       taxNumber: data.taxNumber ?? '',
-      defaultTaxRate: data.defaultTaxRate ?? '0',
       remark: data.remark ?? ''
     })
   } catch (error) {
@@ -650,13 +606,6 @@ const openForm = (mode: FormMode, id?: string) => {
 const optionalText = (value: string) => value.trim() || undefined
 const submitForm = async () => {
   if (!(await vendorFormRef.value?.validate())) return
-  let defaultTaxRate: string
-  try {
-    defaultTaxRate = normalizeTaxRate(formData.defaultTaxRate)
-  } catch (error) {
-    formErrorMessage.value = error instanceof Error ? error.message : '默认税率不正确'
-    return
-  }
   const data: ProjectOutsourcingVendorSaveReqVO = {
     id: formData.id,
     vendorCode: formData.vendorCode.trim(),
@@ -664,7 +613,6 @@ const submitForm = async () => {
     contactName: optionalText(formData.contactName),
     contactPhone: optionalText(formData.contactPhone),
     taxNumber: optionalText(formData.taxNumber),
-    defaultTaxRate,
     remark: optionalText(formData.remark)
   }
   submitLoading.value = true

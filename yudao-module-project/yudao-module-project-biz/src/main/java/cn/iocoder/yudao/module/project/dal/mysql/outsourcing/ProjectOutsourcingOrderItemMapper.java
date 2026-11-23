@@ -57,7 +57,7 @@ public interface ProjectOutsourcingOrderItemMapper extends BaseMapperX<ProjectOu
 
     @Select("SELECT id, order_id, item_role, return_of_item_id, material_id, material_code_snapshot, " +
             "material_name_snapshot, spec_model_snapshot, unit_snapshot, planned_quantity, cancelled_quantity, " +
-            "settlement_basis, settlement_quantity, tax_included_unit_price, tax_rate, remark, tenant_id, " +
+            "settlement_basis, settlement_quantity, tax_included_unit_price, tax_rate, net_unit_price, remark, tenant_id, " +
             "create_time, update_time, creator, updater, deleted " +
             "FROM project_outsourcing_order_item " +
             "WHERE order_id = #{orderId} AND tenant_id = #{tenantId} AND deleted = 0 " +

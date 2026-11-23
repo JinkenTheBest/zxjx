@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTemp
 import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTemplateItemDO;
 import cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTemplateItemMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTemplateMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import org.springframework.stereotype.Service;
@@ -51,9 +52,11 @@ public class ProjectProcessTemplateServiceImpl implements ProjectProcessTemplate
         validateTemplateCodeUnique(null, createReqVO.getTemplateCode());
         validateItemNotEmpty(createReqVO.getItems());
         validateItemWeights(createReqVO.getItems());
+        List<ProjectProcessTemplateItemDO> items = buildItemList(createReqVO.getItems());
         ProjectProcessTemplateDO template = BeanUtils.toBean(createReqVO, ProjectProcessTemplateDO.class);
         projectProcessTemplateMapper.insert(template);
-        projectProcessTemplateItemMapper.insertBatch(buildItemList(template.getId(), createReqVO.getItems()));
+        items.forEach(item -> item.setTemplateId(template.getId()));
+        projectProcessTemplateItemMapper.insertBatch(items);
         return template.getId();
     }
 
@@ -64,13 +67,15 @@ public class ProjectProcessTemplateServiceImpl implements ProjectProcessTemplate
         validateTemplateCodeUnique(updateReqVO.getId(), updateReqVO.getTemplateCode());
         validateItemNotEmpty(updateReqVO.getItems());
         validateItemWeights(updateReqVO.getItems());
+        List<ProjectProcessTemplateItemDO> items = buildItemList(updateReqVO.getItems());
+        items.forEach(item -> item.setTemplateId(updateReqVO.getId()));
         int updatedTemplateRows = projectProcessTemplateMapper.updateById(
                 BeanUtils.toBean(updateReqVO, ProjectProcessTemplateDO.class));
         if (updatedTemplateRows != 1) {
             throw persistenceWriteFailure("update process template", updatedTemplateRows, 1);
         }
         projectProcessTemplateItemMapper.deleteByTemplateId(updateReqVO.getId());
-        projectProcessTemplateItemMapper.insertBatch(buildItemList(updateReqVO.getId(), updateReqVO.getItems()));
+        projectProcessTemplateItemMapper.insertBatch(items);
     }
 
     @Override
@@ -147,12 +152,13 @@ public class ProjectProcessTemplateServiceImpl implements ProjectProcessTemplate
         }
     }
 
-    private List<ProjectProcessTemplateItemDO> buildItemList(Long templateId,
-            List<ProjectProcessTemplateSaveReqVO.Item> items) {
+    private List<ProjectProcessTemplateItemDO> buildItemList(List<ProjectProcessTemplateSaveReqVO.Item> items) {
         return items.stream().map(item -> {
             ProjectProcessTemplateItemDO itemDO = BeanUtils.toBean(item, ProjectProcessTemplateItemDO.class);
             itemDO.setId(null);
-            itemDO.setTemplateId(templateId);
+            BigDecimal rate = ProjectTaxMoney.rate(item.getTaxRate(), "工序模板工费保存失败");
+            itemDO.setTaxRate(rate);
+            itemDO.setNetInitialLaborAmount(ProjectTaxMoney.net(item.getInitialLaborAmount(), rate));
             return itemDO;
         }).collect(Collectors.toList());
     }
@@ -178,6 +184,8 @@ public class ProjectProcessTemplateServiceImpl implements ProjectProcessTemplate
         snapshot.put("sortNo", item.getSortNo());
         snapshot.put("weightPercent", item.getWeightPercent());
         snapshot.put("initialLaborAmount", item.getInitialLaborAmount());
+        snapshot.put("taxRate", item.getTaxRate());
+        snapshot.put("netInitialLaborAmount", item.getNetInitialLaborAmount());
         snapshot.put("targetQty", item.getTargetQty());
         snapshot.put("planStartDate", item.getPlanStartDate());
         snapshot.put("planFinishDate", item.getPlanFinishDate());

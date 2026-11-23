@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.material.*;
 import cn.iocoder.yudao.module.project.dal.dataobject.operationlog.ProjectOperationLogDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.warehouse.ProjectWarehouseDO;
 import cn.iocoder.yudao.module.project.dal.mysql.material.*;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.service.operationlog.*;
 import cn.iocoder.yudao.module.project.service.warehouse.ProjectWarehouseService;
 import lombok.extern.slf4j.Slf4j;
@@ -56,6 +57,11 @@ public class ProjectStockInitializationService {
 
             validateDecimal(request.getQuantity(), 14, 4, "初始数量", true);
             if (request.getUnitPrice() != null) validateDecimal(request.getUnitPrice(), 16, 8, "初始单价", false);
+            BigDecimal rate=ProjectTaxMoney.rate(request.getTaxRate(),"库存初始化");
+            if(request.getUnitPrice()==null && rate.signum()>0)throw failure("未定价库存不能填写税率");
+            BigDecimal taxRate=request.getUnitPrice()==null?null:rate;
+            BigDecimal netUnitPrice=ProjectTaxMoney.net(request.getUnitPrice(),taxRate);
+            BigDecimal netAmount=multiply(request.getQuantity(),netUnitPrice);
             Long tenantId = TenantContextHolder.getTenantId();
             Long operator = SecurityFrameworkUtils.getLoginUserId();
             if (tenantId == null || tenantId < 0 || operator == null || operator <= 0) {
@@ -84,6 +90,9 @@ public class ProjectStockInitializationService {
             snapshot.put("materialId", materialId.toString());
             snapshot.put("quantity", plain(request.getQuantity()));
             snapshot.put("unitPrice", plain(request.getUnitPrice()));
+            snapshot.put("taxRate", plain(taxRate));
+            snapshot.put("netUnitPrice", plain(netUnitPrice));
+            snapshot.put("netAmount", plain(netAmount));
             snapshot.put("pricingStatus", request.getUnitPrice() == null ? "UNPRICED" : "PRICED");
             Long sourceId = operationLogService.createOperationLog(ProjectOperationLogCreateReqDTO.builder()
                     .objectCode(OBJECT)
@@ -111,6 +120,7 @@ public class ProjectStockInitializationService {
                     .qty(request.getQuantity())
                     .unitPrice(request.getUnitPrice())
                     .amount(amount)
+                    .taxRate(taxRate).netUnitPrice(netUnitPrice).netAmount(netAmount)
                     .bizType(BIZ_TYPE)
                     .bizId(sourceId)
                     .bizItemId(sourceId)
@@ -144,7 +154,9 @@ public class ProjectStockInitializationService {
                     .inboundQty(request.getQuantity())
                     .remainingQty(request.getQuantity())
                     .originalUnitPrice(request.getUnitPrice())
-                    .effectiveUnitPrice(request.getUnitPrice())
+                    .originalTaxRate(taxRate).originalNetUnitPrice(netUnitPrice)
+                    .effectiveGrossUnitPrice(request.getUnitPrice()).effectiveTaxRate(taxRate).effectiveNetUnitPrice(netUnitPrice)
+                    .effectiveUnitPrice(ProjectTaxMoney.effective(request.getUnitPrice(),netUnitPrice))
                     .priceVersion(0)
                     .build();
             batch.setTenantId(tenantId);
@@ -218,6 +230,9 @@ public class ProjectStockInitializationService {
         if (unpriced && snapshot.get("unitPrice") != null) throw failure(INCOMPLETE);
         BigDecimal price = unpriced ? null : snapshotDecimal(snapshot, "unitPrice", false);
         BigDecimal amount = multiply(quantity, price);
+        BigDecimal taxRate=optionalSnapshotDecimal(snapshot,"taxRate");
+        BigDecimal netUnitPrice=optionalSnapshotDecimal(snapshot,"netUnitPrice");
+        BigDecimal netAmount=optionalSnapshotDecimal(snapshot,"netAmount");
         if (!Objects.equals(tenant, ledger.getTenantId())
                 || !Objects.equals(material, ledger.getMaterialId())
                 || !BIZ_TYPE.equals(ledger.getBizType())
@@ -231,6 +246,10 @@ public class ProjectStockInitializationService {
                 || !decimalEquals(quantity, ledger.getChangeQty())
                 || !decimalEquals(price, ledger.getUnitPrice())
                 || !decimalEquals(amount, ledger.getAmount())
+                || !decimalEquals(taxRate,ledger.getTaxRate()) || !decimalEquals(netUnitPrice,ledger.getNetUnitPrice())
+                || !decimalEquals(netAmount,ledger.getNetAmount())
+                || !decimalEquals(netUnitPrice,ProjectTaxMoney.net(price,taxRate))
+                || !decimalEquals(netAmount,multiply(quantity,netUnitPrice))
                 || !Objects.equals(tenant, batch.getTenantId())
                 || !Objects.equals(material, batch.getMaterialId())
                 || !ProjectStockBatchDO.SOURCE_STOCK_INITIALIZATION.equals(batch.getSourceType())
@@ -241,11 +260,14 @@ public class ProjectStockInitializationService {
                 || !warehouse.getCode().equals(batch.getWarehouseCode())
                 || batch.getPurchasePlanItemId() != null
                 || !decimalEquals(quantity, batch.getInboundQty())
-                || !decimalEquals(price, batch.getOriginalUnitPrice())) {
+                || !decimalEquals(price, batch.getOriginalUnitPrice())
+                || !decimalEquals(taxRate,batch.getOriginalTaxRate()) || !decimalEquals(netUnitPrice,batch.getOriginalNetUnitPrice())) {
             throw failure(INCOMPLETE);
         }
-        if (!decimalEquals(quantity, request.getQuantity()) || !decimalEquals(price, request.getUnitPrice())) {
-            throw failure("重复确认的数量或单价与首次确认不一致");
+        BigDecimal originalRate=taxRate==null?BigDecimal.ZERO:taxRate;
+        if (!decimalEquals(quantity, request.getQuantity()) || !decimalEquals(price, request.getUnitPrice())
+                || request.getTaxRate()!=null && !decimalEquals(originalRate,request.getTaxRate())) {
+            throw failure("重复确认的数量、单价或税率与首次确认不一致");
         }
         ProjectStockInitializationRespVO result = new ProjectStockInitializationRespVO();
         result.setInitializationId(source.getId().toString());
@@ -256,6 +278,9 @@ public class ProjectStockInitializationService {
         result.setQuantity(plain(quantity));
         result.setUnitPrice(plain(price));
         result.setAmount(plain(amount));
+        result.setTaxRate(plain(taxRate));
+        result.setNetUnitPrice(plain(netUnitPrice));
+        result.setNetAmount(plain(netAmount==null?null:ProjectTaxMoney.detail(netAmount)));
         result.setOperatorUserId(source.getOperatorUserId().toString());
         result.setOperateTime(source.getOperateTime());
         return result;
@@ -275,6 +300,9 @@ public class ProjectStockInitializationService {
         } catch (NumberFormatException ex) {
             throw failure(INCOMPLETE);
         }
+    }
+    private BigDecimal optionalSnapshotDecimal(Map<String,Object> snapshot,String key) {
+        return snapshot.get(key)==null?null:snapshotDecimal(snapshot,key,true);
     }
 
     private Long positiveId(String value, String reason) {

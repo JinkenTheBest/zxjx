@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectAcceptanceRecord
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectReworkRecordMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectAcceptanceTypeEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectReworkStatusEnum;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -145,6 +146,10 @@ public class ProjectQualityResponseAssembler {
         boolean canQueryApplications = !pendingApplications.isEmpty()
                 && securityFrameworkService.hasPermission("project:acceptance-application:query");
         for (ProjectReworkRespVO response : records) {
+            if (response.getFeeDate() != null && response.getOriginalCostAmount() == null) {
+                response.setOriginalCostAmount(response.getCostAmount());
+            }
+            response.setCostAmount(ProjectTaxMoney.effective(response.getCostAmount(), response.getNetCostAmount()));
             ProjectAcceptanceRecordDO source = acceptances.get(response.getAcceptanceId());
             ProjectAcceptanceRecordDO verification = acceptances.get(response.getVerifyAcceptanceId());
             response.setAcceptanceNo(source == null ? null : source.getAcceptanceNo());

@@ -119,31 +119,32 @@
           <header class="order-form-section__items-header">
             <span>02</span><div><h3>维修明细</h3><p>使用关联项目内的产品，名称可空；按修好返回数量计算维修服务费。</p></div>
           </header>
-        <el-alert v-if="productError" :title="productError" type="error" :closable="false" show-icon />
+        <p v-if="productError" class="order-form-error" role="alert">{{ productError }}</p>
         <el-button v-if="productError" link type="primary" @click="loadProjectProduct(formData.projectId)">重新加载项目产品</el-button>
-        <div class="order-form-table-shell" v-loading="productLoading">
-        <el-table class="order-form-table" :data="repairInputs" border empty-text="请选择项目" max-height="420">
-          <el-table-column label="项目产品" min-width="170" show-overflow-tooltip><template #default>{{ projectProduct ? (projectProduct.productName || '未命名产品') : '请选择项目' }}</template></el-table-column>
-          <el-table-column label="单位" width="80"><template #default>{{ projectProduct?.productUnit || '—' }}</template></el-table-column>
-          <el-table-column label="项目数量" min-width="110" show-overflow-tooltip><template #default>{{ formatQuantityDisplay(projectProduct?.productQty, '—') }}</template></el-table-column>
-          <el-table-column label="送修数量" min-width="130">
-            <template #default="{ row }">
-              <el-input v-model="row.plannedQuantity" inputmode="numeric" @change="syncRepairPair(row)" />
-            </template>
-          </el-table-column>
-          <el-table-column label="维修单价（含税）" min-width="150">
-            <template #default="{ row }"><el-input v-if="row.itemRole === 'INPUT'" v-model="row.taxIncludedUnitPrice" inputmode="decimal" /><span v-else>不单独计费</span></template>
-          </el-table-column>
-        </el-table>
+        <div class="order-form-items" v-loading="productLoading">
+          <section v-for="row in repairInputs" :key="row.id" class="order-form-item">
+            <div class="order-form-item__facts">
+              <div><span>项目产品</span><strong>{{ projectProduct ? (projectProduct.productName || '未命名产品') : '请选择项目' }}</strong></div>
+              <div><span>单位</span><strong>{{ projectProduct?.productUnit || '—' }}</strong></div>
+              <div><span>项目数量</span><strong>{{ formatQuantityDisplay(projectProduct?.productQty, '—') }}</strong></div>
+              <el-form-item label="送修数量">
+                <el-input v-model="row.plannedQuantity" inputmode="numeric" @change="syncRepairPair(row)" />
+              </el-form-item>
+            </div>
+            <TaxMoneyFields
+              v-model:tax-rate="row.taxRate"
+              :amount="row.taxIncludedUnitPrice"
+              :locked="row.taxRateLocked"
+              net-label="参考税后单价（元）"
+            >
+              <el-form-item label="参考含税单价（元）">
+                <el-input v-model="row.taxIncludedUnitPrice" inputmode="decimal" />
+              </el-form-item>
+            </TaxMoneyFields>
+          </section>
+          <p v-if="!repairInputs.length">暂无维修明细</p>
         </div>
-        <el-alert
-          v-if="itemErrorMessage"
-          :closable="false"
-          class="mt-12px"
-          :title="itemErrorMessage"
-          show-icon
-          type="error"
-        />
+        <p v-if="itemErrorMessage" class="order-form-error" role="alert">{{ itemErrorMessage }}</p>
         </section>
         </main>
       </el-form>
@@ -185,12 +186,15 @@
 .order-form-section__items-header > div:nth-child(2) { min-width: 0; flex: 1; }
 .order-form-section__items-header > div:last-child { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .order-form-section__items-header :deep(.el-button + .el-button) { margin-left: 0; }
-.order-form-table-shell { min-width: 0; overflow-x: auto; border-radius: var(--ui-radius-sm); }
-.order-form-table { min-width: 980px; }
+.order-form-items { display: grid; gap: 12px; min-width: 0; }
+.order-form-item { min-width: 0; padding: 12px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); }
+.order-form-item__facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); gap: 12px; }
+.order-form-item__facts > div { min-width: 0; }
+.order-form-item__facts span { display: block; margin-bottom: 7px; color: var(--ui-navy-800); font-size: 12px; }
+.order-form-item__facts strong { display: block; color: var(--ui-text); overflow-wrap: anywhere; }
+.order-form-error { color: var(--el-color-danger); overflow-wrap: anywhere; }
 .order-form-layout :deep(.el-form-item) { margin-bottom: 16px; }
 .order-form-layout :deep(.el-form-item__label) { color: var(--ui-navy-800); font-size: 12px; font-weight: 600; }
-.order-form-layout :deep(.el-table__header th.el-table__cell) { height: 44px; color: var(--ui-navy-800); font-size: 12px; font-weight: 700; }
-.order-form-layout :deep(.el-table__row td.el-table__cell) { height: 48px; }
 .order-form-footer { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 16px; }
 .order-form-footer > span { color: var(--ui-text-secondary); font-size: 12px; } .order-form-footer > div { display: flex; gap: 10px; }
 .order-form-layout :deep(.el-button:focus-visible), .order-form-layout :deep(.el-input__wrapper:focus-within), .order-form-layout :deep(.el-select:focus-within), .order-type-panel > button:focus-visible { outline: 2px solid var(--ui-gold-400); outline-offset: 2px; }
@@ -202,6 +206,8 @@
 <script lang="ts" setup>
 import type { FormInstance, FormRules } from 'element-plus'
 import { formatQuantityDisplay } from '@/utils/numberDisplay'
+import TaxMoneyFields from '@/views/project/shared/TaxMoneyFields.vue'
+import { isTaxRateLocked, taxRateError, taxRateText } from '@/views/project/shared/taxMoney'
 import {
   ProjectOutsourcingOrderApi,
   type ProjectOutsourcingOrderItemSaveReqVO,
@@ -238,6 +244,7 @@ interface EditableOrderItem extends ProjectOutsourcingOrderItemSaveReqVO {
   id: string
   unit?: string
   originalPlannedQuantity?: string
+  taxRateLocked?: boolean
 }
 
 interface EditableOrder {
@@ -254,6 +261,7 @@ interface EditableOrder {
 }
 
 const emptyForm = (): EditableOrder => ({
+  id: undefined,
   orderNo: '',
   projectId: undefined,
   planApprovalId: undefined,
@@ -284,7 +292,7 @@ const createItem = (
   plannedQuantity: '1',
   settlementBasis: itemRole === 'OUTPUT' ? 'PROCESSED_OUTPUT' : 'FIXED',
   taxIncludedUnitPrice: '0.00',
-  taxRate: '0.0000',
+  taxRate: '0',
   ...values
 })
 
@@ -391,7 +399,8 @@ const loadOrder = async (id: string) => {
           originalPlannedQuantity: hasFraction ? plannedQuantity : undefined,
           settlementBasis: item.settlementBasis,
           taxIncludedUnitPrice: String(item.taxIncludedUnitPriceText ?? item.taxIncludedUnitPrice ?? ''),
-          taxRate: String(item.taxRate ?? ''),
+          taxRate: taxRateText(item.taxRate),
+          taxRateLocked: isTaxRateLocked(item.taxRate),
           remark: item.remark
         }
       })
@@ -440,13 +449,6 @@ const isZero = (value: string) => {
   const parts = decimalParts(value)
   return !!parts && /^0+$/.test(parts.integer) && (!parts.fraction || /^0+$/.test(parts.fraction))
 }
-const isTaxRateInRange = (value: string) => {
-  const parts = decimalParts(value)
-  if (!parts) return false
-  if (parts.integer.length < 3) return true
-  if (parts.integer.length > 3 || parts.integer > '100') return false
-  return parts.integer < '100' || !parts.fraction || /^0+$/.test(parts.fraction)
-}
 const normalizeDecimal = (value: string) => {
   const [integerPart, fractionPart = ''] = value.trim().split('.')
   const normalizedInteger = integerPart.replace(/^0+(?=\d)/, '') || '0'
@@ -475,9 +477,8 @@ const validateOrderItems = (orderType: ProjectOutsourcingOrderType, items: Edita
     if (!hasDecimalShape(item.taxIncludedUnitPrice, 14, 2)) {
       return `${line}含税单价最多保留 2 位小数`
     }
-    if (item.taxRate.trim().startsWith('-')) return `${line}税率必须在 0 至 100 之间`
-    if (!hasDecimalShape(item.taxRate, 3, 4)) return `${line}税率整数最多 3 位，小数最多 4 位`
-    if (!isTaxRateInRange(item.taxRate)) return `${line}税率必须在 0 至 100 之间`
+    const rateError = taxRateError(item.taxRate)
+    if (rateError) return `${line}${rateError}`
   }
   const inputs = items.filter((item) => item.itemRole === 'INPUT')
   const outputs = items.filter((item) => item.itemRole === 'OUTPUT')
@@ -527,7 +528,7 @@ const buildOrderSaveData = (): ProjectOutsourcingOrderSaveReqVO => {
       plannedQuantity: unchangedFractionalQuantity(item) ?? item.plannedQuantity.trim(),
       settlementBasis: item.settlementBasis,
       taxIncludedUnitPrice: item.taxIncludedUnitPrice.trim(),
-      taxRate: item.taxRate.trim(),
+      taxRate: item.taxRate.trim() || '0',
       remark: optionalText(item.remark)
     }))
   }

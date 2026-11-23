@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import org.springframework.stereotype.Component;
 
 import javax.annotation.Resource;
@@ -65,14 +66,15 @@ public class ProjectProcessTaskResponseAssembler {
                 .filter(row -> "additional".equals(row.getKind())).collect(Collectors.groupingBy(
                         cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectProcessLaborDO::getProcessTaskId,
                         Collectors.reducing(java.math.BigDecimal.ZERO,
-                                cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectProcessLaborDO::getAmount, java.math.BigDecimal::add)));
+                                row -> ProjectTaxMoney.effective(row.getAmount(), row.getNetAmount()), java.math.BigDecimal::add)));
         LocalDate today = LocalDate.now(BUSINESS_ZONE);
         return authorizedTasks.stream().map(task -> {
             ProjectProcessTaskRespVO response = BeanUtils.toBean(task, ProjectProcessTaskRespVO.class);
             cn.iocoder.yudao.module.project.service.report.ProjectWorkReportQuantityService.Summary quantity = quantities.get(task.getId());
             java.math.BigDecimal addition = additions.getOrDefault(task.getId(), java.math.BigDecimal.ZERO);
             response.setAdditionalLaborAmount(addition);
-            response.setTotalLaborAmount(task.getInitialLaborAmount() == null ? null : task.getInitialLaborAmount().add(addition));
+            java.math.BigDecimal initial = ProjectTaxMoney.effective(task.getInitialLaborAmount(), task.getNetInitialLaborAmount());
+            response.setTotalLaborAmount(initial == null ? null : initial.add(addition));
             response.setReportedQty(quantity.getReportedQty());
             response.setRemainingQty(quantity.getRemainingQty());
             response.setQuantitySummaryError(quantity.getError());

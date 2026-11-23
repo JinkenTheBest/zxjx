@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.project.controller.admin.process.vo;
 
+import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -58,8 +60,12 @@ public class ProjectProcessTemplateRespVO {
         private BigDecimal weightPercent;
 
         /** 整道工序固定总费用，不是单价。 */
-        @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+        @JsonSerialize(using = PurchasePriceSerializer.class)
         private BigDecimal initialLaborAmount;
+        @JsonSerialize(using = PurchasePriceSerializer.class)
+        private BigDecimal taxRate;
+        @JsonSerialize(using = PurchasePriceSerializer.class)
+        private BigDecimal netInitialLaborAmount;
         @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
         private BigDecimal targetQty;
         @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")

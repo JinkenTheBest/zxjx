@@ -49,11 +49,23 @@ class ProjectMonthlyExpensePreviewTest {
     }
     @Test void previewAddsOnlyThisRecordToConfirmedMonthlyTotalAndKeepsTailRule() {
         twoProjects("1","1");
-        Preview value=service.get(record("0.01"),group("0.02"));
-        assertEquals("0.03",value.getTotalAmount());assertEquals("0.01",value.getAllocations().get(0).getAmount());
-        assertEquals("-0.01",value.getAllocations().get(0).getTailAdjustment());
-        assertEquals("0.02",value.getAllocations().get(1).getAmount());
-        assertEquals("0.03",value.getProjectAmount());assertEquals("0.00",value.getCompanyAmount());
+        Preview value=service.get(record("0.01"),group("0.02000001"));
+        assertEquals("0.03000001",value.getTotalAmount());assertEquals("0.015",value.getAllocations().get(0).getAmount());
+        assertEquals("-0.00000001",value.getAllocations().get(0).getTailAdjustment());
+        assertEquals("0.01500001",value.getAllocations().get(1).getAmount());
+        assertEquals("0.03000001",value.getProjectAmount());assertEquals("0.00",value.getCompanyAmount());
+    }
+    @Test void pendingPreviewAddsExactEffectiveAmountToMonthlyGroup() {
+        twoProjects("1.00000001","1.00000001");
+        ProjectMonthlyExpenseDO record=record("1");
+        record.setTaxRate(new BigDecimal("13"));
+        record.setNetTotalAmount(new BigDecimal("0.88495575"));
+        Preview value=service.get(record,group("1.76991150"));
+        assertEquals("0.88495575",value.getRecordAmount());
+        assertEquals("2.65486725",value.getTotalAmount());
+        assertEquals("1.32743362",value.getAllocations().get(0).getAmount());
+        assertEquals("-0.00000001",value.getAllocations().get(0).getTailAdjustment());
+        assertEquals("1.32743363",value.getAllocations().get(1).getAmount());
     }
     @Test void noBasisShowsCompanyDestinationWithoutInventingProject() {
         when(basis.getMonthlyLaborBasis(any())).thenReturn(Collections.emptyList());

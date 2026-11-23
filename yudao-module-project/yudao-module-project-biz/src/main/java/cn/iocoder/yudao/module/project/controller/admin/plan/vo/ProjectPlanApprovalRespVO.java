@@ -1,8 +1,11 @@
 package cn.iocoder.yudao.module.project.controller.admin.plan.vo;
 
+import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.enums.ProjectApplicationActionEnum;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -52,8 +55,24 @@ public class ProjectPlanApprovalRespVO implements cn.iocoder.yudao.module.projec
     @Schema(description = "申请金额", example = "1200.00")
     private BigDecimal amount;
 
+    @Schema(description = "外协申请金额税率（百分数）", example = "13")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal taxRate;
+
+    @Schema(description = "外协申请税后金额")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal netAmount;
+
     @Schema(description = "预算金额", example = "1500.00")
     private BigDecimal budget;
+
+    @Schema(description = "预算金额税率（百分数）", example = "6")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal budgetTaxRate;
+
+    @Schema(description = "税后预算金额")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal netBudget;
 
     @Schema(description = "审批状态", example = "draft")
     private String status;
@@ -107,5 +126,18 @@ public class ProjectPlanApprovalRespVO implements cn.iocoder.yudao.module.projec
     @Schema(description = "保留原精度的预算金额文本", example = "1500.00", accessMode = Schema.AccessMode.READ_ONLY)
     public String getBudgetText() {
         return budget == null ? null : budget.toPlainString();
+    }
+
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    public BigDecimal getEffectiveAmount() {
+        return ProjectTaxMoney.effective(amount, netAmount);
+    }
+
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    public BigDecimal getEffectiveBudget() {
+        if ("outsourcing".equals(planType) || "外协".equals(planType)) {
+            return budget;
+        }
+        return ProjectTaxMoney.effective(budget, netBudget);
     }
 }

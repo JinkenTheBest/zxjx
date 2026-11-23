@@ -11,4 +11,6 @@ public class ProjectFreightAllocationDO extends TenantBaseDO {
     private Long freightId;
     private Long projectId;
     private BigDecimal allocatedAmount;
+    private BigDecimal taxRate;
+    private BigDecimal netAllocatedAmount;
 }

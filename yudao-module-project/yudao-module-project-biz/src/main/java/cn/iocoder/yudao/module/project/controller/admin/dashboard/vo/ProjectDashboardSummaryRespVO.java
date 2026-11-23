@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.project.controller.admin.dashboard.vo;
 
+import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
@@ -36,12 +38,15 @@ public class ProjectDashboardSummaryRespVO {
     private Long todayWorkReportCount;
 
     @Schema(description = "Total contract amount", example = "1200000.00")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
     private BigDecimal totalContractAmount;
 
     @Schema(description = "Total project cost amount", example = "650000.00")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
     private BigDecimal totalCostAmount;
 
     @Schema(description = "Total project profit amount", example = "550000.00")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
     private BigDecimal totalProfitAmount;
 
     @Schema(description = "Overall gross margin (total profit / total project amount)", example = "0.4583", nullable = true)

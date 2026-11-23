@@ -42,6 +42,7 @@
 <script lang="ts" setup>
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
 import { formatGroupedDecimalDisplay } from '@/utils/numberDisplay'
+import { formatGroupedTaxMoneyTotal, formatTaxMoneyPercent } from '../shared/taxMoney'
 import type { ProjectReportQueryRespVO } from '@/api/project/report'
 import { formatDisplayDate } from '@/utils/dateDisplay'
 import { formatBusinessReportValue, formatCostSource, formatCostType, formatReportItem, getBusinessReportColumnTitle, getVisibleBusinessReportColumns, normalizeDisplayReportCode } from '@/views/project/shared/businessDisplay'
@@ -73,9 +74,9 @@ const formatValue = (row: Record<string, unknown>, field: string) => {
   if (normalizedCode.value === 'cost_structure' && field === 'source_type') return formatCostSource(value)
   if (dateFields.has(field)) return formatDisplayDate(value, '日期异常')
   if (moneyFields.has(field)) {
-    return formatGroupedDecimalDisplay(value)
+    return formatGroupedTaxMoneyTotal(value)
   }
-  if (field === 'profit_rate') return `${formatDecimalDisplay(value, '—', 2)}%`
+  if (field === 'profit_rate') return formatTaxMoneyPercent(value)
   if (percentFields.has(field)) return `${formatSummary(value)}%`
   if (field === 'item_name') return formatReportItem(props.reportCode, row.dimension ?? row.itemDimensions, value)
   return formatDecimalDisplay(formatBusinessReportValue(props.reportCode, field, value))

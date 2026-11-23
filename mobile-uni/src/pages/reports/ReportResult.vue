@@ -5,6 +5,7 @@ import { formatDate, formatNumber } from '@/domain/businessDisplay'
 import { businessStatusLabel } from '@/domain/businessLabels'
 import { displayProfitRate } from '../dashboard/dashboardPresentation'
 import { normalizeReportCode } from '@/domain/reportCatalog'
+import { formatTaxTotal } from '@/domain/taxAmount'
 const props = defineProps<{ result: ReportResult }>()
 const columns = (items: ReportColumn[]) => items.filter(item => item.fieldCode !== 'work_hours')
 const sections = computed(() => props.result.sections?.length ? props.result.sections : [{ sectionCode: 'result', title: '', columns: props.result.columns, rows: props.result.rows, total: props.result.total, totalUnit: props.result.totalLabel || '条' }])
@@ -38,13 +39,15 @@ const formatValue = (row: Record<string, unknown>, field: string): string => {
   if (field === 'item_name') return itemLabel(value,row.dimension ?? row.itemDimensions)
   if (field === 'warning_level') return ({ high: '高', medium: '中', low: '低' } as Record<string, string>)[String(value).toLowerCase()] || String(value)
   if (field === 'profit_rate') return displayProfitRate(value as string | number)
+  if (['amount', 'contract_amount', 'total_cost_amount', 'profit_amount'].includes(field)
+    || field === 'metric_value' && row.metric_unit === '元') return formatTaxTotal(value)
   if (['progress_percent', 'task_progress_percent', 'rework_rate', 'completion_rate'].includes(field)) return `${formatNumber(value)}%`
   return formatNumber(value)
 }
 </script>
 <template>
   <view class="report-results">
-    <view v-if="cards.length" class="summary-list"><view v-for="(card,index) in cards" :key="index"><text>{{ card.title }}</text><text>{{ formatNumber(card.value) }}<text class="summary-unit"> {{ card.unit }}</text></text></view></view>
+    <view v-if="cards.length" class="summary-list"><view v-for="(card,index) in cards" :key="index"><text>{{ card.title }}</text><text>{{ card.unit === '元' ? formatTaxTotal(card.value) : formatNumber(card.value) }}<text class="summary-unit"> {{ card.unit }}</text></text></view></view>
     <view class="result-heading"><text>{{ title }}</text><text>{{ result.total }} {{ result.totalLabel || '条明细' }}</text></view>
     <text v-if="result.description" class="result-description">{{ result.description }}</text>
     <view v-if="sections.length > 1" class="section-tabs"><button v-for="item in sections" :key="item.sectionCode" :class="{ selected: activeSection === item.sectionCode }" @click="selectedSection = item.sectionCode">{{ item.title }}</button></view><view v-for="section in visibleSections" :key="section.sectionCode" class="report-section">

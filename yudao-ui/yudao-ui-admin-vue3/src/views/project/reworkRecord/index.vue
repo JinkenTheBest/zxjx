@@ -91,7 +91,9 @@
         </template>
       </el-table-column>
       <el-table-column label="返工原因" min-width="180" prop="reason" show-overflow-tooltip />
-      <el-table-column label="实际工费合计" prop="costAmount" width="120" show-overflow-tooltip />
+      <el-table-column label="实际工费合计" width="120" align="right" show-overflow-tooltip>
+        <template #default="{ row }">{{ formatTaxMoney(row.costAmount, 2, true) }}</template>
+      </el-table-column>
       <el-table-column label="工费日期" prop="feeDate" width="120" show-overflow-tooltip />
       <el-table-column label="返工要求" min-width="180" prop="requirement" show-overflow-tooltip />
       <el-table-column align="center" fixed="right" label="操作" width="180">
@@ -125,7 +127,7 @@
     </div>
   </ContentWrap>
 
-  <Dialog v-if="!finishTarget || !isCurrentVoided(finishTarget.id)" v-model="finishDialogVisible" class="rework-form-dialog" title="完成返工" width="820px" :before-close="closeFinishDialog">
+  <Dialog v-if="!finishTarget || !isCurrentVoided(finishTarget.id)" v-model="finishDialogVisible" class="rework-form-dialog" title="完成返工" width="min(820px, calc(100vw - 24px))" :before-close="closeFinishDialog">
     <div class="rework-form-intro"><span><Icon icon="ep:circle-check" :size="22" /></span><div><strong>先核对工费，再完成返工</strong><p>返工完成后不能新增工费，请确认已登记完整；已有工费仍可按权限更正。</p></div></div>
     <el-alert
       v-if="finishErrorMessage"
@@ -167,7 +169,7 @@
     </template>
   </Dialog>
 
-  <Dialog v-model="detailVisible" class="rework-detail-dialog" title="返工详情" width="900px" align-center>
+  <Dialog v-model="detailVisible" class="rework-detail-dialog" title="返工详情" width="min(900px, calc(100vw - 24px))" align-center>
     <div v-loading="detailLoading" class="rework-detail min-h-160px">
       <section v-if="detailErrorMessage" class="rework-state" role="alert">
         <span><Icon icon="ep:warning" :size="26" /></span><div><strong>返工详情暂时无法加载</strong><p>{{ detailErrorMessage }}</p></div><el-button plain type="primary" @click="retryDetail">重试</el-button>
@@ -177,7 +179,7 @@
         <div class="rework-detail__summary">
           <article><span>当前状态</span><strong>{{ reworkStatusMeta(detail).label }}</strong><small>返工流程状态</small></article>
           <article><span>返工轮次</span><strong>{{ detail.roundNo }}</strong><small>第 {{ detail.roundNo }} 轮整改</small></article>
-          <article><span>实际工费合计</span><strong>{{ formatDecimalDisplay(detail.costAmount ?? '-') }}</strong></article>
+          <article><span>实际工费合计</span><strong class="rework-detail__amount">{{ formatTaxMoney(detail.costAmount, 2, true) }}</strong></article>
         </div>
         <section class="rework-detail__section">
           <header><Icon icon="ep:document" :size="20" /><h3>基础信息</h3></header>
@@ -191,7 +193,12 @@
             <el-descriptions-item v-if="detail.pendingReinspection" label="后续办理">{{ detail.pendingReinspectionApplicationId ? '请到「验收申请」按单号查看或检验。' : '复验申请已提交，等待检验人员办理。' }}</el-descriptions-item>
             <el-descriptions-item label="开始时间">{{ displayDateTime(detail.startTime, detail.status === 'pending_rectification' ? '尚未开始' : '未记录开始时间') }}</el-descriptions-item>
             <el-descriptions-item label="完成时间">{{ displayDateTime(detail.finishTime, isReworkPending(detail.status) ? '尚未完成' : '未记录完成时间') }}</el-descriptions-item>
-            <el-descriptions-item v-if="detail.feeDate" label="原单笔工费日期">{{ detail.feeDate }}</el-descriptions-item>
+            <template v-if="detail.feeDate">
+              <el-descriptions-item label="原单笔工费日期">{{ detail.feeDate }}</el-descriptions-item>
+              <el-descriptions-item label="含税原工费（元）"><span class="rework-detail__amount">{{ formatTaxMoney(detail.originalCostAmount ?? detail.costAmount) }}</span></el-descriptions-item>
+              <el-descriptions-item label="税率">{{ formatTaxMoney(detail.taxRate ?? 0) }}%</el-descriptions-item>
+              <el-descriptions-item label="税后工费（元）"><span class="rework-detail__amount">{{ formatTaxMoney(detail.netCostAmount) }}</span></el-descriptions-item>
+            </template>
           </el-descriptions>
         </section>
         <ReworkLaborRecords :record="detail" @saved="onCostSaved" />
@@ -226,6 +233,7 @@
 </template>
 
 <style lang="scss" scoped>
+.rework-detail__amount { overflow-wrap: anywhere; }
 .rework-page { min-width: 0; min-height: 100%; padding: 4px 4px 28px; color: var(--ui-text); background: var(--ui-canvas); }
 .rework-hero { position: relative; display: flex; min-height: 132px; align-items: center; justify-content: space-between; gap: 28px; margin-bottom: 12px; padding: 22px 24px 26px; overflow: hidden; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-lg); background: var(--ui-surface); box-shadow: var(--ui-shadow-card); }
 .rework-hero::before { position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--ui-navy-900); content: ''; }
@@ -271,6 +279,7 @@ import {
   type ProjectReworkStatus
 } from '@/api/project/quality/reworkRecord'
 import { confirmProjectAction } from '@/views/project/shared/confirmProjectAction.mjs'
+import { formatTaxMoney } from '@/views/project/shared/taxMoney'
 import ReworkCostForm from './ReworkCostForm.vue'
 import ReworkLaborRecords from './ReworkLaborRecords.vue'
 import { canCorrectCost } from './useReworkCostForm'

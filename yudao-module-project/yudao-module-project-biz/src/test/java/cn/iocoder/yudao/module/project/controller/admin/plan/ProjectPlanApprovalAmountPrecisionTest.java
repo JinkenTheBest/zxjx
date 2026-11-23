@@ -14,6 +14,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ProjectPlanApprovalAmountPrecisionTest {
 
     @Test
+    void serializesNetAndEffectiveValuesAsPlainDecimalsAndKeepsAnEffectiveZero() {
+        ProjectPlanApprovalRespVO approval = new ProjectPlanApprovalRespVO();
+        approval.setAmount(new BigDecimal("9999999999999999.99"));
+        approval.setBudget(new BigDecimal("9999999999999999.98"));
+        approval.setTaxRate(new BigDecimal("0.00000001"));
+        approval.setNetAmount(new BigDecimal("0.00000000"));
+
+        JsonNode result = JsonUtils.parseTree(JsonUtils.toJsonString(approval));
+
+        assertEquals("0.00000001", result.path("taxRate").textValue());
+        assertEquals("0.00000000", result.path("effectiveAmount").textValue());
+        assertEquals("9999999999999999.98", result.path("effectiveBudget").textValue());
+    }
+
+    @Test
     void serializesStoredAmountAndBudgetPreciselyWithoutChangingNumericFields() {
         ProjectPlanApprovalRespVO approval = new ProjectPlanApprovalRespVO();
         approval.setAmount(new BigDecimal("9999999999999999.99"));

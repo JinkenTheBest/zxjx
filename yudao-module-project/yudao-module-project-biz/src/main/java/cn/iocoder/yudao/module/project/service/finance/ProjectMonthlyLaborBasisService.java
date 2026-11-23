@@ -4,18 +4,22 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.tenant.core.db.TenantBaseDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostRevisionDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectProcessLaborDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectRepairLaborDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectReworkLaborDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectReworkRecordDO;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostLedgerMapper;
+import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostRevisionMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.labor.ProjectProcessLaborMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.labor.ProjectRepairLaborMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.labor.ProjectReworkLaborMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectReworkRecordMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseAllocationCalculator.ProjectBasis;
+import cn.iocoder.yudao.module.project.service.labor.ProjectReworkLaborPrice;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +40,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 public class ProjectMonthlyLaborBasisService {
     private static final String NODE = "月度直接人工基数查询";
     @Resource private ProjectCostLedgerMapper ledgerMapper;
+    @Resource private ProjectCostRevisionMapper revisionMapper;
     @Resource private ProjectProcessLaborMapper processLaborMapper;
     @Resource private ProjectRepairLaborMapper repairLaborMapper;
     @Resource private ProjectReworkLaborMapper reworkLaborMapper;
@@ -62,6 +67,9 @@ public class ProjectMonthlyLaborBasisService {
             Map<Long, ProjectReworkLaborDO> reworks = load(ledgers,
                     r -> "rework_labor".equals(r.getSourceType()), reworkLaborMapper::selectBatchIds,
                     ProjectReworkLaborDO::getId);
+            Map<Long, ProjectCostRevisionDO> reworkRevisions = load(ledgers,
+                    r -> "rework_labor".equals(r.getSourceType()), ProjectCostLedgerDO::getId,
+                    revisionMapper::selectLatestByLedgerIds, ProjectCostRevisionDO::getLedgerId);
             Map<Long, ProjectReworkRecordDO> legacy = load(ledgers,
                     r -> "rework_record".equals(r.getSourceType()), reworkMapper::selectBatchIds,
                     ProjectReworkRecordDO::getId);
@@ -88,21 +96,21 @@ public class ProjectMonthlyLaborBasisService {
                                 || !Objects.equals(row.getSourceDocumentId(), process.getProcessTaskId())
                                 || !("process_initial_labor".equals(row.getSourceType()) ? "initial" : "additional")
                                         .equals(process.getKind())) throw failure("工序工费事实与入账流水关联不一致，请核对");
-                        requireValues(row, process.getAmount(), process.getOccurDate());
+                        requireValues(row, ProjectTaxMoney.effective(process.getAmount(), process.getNetAmount()), process.getOccurDate());
                         break;
                     case "repair_labor":
                         ProjectRepairLaborDO repair = repairs.get(row.getSourceId());
                         requireFact(repair, repair == null ? null : repair.getProjectId(), row, tenantId);
                         if (!Objects.equals(row.getSourceDocumentId(), repair.getId()))
                             throw failure("维修普通工费事实与来源单据不一致，请核对");
-                        requireValues(row, repair.getAmount(), repair.getFeeDate());
+                        requireValues(row, ProjectTaxMoney.effective(repair.getAmount(), repair.getNetAmount()), repair.getFeeDate());
                         break;
                     case "rework_labor":
                         ProjectReworkLaborDO rework = reworks.get(row.getSourceId());
                         requireFact(rework, rework == null ? null : rework.getProjectId(), row, tenantId);
                         if (!Objects.equals(row.getSourceDocumentId(), rework.getReworkId()))
                             throw failure("返工工费事实与来源单据不一致，请核对");
-                        // 原始上报不可变；公共修订服务已将最新有效金额/日期更新到同一台账，不累加修订历史。
+                        requireCurrentReworkValues(row, rework, reworkRevisions.get(row.getId()), tenantId);
                         break;
                     case "rework_record":
                         ProjectReworkRecordDO record = legacy.get(row.getSourceId());
@@ -111,7 +119,7 @@ public class ProjectMonthlyLaborBasisService {
                             log.info("月度直接人工基数查询：历史单笔返工未保存工费日期，本次未纳入，返工编号={}", record.getId());
                             continue;
                         }
-                        requireValues(row, record.getCostAmount(), record.getFeeDate());
+                        requireValues(row, record.getEffectiveCostAmount(), record.getFeeDate());
                         break;
                     default:
                         throw failure("人工流水来源不在本次已确认范围内");
@@ -143,10 +151,28 @@ public class ProjectMonthlyLaborBasisService {
         }
     }
 
+    private void requireCurrentReworkValues(ProjectCostLedgerDO row, ProjectReworkLaborDO fact,
+                                            ProjectCostRevisionDO revision, Long tenantId) {
+        if (revision == null) {
+            requireValues(row, ProjectTaxMoney.effective(fact.getAmount(), fact.getNetAmount()), fact.getFeeDate());
+            return;
+        }
+        requireTenant(revision, tenantId);
+        requireValues(row, revision.getAfterAmount(), revision.getAfterOccurDate());
+        requireValues(row, ProjectReworkLaborPrice.afterRevision(revision).effectiveAmount(), revision.getAfterOccurDate());
+    }
+
     private <T> Map<Long, T> load(List<ProjectCostLedgerDO> rows,
                                  java.util.function.Predicate<ProjectCostLedgerDO> filter,
                                  Function<Collection<Long>, List<T>> query, Function<T, Long> id) {
-        Set<Long> ids = rows.stream().filter(filter).map(ProjectCostLedgerDO::getSourceId).collect(Collectors.toSet());
+        return load(rows, filter, ProjectCostLedgerDO::getSourceId, query, id);
+    }
+
+    private <T> Map<Long, T> load(List<ProjectCostLedgerDO> rows,
+                                 java.util.function.Predicate<ProjectCostLedgerDO> filter,
+                                 Function<ProjectCostLedgerDO, Long> sourceId,
+                                 Function<Collection<Long>, List<T>> query, Function<T, Long> id) {
+        Set<Long> ids = rows.stream().filter(filter).map(sourceId).collect(Collectors.toSet());
         return ids.isEmpty() ? Collections.emptyMap() : query.apply(ids).stream().collect(Collectors.toMap(id, Function.identity()));
     }
     private void requireFact(TenantBaseDO fact, Long projectId, ProjectCostLedgerDO row, Long tenantId) {
@@ -163,8 +189,8 @@ public class ProjectMonthlyLaborBasisService {
             throw failure("人工来源事实与有效金额、发生日期不一致，请核对");
     }
     private void requireAmount(BigDecimal amount) {
-        if (amount == null || amount.signum() < 0 || amount.stripTrailingZeros().scale() > 2
-                || amount.compareTo(new BigDecimal("9999999999999999.99")) > 0)
+        if (amount == null || amount.signum() < 0 || amount.stripTrailingZeros().scale() > ProjectTaxMoney.DETAIL_SCALE
+                || amount.compareTo(new BigDecimal("9999999999999999.99999999")) > 0)
             throw failure("有效工费金额必须非负且能精确保存，请核对");
     }
     private ServiceException failure(String reason) { return invalidParamException(NODE + "失败：" + reason); }

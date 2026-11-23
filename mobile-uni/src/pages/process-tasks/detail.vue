@@ -3,6 +3,7 @@ import { onLoad } from '@dcloudio/uni-app'
 import BusinessState from '@/components/BusinessState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { formatDate, formatNumber } from '@/domain/businessDisplay'
+import { effectiveAmount, formatTaxDetail, formatTaxTotal } from '@/domain/taxAmount'
 import { normalizeLongId } from '@/domain/longId'
 import { useBusinessDetail } from '@/platform/useBusinessDetail'
 import { getTask } from '@/api/projectProcess'
@@ -25,7 +26,18 @@ const statusLabel = (value: string) => statusOptions.find((item) => item.value =
         <ProcessProgress :value="detail.progressPercent" summary />
       </view>
       <view class="process-detail-section"><text class="detail-section-title">执行安排</text><view class="detail-list zx-card"><view v-for="item in [['来源模板',detail.templateName||'—'],['目标产出数量',formatNumber(detail.targetQty)],['负责部门',detail.ownerDeptName||'未分配'],['负责人',detail.ownerUserName||'未分配'],['计划开始',formatDate(detail.planStartDate)],['计划完成',formatDate(detail.planFinishDate)],['实际开始',formatDate(detail.startTime,true)],['实际完成',formatDate(detail.finishTime,true)],['是否逾期',detail.overdue?'是，'+(detail.overdueDays||0)+'天':'否']]" :key="String(item[0])" class="detail-row"><text>{{ item[0] }}</text><text>{{ item[1] }}</text></view></view></view>
-      <view class="process-detail-section"><text class="detail-section-title">工费与权重</text><view class="detail-list zx-card"><view class="detail-row"><text>初始总工费</text><text>{{ formatNumber(detail.initialLaborAmount) }}</text></view><view class="detail-row"><text>累计追加工费</text><text>{{ formatNumber(detail.additionalLaborAmount) }}</text></view><view class="detail-row"><text>工序总工费</text><text>{{ formatNumber(detail.totalLaborAmount) }}</text></view><view class="detail-row"><text>工序权重</text><text>{{ formatNumber(detail.weightPercent) }}%</text></view></view></view>
+      <view class="process-detail-section">
+        <text class="detail-section-title">工费与权重</text>
+        <view class="detail-list zx-card">
+          <view class="detail-row"><text>有效初始工费</text><text>{{ formatTaxDetail(effectiveAmount(detail.initialLaborAmount, detail.netInitialLaborAmount)) }}</text></view>
+          <view class="detail-row"><text>含税初始工费</text><text>{{ formatTaxDetail(detail.initialLaborAmount) }}</text></view>
+          <view class="detail-row"><text>税率</text><text>{{ formatTaxDetail(detail.taxRate, '%') }}</text></view>
+          <view class="detail-row"><text>税后初始工费</text><text>{{ formatTaxDetail(detail.netInitialLaborAmount) }}</text></view>
+          <view class="detail-row"><text>累计追加工费</text><text>{{ formatTaxTotal(detail.additionalLaborAmount) }}</text></view>
+          <view class="detail-row"><text>工序总工费</text><text>{{ formatTaxTotal(detail.totalLaborAmount) }}</text></view>
+          <view class="detail-row"><text>工序权重</text><text>{{ formatNumber(detail.weightPercent) }}%</text></view>
+        </view>
+      </view>
       <view class="process-detail-section"><text class="detail-section-title">备注</text><view class="detail-list zx-card"><text class="section-note">{{ detail.remark || '—' }}</text></view></view>
       <text class="section-note">实际开始时计入有效累积工费，已开始后的追加计操作当月，不按跨月重复统计。</text>
     

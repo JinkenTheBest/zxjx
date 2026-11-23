@@ -19,6 +19,8 @@ public class ProjectCompanyCostDO extends TenantBaseDO {
     private LocalDate occurDate;
     private String costType;
     private BigDecimal amount;
+    private BigDecimal taxRate;
+    private BigDecimal netAmount;
     private String purpose;
     private String remark;
     private String sourceType;

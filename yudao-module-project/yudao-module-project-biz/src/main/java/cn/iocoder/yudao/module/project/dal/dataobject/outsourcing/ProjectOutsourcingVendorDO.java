@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.project.dal.dataobject.outsourcing;
 
 import cn.iocoder.yudao.framework.tenant.core.db.TenantBaseDO;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
@@ -43,6 +44,7 @@ public class ProjectOutsourcingVendorDO extends TenantBaseDO {
 
     private String taxNumber;
 
+    @TableField(updateStrategy = FieldStrategy.NEVER)
     private BigDecimal defaultTaxRate;
 
     private String remark;

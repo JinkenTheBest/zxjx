@@ -910,10 +910,10 @@ class ProjectOutsourcingReconciliationServiceImplTest extends BaseMockitoUnitTes
 
         assertThrows(IllegalStateException.class,
                 () -> service.confirmReconciliation(RECONCILIATION_ID, action, OPERATOR_ID));
-        verify(dedupCoordinator, never()).complete(any(), any(), any());
+        verify(dedupCoordinator, never()).completeSettlement(any(), any(), any());
 
         service.confirmReconciliation(RECONCILIATION_ID, action, OPERATOR_ID);
-        verify(dedupCoordinator).complete(any(), eq(RECONCILIATION_ID), eq("CONFIRMED"));
+        verify(dedupCoordinator).completeSettlement(any(), any(), eq("CONFIRMED"));
     }
 
     @Test

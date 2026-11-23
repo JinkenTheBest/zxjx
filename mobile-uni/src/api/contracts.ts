@@ -30,6 +30,7 @@ export interface Contract {
   customerName?: string
   contractNo: string
   customerId?: string | null
+  contractAmount?: string | number | null
   attachmentUrls?: string[]
   status: 'active' | 'voided'
   remark?: string

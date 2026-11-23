@@ -113,6 +113,7 @@ public class ProjectStockCostAdjustmentFacts {
                     && Objects.equals(l.getMaterialId(),b.getMaterialId()) && Objects.equals(l.getWarehouseCode(),b.getWarehouseCode())
                     && "out".equals(l.getDirection()) && !Boolean.TRUE.equals(l.getReverseFlag()) && l.getReverseSourceId()==null
                     && eq(c.getQty().negate(),l.getChangeQty()) && eq(c.getUnitPrice(),l.getUnitPrice())
+                    && cn.iocoder.yudao.module.project.service.material.ProjectStockFifoFacts.taxMatches(c,l)
                     && eq(ProjectStockCostAdjustmentCalculator.product(c.getQty(),c.getUnitPrice()),c.getAmount()) && eq(c.getAmount(),l.getAmount()),"领料耗用与原流水关联、数量或金额不一致");
         }
         require(byId.isEmpty(),"领料存在未关联耗用的流水");

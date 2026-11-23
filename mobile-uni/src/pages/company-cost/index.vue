@@ -10,6 +10,7 @@ import BusinessPager from '@/components/BusinessPager.vue'
 import BusinessState from '@/components/BusinessState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { eventValue, formatDate, formatNumber } from '@/domain/businessDisplay'
+import { effectiveAmount, formatTaxTotal } from '@/domain/taxAmount'
 import { navigateTo } from '@/platform/navigation'
 import { requireSession } from '@/platform/pageAccess'
 import { decidePermission } from '@/platform/permissions'
@@ -122,7 +123,7 @@ onUnload(() => { disposed = true; generation++ })
       <view class="form-field"><text>费用来源</text><BusinessPicker v-model="filters.sourceIndex" :options="sourceOptions" title="选择费用来源" /></view>
       <view class="filter-actions"><button class="secondary-action" @click="reset">重置</button><button class="primary-action" @click="search">查询</button></view>
     </view>
-    <view v-if="summary && queryPermission === 'allowed' && !loading && !error" class="summary-strip zx-card"><view><text>筛选合计</text><text class="data-value">{{ formatNumber(summary.totalAmount) }} 元</text></view><text>{{ summary.totalCount }} 笔记录</text></view>
+    <view v-if="summary && queryPermission === 'allowed' && !loading && !error" class="summary-strip zx-card"><view><text>筛选合计</text><text class="data-value">{{ formatTaxTotal(summary.totalAmount) }} 元</text></view><text>{{ summary.totalCount }} 笔记录</text></view>
     <BusinessState v-if="queryPermission === 'denied'" type="denied" title="无公司成本查看权限" description="请联系管理员配置公司成本查看权限。" />
     <BusinessState v-else-if="loading" type="loading" title="公司成本加载中" />
     <BusinessState v-else-if="error" type="error" title="公司成本加载失败" :description="error" @click="load" />
@@ -130,7 +131,7 @@ onUnload(() => { disposed = true; generation++ })
     <view v-else class="cost-list">
       <view class="record-list" v-if="rows.length"><view v-for="item in rows" :key="item.id" class="business-card zx-card">
         <view class="business-card__head"><view class="business-card__copy"><text class="business-card__title">{{ companyCostTypeLabel(item) }}</text><text class="business-card__sub">{{ companyCostSourceTitle(item) }}</text></view><text class="business-status">{{ companyCostSourceLabel(item.sourceType) }}</text></view>
-        <view class="business-grid"><view><text>费用日期</text><text>{{ formatDate(item.occurDate) }}</text></view><view><text>金额（元）</text><text>{{ formatNumber(item.amount) }}</text></view></view>
+        <view class="business-grid"><view><text>费用日期</text><text>{{ formatDate(item.occurDate) }}</text></view><view><text>金额（元）</text><text>{{ formatNumber(effectiveAmount(item.amount, item.netAmount)) }}</text></view></view>
         <view class="cost-purpose"><text>用途</text><text>{{ item.purpose || '—' }}</text></view>
         <view class="cost-meta"><text>录入人 · {{ item.operatorName || item.operatorUserId || '—' }}</text><text>{{ formatDate(item.createTime, true) }}</text></view>
         <view class="business-actions"><button v-if="canOpenSource(item)" data-action="source" @click="openSource(item)">查看来源</button><button @click="openDetail(item.id)">查看详情</button></view>
@@ -146,4 +147,7 @@ onUnload(() => { disposed = true; generation++ })
 
 <style scoped lang="scss">
 .company-cost-page{padding-bottom:60rpx}.cost-intro{display:flex;align-items:flex-end;justify-content:space-between;gap:22rpx;margin-top:18rpx;padding:28rpx;background:linear-gradient(135deg,#fff8e8 0%,#edf9f5 100%)}.cost-intro>view{display:flex;min-width:0;flex:1;flex-direction:column;gap:7rpx}.cost-intro__eyebrow{color:var(--zx-color-warning);font-size:18rpx;font-weight:850;letter-spacing:2rpx}.cost-intro__title{color:var(--zx-color-title);font-size:31rpx;font-weight:900}.cost-intro__note{color:var(--zx-color-muted);font-size:22rpx;line-height:1.55}.cost-intro button{flex:none;height:70rpx;margin:0;padding:0 22rpx;border:0;border-radius:16rpx;line-height:70rpx}.filter-card{margin:18rpx 0;padding:24rpx}.filter-card__title{display:block;color:var(--zx-color-title);font-size:28rpx;font-weight:900}.date-grid{display:grid;grid-template-columns:1fr 1fr;gap:12rpx}.picker-like{display:flex;height:82rpx;align-items:center;padding:0 18rpx;border:1rpx solid var(--zx-color-border);border-radius:16rpx;background:#fff;color:var(--zx-color-title);font-size:23rpx}.filter-actions{display:grid;grid-template-columns:1fr 1.5fr;gap:14rpx;margin-top:18rpx}.filter-actions button{height:72rpx;margin:0;border-radius:15rpx;font-size:23rpx;line-height:72rpx}.secondary-action{border:1rpx solid var(--zx-color-border);background:#fff;color:var(--zx-color-primary-dark)}.primary-action{border:0;background:var(--zx-color-primary);color:#fff}.summary-strip{display:flex;align-items:center;justify-content:space-between;margin-bottom:18rpx;padding:22rpx 24rpx;background:#fffaf0}.summary-strip view{display:flex;align-items:baseline;gap:12rpx}.summary-strip text{color:var(--zx-color-muted);font-size:21rpx}.summary-strip .data-value{color:var(--zx-color-title);font-size:29rpx}.cost-list{display:flex;flex-direction:column}.cost-purpose{display:flex;gap:16rpx;margin-top:15rpx;padding:16rpx;border-radius:14rpx;background:#f8fafc}.cost-purpose text:first-child{flex:none;color:var(--zx-color-muted);font-size:21rpx}.cost-purpose text:last-child{overflow:hidden;min-width:0;color:var(--zx-color-title);font-size:22rpx;text-overflow:ellipsis;white-space:nowrap}.cost-meta{display:flex;justify-content:space-between;gap:12rpx;margin-top:14rpx;color:var(--zx-color-muted);font-size:19rpx}.list-end{padding:10rpx 0;color:var(--zx-color-muted);font-size:21rpx;text-align:center}
+.summary-strip{flex-wrap:wrap;gap:12rpx}
+.summary-strip view{min-width:0;flex-wrap:wrap}
+.summary-strip .data-value{overflow-wrap:anywhere}
 </style>

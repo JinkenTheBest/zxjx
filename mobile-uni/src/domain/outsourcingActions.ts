@@ -1,4 +1,7 @@
-import type { OutsourcingRow, OutsourcingType } from '@/api/outsourcing'
+import type { OutsourcingRow, OutsourcingType, ReconciliationAmounts } from '@/api/outsourcing'
+
+export const effectiveReconciliationPayable = (row: ReconciliationAmounts) =>
+  row.effectivePayableAmount ?? row.finalNetPayableAmount ?? row.finalPayableAmount ?? row.payableAmount ?? row.serviceGrossAmount
 
 export type OutsourcingAction = 'update' | 'delete' | 'release' | 'cancel' | 'confirm' | 'reverse' | 'disable'
 export const outsourcingActionLabels: Record<OutsourcingAction, string> = {
@@ -32,7 +35,7 @@ export function outsourcingUpdatePayload(type: OutsourcingType, id: string, data
   if (type === 'vendor' || type === 'order') return { ...data, id }
   const common = { id, requestId: data.requestId, remark: data.remark }
   if (type === 'reconciliation') {
-    if (data.finalPayableAmount !== undefined) return { ...common, finalPayableAmount: data.finalPayableAmount }
+    if (data.finalPayableAmount !== undefined) return { ...common, finalPayableAmount: data.finalPayableAmount, finalTaxRate: data.finalTaxRate }
     return { ...common, adjustmentAmount: data.adjustmentAmount, adjustmentReason: data.adjustmentReason }
   }
   return { ...common, items: data.items }

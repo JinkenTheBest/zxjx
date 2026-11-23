@@ -8,6 +8,7 @@ import BusinessPager from '@/components/BusinessPager.vue'
 import BusinessState from '@/components/BusinessState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { formatDate, formatNumber } from '@/domain/businessDisplay'
+import { formatTaxTotal } from '@/domain/taxAmount'
 import { navigateTo } from '@/platform/navigation'
 import { requireSession } from '@/platform/pageAccess'
 import { decidePermission } from '@/platform/permissions'
@@ -104,8 +105,8 @@ onShow(() => void load())
           <text class="business-status">{{ formatNumber(item.projectCount) }} 个项目</text>
         </view>
         <view class="business-grid">
-          <view><text>项目成本合计</text><text>{{ formatNumber(item.totalCostAmount) }} 元</text></view>
-          <view><text>项目利润合计</text><text>{{ formatNumber(item.profitAmount) }} 元</text></view>
+          <view><text>项目成本合计</text><text>{{ formatTaxTotal(item.totalCostAmount) }} 元</text></view>
+          <view><text>项目利润合计</text><text>{{ formatTaxTotal(item.profitAmount) }} 元</text></view>
         </view>
         <view class="business-actions">
           <button @click="openDetail(item.id)">详情</button>

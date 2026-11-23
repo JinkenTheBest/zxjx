@@ -71,6 +71,7 @@ export const buildOutboundSavePayload = (formData, warehouseId) => {
       unit: trimOptional(item.unit),
       qty: item.qty,
       unitPrice: item.unitPrice,
+      ...(item.taxRate != null ? { taxRate: item.taxRate.trim() || '0' } : {}),
       remark: trimOptional(item.remark)
     }))
   }

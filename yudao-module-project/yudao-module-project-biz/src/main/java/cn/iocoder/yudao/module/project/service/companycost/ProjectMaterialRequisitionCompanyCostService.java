@@ -23,7 +23,9 @@ public class ProjectMaterialRequisitionCompanyCostService {
     @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
     public Long postForNewlyApproved(ProjectMaterialRequisitionDO requisition, BigDecimal amount, LocalDate date, Long operator) {
         validate(requisition, date);
-        if (amount == null || amount.signum() < 0 || amount.scale() != 2 || operator == null || operator <= 0) {
+        if (amount == null || amount.signum() < 0
+                || !cn.iocoder.yudao.module.project.service.stockcost.ProjectStockCostAdjustmentCalculator.fits(amount, 24, 8)
+                || operator == null || operator <= 0) {
             throw failure("公司材料最终金额或实际操作人无效");
         }
         // 仅由Posting首次分支调用；不能把已更新的confirmed状态当作首次依据。

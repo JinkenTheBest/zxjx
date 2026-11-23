@@ -50,7 +50,11 @@ public class ProjectReportPresentationRegistry {
         }
         if (grouped && !quantityReport && !"monthly_cutoff".equals(definition.canonicalCode)) {
             response.setSections(Collections.emptyList());
-            if ("material".equals(definition.canonicalCode)) roundMaterialAmounts(response);
+            if ("profit_rank".equals(definition.canonicalCode)) {
+                roundRows(response.getRows(), "contract_amount", "total_cost_amount", "profit_amount", "metric_value");
+            } else if (isCostSummary(definition.canonicalCode)) {
+                roundRows(response.getRows(), "amount", "metric_value");
+            }
             return;
         }
         List<ProjectReportQueryRespVO.SectionRespVO> sections = new ArrayList<>();
@@ -75,22 +79,33 @@ public class ProjectReportPresentationRegistry {
         if (!sections.isEmpty()) {
             response.setTotal(sections.get(0).getTotal());
         }
-        if ("material".equals(definition.canonicalCode)) roundMaterialAmounts(response);
-    }
-
-    /** 批次金额保留原精度参与筛选、分组和汇总，仅在页面/导出的最终结果上舍入。 */
-    private void roundMaterialAmounts(ProjectReportQueryRespVO response) {
-        response.getSummaryCards().stream().filter(card -> "元".equals(card.getUnit()))
-                .forEach(card -> card.setValue(new BigDecimal(String.valueOf(card.getValue())).setScale(2, RoundingMode.HALF_UP).toPlainString()));
-        if (response.getRows() != null) response.getRows().forEach(this::roundMaterialRow);
-        response.getSections().forEach(section -> section.getRows().forEach(this::roundMaterialRow));
-    }
-
-    private void roundMaterialRow(Map<String, Object> row) {
-        for (String field : Arrays.asList("amount", "metric_value")) {
-            Object value = row.get(field);
-            if (value != null) row.put(field, new BigDecimal(String.valueOf(value)).setScale(2, RoundingMode.HALF_UP).toPlainString());
+        if (isCostSummary(definition.canonicalCode)) {
+            roundRows(response.getRows(), "amount", "metric_value");
+            sections.forEach(section -> roundRows(section.getRows(), "amount", "metric_value"));
         }
+    }
+
+    private boolean isCostSummary(String code) {
+        return "material".equals(code) || "expense".equals(code) || "cost_structure".equals(code);
+    }
+
+    /** 保留原精度参与筛选和汇总，仅在最终统计行上舍入。 */
+    private void roundRows(List<Map<String, Object>> rows, String... fields) {
+        if (rows == null) {
+            return;
+        }
+        for (Map<String, Object> row : rows) {
+            for (String field : fields) {
+                Object value = row.get(field);
+                if (value != null) {
+                    row.put(field, roundMoney(value));
+                }
+            }
+        }
+    }
+
+    private String roundMoney(Object value) {
+        return new BigDecimal(String.valueOf(value)).setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
     private List<ProjectReportQueryRespVO.SummaryCardRespVO> buildSummary(
@@ -127,9 +142,16 @@ public class ProjectReportPresentationRegistry {
                         card("领料数量", sum(rows, "项目", "quantity"), ""),
                         card("物料种类", count(rows, "物料"), "种"));
             case "expense":
-                return cards(card("费用金额", sum(rows, "项目", "amount"), "元"),
-                        card("申请单", sum(rows, "项目", "apply_count"), "张"),
-                        card("涉及项目", count(rows, "项目"), "个"));
+                long expenseProjects = count(rows, "项目");
+                String expenseDimension = expenseProjects > 0 ? "项目" : "费用类型";
+                List<ProjectReportQueryRespVO.SummaryCardRespVO> expenseCards = new ArrayList<>(cards(
+                        card("费用金额", sum(rows, expenseDimension, "amount"), "元"),
+                        card("申请单", sum(rows, expenseDimension, "apply_count"), "张")));
+                // 费用类型汇总有结果时没有项目交叉明细，无法统计涉及项目数。
+                if (expenseProjects > 0 || rows.isEmpty()) {
+                    expenseCards.add(card("涉及项目", expenseProjects, "个"));
+                }
+                return expenseCards;
             case "cost_structure":
                 return cards(card("项目支出合计", sum(rows, "成本类型", "amount"), "元"),
                         card("台账记录", sum(rows, "成本类型", "ledger_count"), "条"),
@@ -228,7 +250,8 @@ public class ProjectReportPresentationRegistry {
     }
 
     private ProjectReportQueryRespVO.SummaryCardRespVO card(String title, Object value, String unit) {
-        return new ProjectReportQueryRespVO.SummaryCardRespVO().setTitle(title).setValue(value).setUnit(unit);
+        return new ProjectReportQueryRespVO.SummaryCardRespVO().setTitle(title)
+                .setValue("元".equals(unit) ? roundMoney(value) : value).setUnit(unit);
     }
 
     private static Map<String, Definition> buildDefinitions() {

@@ -18,6 +18,12 @@ public class ProjectCostRevisionReqDTO {
     private String revisionKey;
     private BigDecimal expectedAmount;
     private BigDecimal amount;
+    private BigDecimal beforeOriginalAmount;
+    private BigDecimal afterOriginalAmount;
+    private BigDecimal beforeTaxRate;
+    private BigDecimal afterTaxRate;
+    private BigDecimal beforeNetAmount;
+    private BigDecimal afterNetAmount;
     private LocalDate expectedOccurDate;
     private LocalDate occurDate;
     private String reason;

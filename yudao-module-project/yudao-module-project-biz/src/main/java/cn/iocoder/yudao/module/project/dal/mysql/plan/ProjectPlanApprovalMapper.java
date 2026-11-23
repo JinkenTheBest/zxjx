@@ -46,9 +46,13 @@ public interface ProjectPlanApprovalMapper extends BaseMapperX<ProjectPlanApprov
         boolean purchase = "purchase".equalsIgnoreCase(plan.getPlanType() == null ? null : plan.getPlanType().trim())
                 || "采购".equals(plan.getPlanType() == null ? null : plan.getPlanType().trim());
         if (purchase) entity.setAmount(null);
+        entity.setNetAmount(null);
+        entity.setNetBudget(null);
         return update(entity, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ProjectPlanApprovalDO>()
                 .eq(ProjectPlanApprovalDO::getId, plan.getId())
                 .set(purchase, ProjectPlanApprovalDO::getAmount, null)
+                .set(ProjectPlanApprovalDO::getNetAmount, plan.getNetAmount())
+                .set(ProjectPlanApprovalDO::getNetBudget, plan.getNetBudget())
                 .set(ProjectPlanApprovalDO::getProjectId, plan.getProjectId()));
     }
 

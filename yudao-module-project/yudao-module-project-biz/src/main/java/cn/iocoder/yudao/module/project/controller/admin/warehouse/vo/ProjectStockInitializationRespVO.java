@@ -17,6 +17,9 @@ public class ProjectStockInitializationRespVO {
     private String quantity;
     private String unitPrice;
     private String amount;
+    private String taxRate;
+    private String netUnitPrice;
+    private String netAmount;
     private String operatorUserId;
     private LocalDateTime operateTime;
 }

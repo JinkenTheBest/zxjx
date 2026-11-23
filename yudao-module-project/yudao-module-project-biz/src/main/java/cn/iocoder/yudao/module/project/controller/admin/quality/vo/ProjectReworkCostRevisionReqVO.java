@@ -14,6 +14,7 @@ public class ProjectReworkCostRevisionReqVO {
     @DecimalMin(value = "0", message = "返工工费更正失败：金额不能为负")
     @Digits(integer = 16, fraction = 2, message = "返工工费更正失败：金额最多16位整数和2位小数")
     private BigDecimal costAmount;
+    private BigDecimal taxRate;
     @NotNull(message = "返工工费更正失败：费用日期不能为空")
     @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate feeDate;

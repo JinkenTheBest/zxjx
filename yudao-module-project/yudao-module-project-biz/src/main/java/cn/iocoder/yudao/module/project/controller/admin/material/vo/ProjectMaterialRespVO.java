@@ -46,6 +46,10 @@ public class ProjectMaterialRespVO {
     @Schema(description = "Reference price", example = "360.00")
     @JsonSerialize(using = ToStringSerializer.class)
     private BigDecimal referencePrice;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer.class)
+    private BigDecimal taxRate;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer.class)
+    private BigDecimal netReferencePrice;
 
     @Schema(description = "Warning level", example = "low")
     private String warningLevel;

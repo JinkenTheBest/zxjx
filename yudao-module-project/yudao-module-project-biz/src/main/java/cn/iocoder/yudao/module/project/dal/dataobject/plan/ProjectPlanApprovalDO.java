@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.project.dal.dataobject.plan;
 
 import cn.iocoder.yudao.framework.tenant.core.db.TenantBaseDO;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
@@ -49,7 +50,15 @@ public class ProjectPlanApprovalDO extends TenantBaseDO {
 
     private BigDecimal amount;
 
+    private BigDecimal taxRate;
+
+    private BigDecimal netAmount;
+
     private BigDecimal budget;
+
+    private BigDecimal budgetTaxRate;
+
+    private BigDecimal netBudget;
 
     private String status;
 
@@ -80,5 +89,9 @@ public class ProjectPlanApprovalDO extends TenantBaseDO {
     private String firstNodeTaskId;
 
     private String firstNodeDefinitionKey;
+
+    public BigDecimal getEffectiveAmount() {
+        return ProjectTaxMoney.effective(amount, netAmount);
+    }
 
 }

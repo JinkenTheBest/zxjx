@@ -25,7 +25,7 @@ public interface ProjectStockInboundBatchMapper {
     @Select("SELECT d.tenant_id,d.id source_document_id,d.inbound_no source_no,d.project_id,d.inbound_date,d.total_qty,"
             + "d.status,d.confirm_user_id,d.confirm_time,d.reversed,d.reverse_source_id,"
             + "i.id source_id,NULL purchase_plan_item_id,i.material_id,i.warehouse_id,i.warehouse_code,"
-            + "i.warehouse_name,i.product_name material_name,i.spec_model,i.unit,i.qty,i.unit_price,i.amount "
+            + "i.warehouse_name,i.product_name material_name,i.spec_model,i.unit,i.qty,i.unit_price,i.amount,i.tax_rate,i.net_unit_price,i.net_amount "
             + "FROM project_product_inbound d JOIN project_product_inbound_item i ON i.inbound_id=d.id AND i.tenant_id=d.tenant_id "
             + "WHERE d.id=#{documentId} AND d.tenant_id=#{tenantId} AND i.tenant_id=#{tenantId} AND d.deleted=0 AND i.deleted=0 FOR UPDATE")
     List<Source> lockProductSources(@Param("tenantId") Long tenantId, @Param("documentId") Long documentId);
@@ -69,5 +69,8 @@ public interface ProjectStockInboundBatchMapper {
         private BigDecimal qty;
         private BigDecimal unitPrice;
         private BigDecimal amount;
+        private BigDecimal taxRate;
+        private BigDecimal netUnitPrice;
+        private BigDecimal netAmount;
     }
 }

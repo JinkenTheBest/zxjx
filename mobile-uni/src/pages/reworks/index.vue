@@ -8,7 +8,9 @@ import AttachmentEditor from '@/components/AttachmentEditor.vue'
 import BusinessState from '@/components/BusinessState.vue'
 import CustomFieldsEditor, { type CustomFieldEntry } from '@/components/CustomFieldsEditor.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import TaxAmountFields from '@/components/TaxAmountFields.vue'
 import { formatDate, formatNumber, fromCustomEntries, today } from '@/domain/businessDisplay'
+import { formatTaxDetail, formatTaxTotal, taxRateError } from '@/domain/taxAmount'
 import { acceptanceQueryPermission } from '@/domain/acceptanceAccess'
 import { navigateTo } from '@/platform/navigation'
 import { normalizeLongId } from '@/domain/longId'
@@ -16,10 +18,10 @@ import { requireSession } from '@/platform/pageAccess'
 import { decidePermission } from '@/platform/permissions'
 import { useReadOnlySource } from '@/platform/useReadOnlySource'
 import ReworkLaborRecords from './ReworkLaborRecords.vue'
-import { canCorrectLegacyCost, createReworkSubmission, isReworkUnfinished, isReworkVoided, validateReworkLabor } from './useReworkLabor'
+import { canCorrectLegacyCost, createReworkRevisionForm, createReworkSubmission, isReworkUnfinished, isReworkVoided,
+  reworkRevisionInput, validateReworkLabor, type ReworkRevisionForm, type ReworkRevisionInput } from './useReworkLabor'
 
 interface FinishForm { attachmentUrls: string[]; customEntries: CustomFieldEntry[]; remark: string }
-interface RevisionForm { costAmount: string; feeDate: string; expectedAmount: string; expectedFeeDate: string; reason: string }
 interface AttachmentHandle { busy: boolean; valid: boolean }
 const rows = ref<ReworkRecord[]>([])
 const loading = ref(true)
@@ -27,8 +29,8 @@ const busyId = ref('')
 const editingCostId = ref('')
 const error = ref('')
 const finishForms = reactive<Record<string, FinishForm>>({})
-const revisionForms = reactive<Record<string, RevisionForm>>({})
-const revisionSubmissions = new Map<string, ReturnType<typeof createReworkSubmission<RevisionForm>>>()
+const revisionForms = reactive<Record<string, ReworkRevisionForm>>({})
+const revisionSubmissions = new Map<string, ReturnType<typeof createReworkSubmission<ReworkRevisionInput>>>()
 const attachmentRefs = new Map<string, AttachmentHandle>()
 const laborRefs = new Map<string, { completionBlocker: () => string }>()
 const setLaborRef = (id: string, value: Element | ComponentPublicInstance | null) => {
@@ -101,8 +103,8 @@ const openRevision = (item: ReworkRecord) => {
   if (!canUpdate() || busyId.value) return
   const current = currentRework(item.id)
   if (!current || !canCorrectLegacyCost(current)) { error.value = current && isReworkVoided(current.status) ? '返工工费更正：已作废返工只读，不能更正工费' : '返工工费更正：当前记录不支持旧单笔更正，请刷新后重试'; return }
-  if (!revisionForms[item.id]) revisionForms[item.id] = { costAmount: String(current.costAmount), feeDate: current.feeDate!, expectedAmount: String(current.costAmount), expectedFeeDate: current.feeDate!, reason: '' }
-  if (!revisionSubmissions.has(item.id)) revisionSubmissions.set(item.id, createReworkSubmission<RevisionForm>('uni-rework-revision'))
+  if (!revisionForms[item.id]) revisionForms[item.id] = createReworkRevisionForm(current)
+  if (!revisionSubmissions.has(item.id)) revisionSubmissions.set(item.id, createReworkSubmission<ReworkRevisionInput>('uni-rework-revision'))
   editingCostId.value = item.id
 }
 const revise = async (item: ReworkRecord) => {
@@ -110,13 +112,13 @@ const revise = async (item: ReworkRecord) => {
   const current = currentRework(item.id)
   if (!current || !canCorrectLegacyCost(current)) { error.value = current && isReworkVoided(current.status) ? '返工工费更正：已作废返工只读，不能更正工费' : '返工工费更正：当前记录不支持旧单笔更正，请刷新后重试'; return }
   const form = revisionForms[item.id]
-  const invalid = validateReworkLabor(form.costAmount.trim(), form.feeDate)
+  const invalid = validateReworkLabor(form.costAmount.trim(), form.feeDate) || taxRateError(form.taxRate)
   if (invalid) { error.value = `返工工费更正：${invalid}`; return }
   if (!form.reason.trim()) { error.value = '返工工费更正：请填写更正原因'; return }
   busyId.value = item.id
   error.value = ''
   try {
-    const payload = revisionSubmissions.get(item.id)!.prepare({ costAmount: form.costAmount.trim(), feeDate: form.feeDate, expectedAmount: form.expectedAmount, expectedFeeDate: form.expectedFeeDate, reason: form.reason.trim() })
+    const payload = revisionSubmissions.get(item.id)!.prepare(reworkRevisionInput(form))
     if (await reviseReworkCost(item.id, payload) !== true) throw new Error('返工工费更正：服务未确认更正成功，请重试')
     revisionSubmissions.delete(item.id)
     delete revisionForms[item.id]
@@ -154,7 +156,15 @@ onShow(() => load())
       <view class="business-card zx-card rework-card">
       <view class="business-card__head"><view class="business-card__copy"><text class="business-card__title">{{ item.displayName||item.reworkNo }}</text><text class="business-card__sub">{{ item.projectName||'项目名称不可用' }} · 第 {{ item.roundNo }} 轮</text></view><text class="business-status">{{ item.pendingReinspection ? pendingReinspectionLabel(item) : statusLabel(item.status) }}</text></view>
       <view v-if="isFinishable(item.status)&&canUpdate()" class="labor-entry"><text>完成后不能新增工费，请先登记完整。</text><button class="secondary-submit" :disabled="Boolean(busyId)" @click="showLabor(item.id)">登记／核对返工工费</button></view>
-      <view class="detail-list"><view v-for="field in [['返工数量',formatNumber(item.reworkQty)],['来源验收',item.acceptanceNo||'—'],['复验单',item.pendingReinspectionApplicationNo||item.verifyAcceptanceNo||'—'],['不合格原因',item.reason||'未记录'],['整改要求',item.requirement||'未记录'],['开始整改',formatDate(item.startTime,true)],['完成整改',formatDate(item.finishTime,true)],['返工工费合计',item.costAmount!=null?`${formatNumber(item.costAmount)} 元`:'—'],['旧单笔工费日期',item.feeDate||'—'],['完成备注',item.remark||'—']]" :key="String(field[0])" class="detail-row"><text>{{ field[0] }}</text><text>{{ field[1] }}</text></view></view>
+      <view class="detail-list">
+        <view v-for="field in [['返工数量',formatNumber(item.reworkQty)],['来源验收',item.acceptanceNo||'—'],['复验单',item.pendingReinspectionApplicationNo||item.verifyAcceptanceNo||'—'],['不合格原因',item.reason||'未记录'],['整改要求',item.requirement||'未记录'],['开始整改',formatDate(item.startTime,true)],['完成整改',formatDate(item.finishTime,true)],['返工工费合计',item.costAmount!=null?`${formatTaxTotal(item.costAmount)} 元`:'—'],['旧单笔工费日期',item.feeDate||'—'],['完成备注',item.remark||'—']]"
+          :key="String(field[0])" class="detail-row"><text>{{ field[0] }}</text><text>{{ field[1] }}</text></view>
+        <template v-if="item.feeDate || item.originalCostAmount != null">
+          <view class="detail-row"><text>旧单笔含税工费</text><text>{{ formatTaxDetail(item.originalCostAmount) }}</text></view>
+          <view class="detail-row"><text>旧单笔税率</text><text>{{ formatTaxDetail(item.taxRate, '%') }}</text></view>
+          <view class="detail-row"><text>旧单笔税后工费</text><text>{{ formatTaxDetail(item.netCostAmount) }}</text></view>
+        </template>
+      </view>
       </view>
       <view v-if="item.attachmentUrls?.length" class="form-card zx-card info-section"><text class="info-section-title">返工凭证</text><AttachmentEditor :model-value="item.attachmentUrls" disabled /></view>
       <view :id="`rework-labor-${item.id}`" class="form-card zx-card rework-labor-section"><ReworkLaborRecords :ref="(value)=>setLaborRef(item.id,value)" :record="item" :can-update="canUpdate()&&!busyId" @changed="load(true)" /></view>
@@ -175,7 +185,15 @@ onShow(() => load())
       <view v-else-if="!sourceReworkId&&item.status==='pending_recheck'" class="form-card zx-card"><text class="info-section-title">后续办理</text><view class="business-actions"><button @click="enterReinspection(item)">进入复验</button></view></view>
       <view v-if="canUpdate()&&canCorrectLegacyCost(item)" class="revision-area form-card zx-card">
         <button v-if="editingCostId!==item.id" class="secondary-submit" @click="openRevision(item)">更正旧单笔工费</button>
-        <view v-else class="action-panel"><text class="form-card__title">授权更正</text><label class="form-field"><text>新工费金额 *</text><input v-model="revisionForms[item.id].costAmount" type="digit" /></label><label class="form-field"><text>新工费日期 *</text><BusinessDatePicker :start="today()" :value="revisionForms[item.id].feeDate" @change="revisionForms[item.id].feeDate=String($event.detail.value)"><view class="picker-like">{{ revisionForms[item.id].feeDate }}</view></BusinessDatePicker></label><label class="form-field"><text>更正原因 *</text><textarea v-model="revisionForms[item.id].reason" /></label><view class="business-actions"><button :disabled="Boolean(busyId)" @click="revise(item)">确认更正</button><button @click="editingCostId=''">取消</button></view></view>
+        <view v-else class="action-panel">
+          <text class="form-card__title">授权更正</text>
+          <TaxAmountFields v-model:amount="revisionForms[item.id].costAmount" v-model:tax-rate="revisionForms[item.id].taxRate"
+            amount-label="含税工费（元）*" net-label="税后工费（元）"
+            :amount-disabled="Boolean(busyId)" :locked="Boolean(busyId) || revisionForms[item.id].taxRateLocked" />
+          <label class="form-field"><text>新工费日期 *</text><BusinessDatePicker :start="today()" :value="revisionForms[item.id].feeDate" @change="revisionForms[item.id].feeDate=String($event.detail.value)"><view class="picker-like">{{ revisionForms[item.id].feeDate }}</view></BusinessDatePicker></label>
+          <label class="form-field"><text>更正原因 *</text><textarea v-model="revisionForms[item.id].reason" /></label>
+          <view class="business-actions"><button :disabled="Boolean(busyId)" @click="revise(item)">确认更正</button><button @click="editingCostId=''">取消</button></view>
+        </view>
       </view>
     </view></view>
     <text v-if="error&&rows.length" class="form-error">{{ error }}</text>
@@ -186,6 +204,7 @@ onShow(() => load())
 .rework-group{display:flex;min-width:0;flex-direction:column;gap:24rpx;padding:16rpx;border:1rpx solid var(--zx-color-border);border-radius:26rpx;background:#eaf0f5}
 .secondary-page .rework-group>.form-card{margin:0;padding:28rpx}
 .rework-completion{display:flex;flex-direction:column;gap:18rpx}
+.business-page>.form-error{padding:0;background:transparent}
 .labor-entry{display:flex;flex-direction:column;gap:16rpx;padding:22rpx;border-radius:16rpx;background:var(--zx-color-primary-soft);color:var(--zx-color-primary-dark);font-size:25rpx;line-height:1.6}.labor-entry button{margin:0}
 .rework-card{display:flex;flex-direction:column;gap:20rpx}.action-panel{display:flex;flex-direction:column;gap:18rpx;padding:22rpx;border:1rpx solid var(--zx-color-border);border-radius:20rpx;background:#f9fbfc}.revision-area{display:flex;flex-direction:column;gap:14rpx}
 </style>

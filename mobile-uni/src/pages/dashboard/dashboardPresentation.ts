@@ -1,4 +1,5 @@
 import type { DashboardNumber } from '@/api/dashboard'
+import { formatTaxTotal } from '@/domain/taxAmount'
 
 const decimal = (value: DashboardNumber): string => {
   const text = typeof value === 'number' || typeof value === 'string' ? String(value).trim() : ''
@@ -12,10 +13,10 @@ const decimal = (value: DashboardNumber): string => {
   return parts[1] + expanded
 }
 export const displayMoney = (value: DashboardNumber): string => {
-  const text = decimal(value)
-  if (!text) return '—'
-  const negative = text.startsWith('-'), [whole, fraction] = text.replace(/^-/, '').split('.')
-  return `${negative ? '-' : ''}¥${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${fraction === undefined ? '.00' : '.' + fraction}`
+  const text = formatTaxTotal(value)
+  if (text === '—') return text
+  const negative = text.startsWith('-'), amount = text.replace(/^-/, '')
+  return `${negative ? '-' : ''}¥${amount.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`
 }
 export const displayProfitRate = (value: DashboardNumber): string => {
   const text = decimal(value)

@@ -48,6 +48,13 @@ public interface FileService {
     FileDO validateFile(String url, String name, String type, Long size);
 
     /**
+     * 按原始文件名、上传者及去除签名参数的地址查询最新上传记录。
+     *
+     * @return 匹配的文件记录；不存在时返回 {@code null}
+     */
+    FileDO findUploadedFile(String url, String name, Long userId);
+
+    /**
      * 生成文件预签名地址信息，用于上传
      *
      * @param name      文件名

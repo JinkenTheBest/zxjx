@@ -1,7 +1,7 @@
 <template>
   <el-drawer v-model="visible" append-to-body :title="form.id ? '成本调整草稿' : '新建成本调整'" size="min(1080px, 100vw)" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" :before-close="beforeClose" @closed="closed">
     <div v-loading="loading" class="stock-cost-form">
-      <el-alert v-if="error && !priceError" ref="errorAlertRef" :title="error" type="error" :closable="false" show-icon />
+      <p v-if="error && !priceError" ref="errorAlertRef" class="stock-cost-form__error" role="alert">{{ error }}</p>
       <section><header><span>01</span><div><h3>原入库来源</h3><p>选择已确认采购入库明细，按其对应整批数量调价。</p></div></header>
         <p v-if="batchId">已固定所选采购入库批次，整批调价。</p>
         <StockCostSourceSelect v-if="!batchId && canCreate && (!form.id || sourcePickerOpen)" :warehouse-id="warehouseId" :active="visible" :disabled="busy || loading" @update:model-value="selectSource" />
@@ -16,7 +16,15 @@
       </section>
       <section><header><span>02</span><div><h3>正式价格与原因</h3><p>保存后仍为草稿；提交后依次由仓库核对、财务审核入账。</p></div></header>
         <el-form label-position="top" :disabled="busy || loading || !canEdit" @submit.prevent="save">
-          <el-form-item label="正式单价（元）" required :error="priceError"><el-input ref="priceInputRef" v-model="form.targetUnitPrice" inputmode="decimal" maxlength="25" placeholder="大于0，最多8位小数" /></el-form-item>
+          <TaxMoneyFields
+            v-model:tax-rate="form.taxRate"
+            :amount="form.targetUnitPrice"
+            :locked="isTaxRateLocked(savedTaxRate)"
+            :disabled="busy || loading || !canEdit"
+            net-label="税后单价（元）"
+          >
+            <el-form-item label="正式含税单价（元）" required :error="priceError"><el-input ref="priceInputRef" v-model="form.targetUnitPrice" inputmode="decimal" maxlength="25" placeholder="大于0，最多8位小数" /></el-form-item>
+          </TaxMoneyFields>
           <el-form-item label="调整原因" required><el-input v-model="form.reason" type="textarea" :rows="3" maxlength="500" show-word-limit placeholder="填写正式价格依据及调整原因" /></el-form-item>
         </el-form>
       </section>
@@ -34,15 +42,18 @@ import { checkPermi } from '@/utils/permission'
 import { CandidateStrategy } from '@/components/SimpleProcessDesignerV2/src/consts'
 import StockCostSourceSelect from './StockCostSourceSelect.vue'
 import UserSelectForm from '@/components/UserSelectForm/index.vue'
+import TaxMoneyFields from '@/views/project/shared/TaxMoneyFields.vue'
+import { isTaxRateLocked, taxRateError, taxRateText } from '@/views/project/shared/taxMoney'
 import { formatCostQuantity, formatCostPrice, stockCostError } from './stockCostAdjustmentDisplay'
 const props = defineProps<{ warehouseId?: string; batchId?: string }>()
 const emit = defineEmits<{ success: [id: string]; deleted: [id: string] }>()
 const message = useMessage()
 const visible = ref(false), busy = ref(false), loading = ref(false), error = ref('')
-const form = reactive({ id: '', requestKey: '', targetUnitPrice: '', reason: '' })
+const form = reactive({ id: '', requestKey: '', targetUnitPrice: '', taxRate: '0', reason: '' })
+const savedTaxRate = ref('0')
 const priceError = computed(() => error.value.startsWith('成本调整保存失败：正式单价') ? error.value : '')
 const priceInputRef = ref<{ focus: () => void; $el: HTMLElement }>()
-const errorAlertRef = ref<{ $el: HTMLElement }>()
+const errorAlertRef = ref<HTMLElement>()
 watch(error, async (value) => {
   if (!value || !visible.value) return
   await nextTick()
@@ -50,7 +61,7 @@ watch(error, async (value) => {
   if (priceError.value) {
     priceInputRef.value?.$el.scrollIntoView({ block: 'center' })
     priceInputRef.value?.focus()
-  } else errorAlertRef.value?.$el.scrollIntoView({ block: 'nearest' })
+  } else errorAlertRef.value?.scrollIntoView({ block: 'nearest' })
 }, { flush: 'sync' })
 const selectedSource = ref<StockCostAdjustmentSource>(), detail = ref<StockCostAdjustmentDetail>(), preview = ref<StockCostAdjustmentDetail>()
 const sourcePickerOpen = ref(false)
@@ -67,8 +78,15 @@ const selectedUsers = ref<Record<string, SelectedUser[]>>({})
 const userSelectRef = ref<InstanceType<typeof UserSelectForm>>()
 let generation = 0, savedSnapshot = ''
 let userSelection: { generation: number; index: number; nodeId: string; preview: StockCostAdjustmentDetail } | undefined
-const snapshot = () => JSON.stringify([sourceView.value?.sourceDocumentId, sourceView.value?.sourceItemId, sourceView.value?.warehouseId, form.targetUnitPrice, form.reason])
+const snapshot = () => JSON.stringify([sourceView.value?.sourceDocumentId, sourceView.value?.sourceItemId, sourceView.value?.warehouseId, form.targetUnitPrice, form.taxRate, form.reason])
 const resetPreview = () => { preview.value = undefined; selectedUsers.value = {}; userSelection = undefined }
+const loadSavedDraft = (data: StockCostAdjustmentDetail) => {
+  detail.value = data
+  selectedSource.value = undefined
+  savedTaxRate.value = taxRateText(data.taxRate)
+  Object.assign(form, { id: data.id, requestKey: data.requestKey, targetUnitPrice: data.targetUnitPrice, taxRate: savedTaxRate.value, reason: data.reason })
+  savedSnapshot = snapshot()
+}
 const selectSource = (source: StockCostAdjustmentSource) => {
   if (!visible.value || busy.value || loading.value || !canCreate.value || (form.id && !canEdit.value)) return
   if (!inScope(source)) { error.value = '改价来源选择失败：来源不属于当前仓库或批次'; return }
@@ -81,7 +99,8 @@ const open = async (id?: string) => {
   if (busy.value) return
   const current = ++generation
   visible.value = true; loading.value = false; error.value = ''; detail.value = undefined; selectedSource.value = undefined; sourcePickerOpen.value = false; resetPreview(); savedSnapshot = ''
-  Object.assign(form, { id: id || '', requestKey: id ? '' : crypto.randomUUID(), targetUnitPrice: '', reason: '' })
+  Object.assign(form, { id: id || '', requestKey: id ? '' : crypto.randomUUID(), targetUnitPrice: '', taxRate: '0', reason: '' })
+  savedTaxRate.value = '0'
   if (!id) {
     if (!canCreate.value) { error.value = '成本调整新建失败：没有新建权限'; return }
     if (!props.batchId) return
@@ -102,7 +121,7 @@ const open = async (id?: string) => {
     if (current !== generation || !visible.value || !has('query')) return
     if (!inScope(data)) { error.value = '成本调整草稿加载失败：记录不属于当前仓库或批次'; return }
     if (data.status !== 'draft' || !((has('update') && data.canUpdate) || (has('submit') && data.canSubmit))) { error.value = '成本调整草稿加载失败：仅可编辑或提交有办理资格的草稿，拒绝后请另建申请'; return }
-    detail.value = data; Object.assign(form, { id: data.id, requestKey: data.requestKey, targetUnitPrice: data.targetUnitPrice, reason: data.reason }); savedSnapshot = snapshot()
+    loadSavedDraft(data)
   } catch (cause) { if (current === generation) error.value = stockCostError('成本调整草稿加载失败', cause) }
   finally { if (current === generation) loading.value = false }
 }
@@ -116,14 +135,18 @@ const save = async () => {
     if (!source) { error.value = '成本调整保存失败：请选择原采购入库来源'; return }
     if (!inScope(source)) { error.value = '成本调整保存失败：来源不属于当前仓库或批次'; return }
     if (!/^(?:0|[1-9]\d{0,15})(?:\.\d{1,8})?$/.test(form.targetUnitPrice) || !/[1-9]/.test(form.targetUnitPrice)) { error.value = '成本调整保存失败：正式单价必须大于0，最多16位整数和8位小数'; return }
+    const invalidTaxRate = taxRateError(form.taxRate)
+    if (invalidTaxRate) { error.value = `成本调整保存失败：${invalidTaxRate}`; return }
     if (!form.reason.trim() || form.reason.length > 500) { error.value = '成本调整保存失败：调整原因必填，最多500字'; return }
     if (!form.requestKey) { error.value = '成本调整保存失败：草稿请求信息缺失，请重新打开'; return }
     busy.value = true
-    const data = { ...(updating ? { id: form.id } : {}), requestKey: form.requestKey, sourceDocumentId: source.sourceDocumentId, sourceItemId: source.sourceItemId, warehouseId: source.warehouseId, targetUnitPrice: form.targetUnitPrice, reason: form.reason.trim() }
+    const data = { ...(updating ? { id: form.id } : {}), requestKey: form.requestKey, sourceDocumentId: source.sourceDocumentId, sourceItemId: source.sourceItemId, warehouseId: source.warehouseId, targetUnitPrice: form.targetUnitPrice, taxRate: taxRateText(form.taxRate), reason: form.reason.trim() }
     const result = updating ? await ProjectStockCostAdjustmentApi.update(data) : await ProjectStockCostAdjustmentApi.create(data)
     if (current !== generation || !visible.value || !has(action)) return
     if (updating ? result !== true : typeof result !== 'string' || !/^[1-9]\d*$/.test(result)) throw new Error('未确认保存结果，请重试')
     if (!updating) form.id = result as string
+    savedTaxRate.value = data.taxRate
+    form.taxRate = savedTaxRate.value
     form.reason = data.reason; savedSnapshot = snapshot(); resetPreview()
     message.success('成本调整草稿已保存'); emit('success', form.id)
     if (has('query')) {
@@ -131,7 +154,7 @@ const save = async () => {
         const fresh = await ProjectStockCostAdjustmentApi.getDetail(form.id)
         if (current === generation && visible.value && has('query')) {
           if (!inScope(fresh)) throw new Error('库存成本调整失败：返回记录不属于当前仓库或批次')
-          detail.value = fresh; savedSnapshot = snapshot()
+          loadSavedDraft(fresh)
         }
       } catch (cause) { if (current === generation) error.value = `草稿已保存；${stockCostError('办理资格刷新失败', cause)}` }
     }
@@ -213,14 +236,17 @@ watch(() => [props.warehouseId, props.batchId], () => { visible.value = false; c
 defineExpose({ open })
 </script>
 <style scoped>
-.stock-cost-form { display: grid; gap: 16px; }
+.stock-cost-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .stock-cost-form section { padding: 16px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); }
 .stock-cost-form header { display: flex; gap: 12px; margin-bottom: 14px; }
 .stock-cost-form header > span { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; color: var(--ui-gold-700); background: var(--ui-gold-050); }
 .stock-cost-form h3 { margin: 0; color: var(--ui-navy-900); font-size: 15px; }
 .stock-cost-form p { margin: 4px 0 0; color: var(--ui-text-secondary); font-size: 12px; }
+.stock-cost-form p.stock-cost-form__error { color: var(--el-color-danger); overflow-wrap: anywhere; }
 .stock-cost-person, .stock-cost-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .stock-cost-person { padding: 8px 0; }.stock-cost-footer > span { color: var(--ui-text-secondary); font-size: 12px; }
+.stock-cost-footer > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.stock-cost-footer > div :deep(.el-button) { margin-left: 0; }
 .stock-cost-form :deep(.el-descriptions__content) { overflow-wrap: anywhere; }
 @media (max-width: 760px) { .stock-cost-footer { align-items: flex-end; flex-direction: column; } }
 </style>

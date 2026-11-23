@@ -46,6 +46,9 @@ public class ProjectCostApplySaveReqVO {
     @Digits(integer = 16, fraction = 2, message = "费用金额最多16位整数且最多2位小数")
     private BigDecimal amount;
 
+    @Schema(description = "费用税率（百分数）", example = "13")
+    private BigDecimal taxRate;
+
     @Schema(description = "发生日期", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "发生日期不能为空")
     private LocalDate occurDate;

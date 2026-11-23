@@ -43,8 +43,14 @@ export interface ProjectPlanApprovalVO {
   supplier?: string
   amount?: string
   amountText?: string
+  taxRate?: string | null
+  netAmount?: string | null
+  effectiveAmount?: string | null
   budget?: string
   budgetText?: string
+  budgetTaxRate?: string | null
+  netBudget?: string | null
+  effectiveBudget?: string | null
   status: string
   processInstanceId?: string
   applicantUserId: string
@@ -68,7 +74,9 @@ export interface ProjectPlanApprovalSaveReqVO {
   planType: ProjectPlanApprovalType
   supplier?: string
   amount?: string
+  taxRate?: string
   budget?: string
+  budgetTaxRate?: string
   content?: string
   reason?: string
   attachmentUrls?: string[]

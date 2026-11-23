@@ -1,13 +1,17 @@
 <template>
   <Dialog v-model="visible" title="首次库存初始化" width="min(560px, calc(100vw - 32px))" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving" @close="close">
     <div class="initialization-intro"><span>INITIAL STOCK</span><h3>确认本仓初始库存</h3><p>填写名称和初始库存，规格与单位可不填；单价按本仓库设置填写。确认后通过出入库变更库存。</p></div>
-    <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="mb-16px" />
+    <p v-if="error" class="initialization-error" role="alert">{{ error }}</p>
     <el-form v-if="visible" class="initialization-form" :model="form" label-width="90px" :disabled="saving || loading" v-loading="loading" @submit.prevent="submitForm">
       <el-form-item label="名称" required><el-input v-model="form.materialName" maxlength="200" placeholder="请输入名称" /></el-form-item>
       <el-form-item label="规格"><el-input v-model="form.specModel" maxlength="200" placeholder="选填规格型号" /></el-form-item>
       <el-form-item label="单位"><el-input v-model="form.unit" maxlength="32" placeholder="选填单位" /></el-form-item>
       <el-form-item label="初始库存" required><el-input v-model="form.quantity" inputmode="decimal" maxlength="32" placeholder="大于等于0，最多4位小数" /></el-form-item>
-      <el-form-item label="初始单价" :required="initialPriceRequired"><el-input v-model="form.unitPrice" inputmode="decimal" maxlength="32" :placeholder="initialPriceRequired ? '必填，大于零，最多8位小数' : '选填，大于零，最多8位小数'" /></el-form-item>
+      <TaxMoneyFields v-model:tax-rate="form.taxRate" :amount="form.unitPrice" :disabled="saving || loading || !form.unitPrice" net-label="税后初始单价">
+        <el-form-item label="含税初始单价" label-position="top" :required="initialPriceRequired">
+          <el-input v-model="form.unitPrice" inputmode="decimal" maxlength="32" :placeholder="initialPriceRequired ? '必填，最多8位小数' : '选填，最多8位小数'" @update:model-value="clearUnpricedTax" />
+        </el-form-item>
+      </TaxMoneyFields>
       <p v-if="!initialPriceRequired" class="initialization-note">本仓库允许不填写单价；未填价的成品可正常出库，用于材料领料时须有价格。</p>
     </el-form>
     <template #footer><el-button :disabled="saving" @click="close">取消</el-button><el-button v-if="checkPermi(['project:stock-initialization:create'])" type="primary" :loading="saving" :disabled="loading || !configReady" @click="submitForm">确认初始化</el-button></template>
@@ -19,6 +23,8 @@ import { StockInitializationApi, normalizeInitializationInput } from '@/api/proj
 import { ProjectWarehouseApi, normalizeWarehouseId } from '@/api/project/warehouse'
 import { checkPermi } from '@/utils/permission'
 import { StockInitializationValidationError, formatInitializationAmount } from '@/utils/stockInitializationDecimal'
+import TaxMoneyFields from '@/views/project/shared/TaxMoneyFields.vue'
+import { calculateNetAmount, formatTaxMoney } from '@/views/project/shared/taxMoney'
 import { warehouseError } from './warehouseError'
 
 const props = defineProps<{ warehouseId: string }>()
@@ -27,7 +33,11 @@ const message = useMessage()
 const visible = ref(false)
 const saving = ref(false)
 const error = ref('')
-const form = reactive({ materialName: '', specModel: '', unit: '', quantity: '0', unitPrice: '' })
+const createEmptyForm = () => ({ materialName: '', specModel: '', unit: '', quantity: '0', unitPrice: '', taxRate: '0' })
+const form = reactive(createEmptyForm())
+const clearUnpricedTax = (price: string) => {
+  if (!price.trim()) form.taxRate = '0'
+}
 const loading = ref(false)
 const configReady = ref(false)
 const initialPriceRequired = ref(true)
@@ -40,7 +50,7 @@ const close = () => {
   loading.value = false
   configReady.value = false
   initialPriceRequired.value = true
-  Object.assign(form, { materialName: '', specModel: '', unit: '', quantity: '0', unitPrice: '' })
+  Object.assign(form, createEmptyForm())
 }
 const permissionError = () => !checkPermi(['project:stock-initialization:create']) ? '首次库存初始化失败：没有初始化操作权限' : ''
 const open = async () => {
@@ -85,7 +95,9 @@ const submitForm = async () => {
     if (initialPriceRequired.value && payload.unitPrice === undefined) throw new StockInitializationValidationError('本仓库初始单价必填')
     saving.value = true
     try {
-      await message.confirm(`确认在本仓为“${payload.materialName}”首次建立库存？初始数量：${payload.quantity}，初始单价：${payload.unitPrice ?? '未填写'}。确认后不能直接修改库存。`, '首次库存初始化确认')
+      const netUnitPrice = calculateNetAmount(payload.unitPrice, payload.taxRate)
+      const taxRate = payload.unitPrice == null ? '—' : `${formatTaxMoney(payload.taxRate ?? '0')}%`
+      await message.confirm(`确认在本仓为“${payload.materialName}”首次建立库存？初始数量：${payload.quantity}，含税初始单价：${formatTaxMoney(payload.unitPrice)}，税率：${taxRate}，去税初始单价：${formatTaxMoney(netUnitPrice)}。确认后不能直接修改库存。`, '首次库存初始化确认')
     } catch (cause) {
       if (cause === 'cancel' || cause === 'close') return
       throw cause
@@ -95,7 +107,7 @@ const submitForm = async () => {
     if (error.value) return
     const result = await StockInitializationApi.confirm(payload)
     if (!isCurrent()) return
-    message.success(result.amount === null ? '首次库存初始化成功，单价未填写' : `首次库存初始化成功，初始金额 ${formatInitializationAmount(result.amount)}`)
+    message.success(result.amount === null ? '首次库存初始化成功，单价未填写' : `首次库存初始化成功，含税初始金额 ${formatInitializationAmount(result.amount)}，去税初始金额 ${formatTaxMoney(result.netAmount, 2, true)}`)
     close()
     emit('success', warehouseId)
   } catch (cause) {
@@ -116,4 +128,5 @@ defineExpose({ open })
 .initialization-intro p { margin: 0; color: var(--ui-text-secondary); font-size: 12px; line-height: 1.7; }
 .initialization-form { padding: 20px 16px 4px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); }
 .initialization-note { color: var(--ui-text-secondary); font-size: 12px; line-height: 1.6; }
+.initialization-error { color: var(--el-color-danger); overflow-wrap: anywhere; }
 </style>

@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.project.service.cost;
 
 import cn.hutool.core.util.ObjectUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.datapermission.core.annotation.DataPermission;
+import cn.iocoder.yudao.framework.datapermission.core.rule.dept.DeptDataPermissionRule;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.project.controller.admin.ledger.vo.ProjectCostLedgerPageReqVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostApplyDO;
@@ -58,7 +60,7 @@ public class ProjectCostLedgerServiceImpl implements ProjectCostLedgerService {
                 .sourceType(ProjectBizTypeConstants.COST_APPLY)
                 .sourceId(costApply.getId())
                 .costType(costApply.getCostType())
-                .amount(defaultDecimal(costApply.getAmount()))
+                .amount(defaultDecimal(costApply.getEffectiveAmount()))
                 .occurDate(costApply.getOccurDate())
                 .remark(costApply.getDescription())
                 .build();
@@ -82,7 +84,8 @@ public class ProjectCostLedgerServiceImpl implements ProjectCostLedgerService {
             BigDecimal bookingAmount, LocalDate occurDate, Long operatorUserId) {
         validateMaterialSource(requisition, occurDate);
         if (operatorUserId == null || operatorUserId <= 0 || bookingAmount == null || bookingAmount.signum() < 0
-                || bookingAmount.scale() != 2) throw materialFailure("实际操作人或最终入账金额无效");
+                || !cn.iocoder.yudao.module.project.service.stockcost.ProjectStockCostAdjustmentCalculator.fits(bookingAmount, 24, 8))
+            throw materialFailure("实际操作人或最终入账金额无效");
         lockProject(requisition.getProjectId());
         // 仅由Posting首次分支调用；confirmed状态本身不能证明首次，源单锁及同事务保证一次提交。
         if (!projectCostLedgerMapper.readMaterialRequisition(TenantContextHolder.getRequiredTenantId(), requisition.getId()).isEmpty()) {
@@ -151,7 +154,7 @@ public class ProjectCostLedgerServiceImpl implements ProjectCostLedgerService {
                 .sourceType(ProjectBizTypeConstants.REWORK_RECORD)
                 .sourceId(rework.getId())
                 .costType(REWORK_COST_TYPE)
-                .amount(defaultDecimal(rework.getCostAmount()))
+                .amount(defaultDecimal(rework.getEffectiveCostAmount()))
                 .occurDate(rework.getFeeDate())
                 .remark(rework.getReason())
                 .build();
@@ -160,6 +163,8 @@ public class ProjectCostLedgerServiceImpl implements ProjectCostLedgerService {
     }
 
     @Override
+    // 台账使用项目数据权限。子查询只判断来源状态，申请人部门权限与台账可见性无关。
+    @DataPermission(excludeRules = DeptDataPermissionRule.class)
     public PageResult<ProjectCostLedgerDO> getCostLedgerPage(ProjectCostLedgerPageReqVO pageReqVO) {
         String costType = pageReqVO.getCostType();
         LambdaQueryWrapperX<ProjectCostLedgerDO> query = new LambdaQueryWrapperX<ProjectCostLedgerDO>()
@@ -171,6 +176,11 @@ public class ProjectCostLedgerServiceImpl implements ProjectCostLedgerService {
         query.notIn(ProjectCostLedgerDO::getSourceType, "project_purchase_inbound", "project_purchase_inbound_reverse", "work_report");
         query.and(part -> part.ne(ProjectCostLedgerDO::getCostType, "outsourcing_loss")
                 .or().notIn(ProjectCostLedgerDO::getSourceType, "outsourcing_reconciliation", "outsourcing_reconciliation_reverse"));
+        boolean feeHistoryLookup = ProjectBizTypeConstants.COST_APPLY.equals(pageReqVO.getSourceType())
+                && pageReqVO.getSourceId() != null;
+        if (!feeHistoryLookup) {
+            projectCostLedgerMapper.restrictToConfirmedFeeSources(query);
+        }
         if ("labor".equals(costType)) {
             // 历史返工流水原分类为 rework，与新返工工费一起按人工筛选。
             query.and(part -> part.eq(ProjectCostLedgerDO::getCostType, "labor")

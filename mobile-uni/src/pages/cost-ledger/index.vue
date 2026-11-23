@@ -36,6 +36,9 @@ const load = async () => {
 }
 const search = () => { if (pageNo.value !== 1) pageNo.value = 1; else void load() }
 const reset = () => { Object.assign(query, { projectId: '', sourceType: '', costType: '', startDate: '', endDate: '' }); search() }
+const monthlySourceName = (row: CostLedgerRow) =>
+  row.sourceType === 'monthly_manufacturing_allocation' || row.sourceType === 'monthly_social_insurance_allocation'
+    ? row.sourceDescription?.trim() : undefined
 const canOpen = (row: CostLedgerRow) => { const target = costSourceTarget(row); return target && decidePermission(target.permission) === 'allowed' }
 const open = async (row: CostLedgerRow) => { const target = costSourceTarget(row); if (target && decidePermission(target.permission) === 'allowed') await navigateTo(target.url) }
 onLoad(params => { query.projectId = normalizeLongId(params?.projectId) || '' })
@@ -71,7 +74,13 @@ onUnload(() => { disposed = true; active = false; clear(); projects.value = [] }
         <view v-for="row in rows" :key="row.id" class="business-card zx-card">
           <view class="business-card__head"><text class="business-card__title">{{ row.projectName || '项目名称未提供' }}</text><text>{{ row.amount }} 元</text></view>
           <text class="business-card__sub">{{ COST_TYPES[row.costType] || row.costType }} · {{ COST_SOURCES[row.sourceType] || '其他业务来源' }}</text>
-          <view class="detail-list"><view class="detail-row"><text>来源单据</text><text>{{ row.sourceNo || '来源名称未提供' }}</text></view><view v-if="row.sourceDescription" class="detail-row"><text>业务说明</text><text>{{ row.sourceDescription }}</text></view><view class="detail-row"><text>发生日期</text><text>{{ formatDate(row.occurDate) }}</text></view><view class="detail-row"><text>创建时间</text><text>{{ formatDate(row.createTime, true) }}</text></view><view v-if="row.remark" class="detail-row"><text>备注</text><text>{{ row.remark }}</text></view></view>
+          <view class="detail-list">
+            <view class="detail-row"><text>来源单据</text><text>{{ monthlySourceName(row) || row.sourceNo || '来源名称未提供' }}</text></view>
+            <view v-if="row.sourceDescription && !monthlySourceName(row)" class="detail-row"><text>业务说明</text><text>{{ row.sourceDescription }}</text></view>
+            <view class="detail-row"><text>发生日期</text><text>{{ formatDate(row.occurDate) }}</text></view>
+            <view class="detail-row"><text>创建时间</text><text>{{ formatDate(row.createTime, true) }}</text></view>
+            <view v-if="row.remark" class="detail-row"><text>备注</text><text>{{ row.remark }}</text></view>
+          </view>
           <view v-if="canOpen(row)" class="business-actions"><button @click="open(row)">查看来源</button></view>
         </view><BusinessPager v-model:page="pageNo" :page-size="20" :total="total" />
       </template>

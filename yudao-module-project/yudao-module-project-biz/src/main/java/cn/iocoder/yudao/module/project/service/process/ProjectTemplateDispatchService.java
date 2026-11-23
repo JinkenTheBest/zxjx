@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectDispatchActionEnum;
 import cn.iocoder.yudao.module.project.service.dispatch.ProjectDispatchHistoryService;
 import cn.iocoder.yudao.module.project.service.dispatch.ProjectDispatchRecordReqDTO;
+import cn.iocoder.yudao.module.project.service.labor.ProjectProcessLaborService;
 import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleService;
 import cn.iocoder.yudao.module.project.service.lifecycle.ProjectLifecycleTransitionReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
@@ -28,6 +29,8 @@ public class ProjectTemplateDispatchService {
     private ProjectLifecycleService lifecycleService;
     @Resource
     private ProjectOperationLogService operationLogService;
+    @Resource
+    private ProjectProcessLaborService processLaborService;
 
     @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
     public void synchronize(ProjectBaseDO project, ProjectProcessTaskDO task, Long operatorUserId,
@@ -40,10 +43,16 @@ public class ProjectTemplateDispatchService {
         }
         String reason = processFlow ? "补齐历史模板工序派工" : "从模板生成工序自动派工";
         if (!historyService.hasEffectiveDispatchHistory(task.getId(), task.getOwnerDeptId(), task.getOwnerUserId())) {
+            if (!processFlow) {
+                processLaborService.preserveInitial(task);
+            }
             Map<String, Object> after = new LinkedHashMap<>();
             after.put("id", task.getId());
             after.put("projectId", task.getProjectId());
             after.put("templateId", task.getTemplateId());
+            after.put("initialLaborAmount", task.getInitialLaborAmount());
+            after.put("taxRate", task.getTaxRate());
+            after.put("netInitialLaborAmount", task.getNetInitialLaborAmount());
             after.put("ownerDeptId", task.getOwnerDeptId());
             after.put("ownerUserId", task.getOwnerUserId());
             after.put("status", task.getStatus());

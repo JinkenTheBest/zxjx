@@ -58,10 +58,11 @@
 import { computed, useId } from 'vue'
 import type { ProjectPlanApprovalVO, ProjectPlanPurchaseItem } from '@/api/project/planApproval'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
-import { formatDecimalDisplay, formatQuantityDisplay } from '@/utils/numberDisplay'
+import { formatQuantityDisplay } from '@/utils/numberDisplay'
 import { formatBusinessName } from '@/views/project/shared/businessDisplay'
+import { formatPlanApprovalAmount, formatPlanApprovalBudget } from './planApprovalAmounts'
 import { getPlanApprovalTypeLabel, getStatusMeta } from './planApprovalTypes'
-import { formatPurchaseLineAmount, groupPurchaseItems, isUnpricedPurchase, purchaseAmount } from './purchaseItems'
+import { formatPurchaseLineAmount, groupPurchaseItems, purchaseAmount } from './purchaseItems'
 
 const props = defineProps<{ purchase: ProjectPlanApprovalVO }>()
 const printId = `purchase-document-${useId().replace(/[^a-zA-Z0-9_-]/g, '-')}`
@@ -83,8 +84,8 @@ const fields = computed(() => {
   return [
     { label: '计划类型', value: getPlanApprovalTypeLabel(purchase.planType) },
     { label: '供应商', value: purchase.supplier || '—' },
-    { label: '申请金额', value: isUnpricedPurchase(purchase) ? '待采购定价' : formatDecimalDisplay(purchase.amountText ?? purchase.amount, '—') },
-    { label: '预算金额', value: formatDecimalDisplay(purchase.budgetText ?? purchase.budget, '—') },
+    { label: '申请金额', value: formatPlanApprovalAmount(purchase) },
+    { label: '预算金额', value: formatPlanApprovalBudget(purchase) },
     { label: '申请人', value: formatBusinessName(purchase.applicantUserName, purchase.applicantUserId) },
     { label: '申请部门', value: formatBusinessName(purchase.applicantDeptName, purchase.applicantDeptId) },
     { label: '提交时间', value: dateText(purchase.submitTime) },

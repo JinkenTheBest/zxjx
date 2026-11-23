@@ -101,6 +101,31 @@ class ProjectCostRevisionServiceImplTest extends BaseMockitoUnitTest {
         verify(projectStatsService).recalculateProjectCost(20L);
     }
 
+    @Test void reworkRevisionPreservesEightPlaceEffectiveCostAndTaxSnapshots() {
+        ProjectCostLedgerDO ledger = lockedLedger("600.00");
+        ledger.setSourceType("rework_labor");
+        ProjectCostRevisionReqDTO request = request();
+        request.setAmount(new BigDecimal("88.49557522"));
+        request.setBeforeOriginalAmount(new BigDecimal("600.00"));
+        request.setAfterOriginalAmount(new BigDecimal("100.00"));
+        request.setAfterTaxRate(new BigDecimal("13"));
+        request.setAfterNetAmount(new BigDecimal("88.49557522"));
+        when(ledgerMapper.updateById(any(ProjectCostLedgerDO.class))).thenReturn(1);
+        when(revisionMapper.insert(any(ProjectCostRevisionDO.class))).thenReturn(1);
+
+        assertEquals(10L, service.revise(request));
+
+        ArgumentCaptor<ProjectCostLedgerDO> effective = ArgumentCaptor.forClass(ProjectCostLedgerDO.class);
+        verify(ledgerMapper).updateById(effective.capture());
+        assertEquals(request.getAmount(), effective.getValue().getAmount());
+        ArgumentCaptor<ProjectCostRevisionDO> history = ArgumentCaptor.forClass(ProjectCostRevisionDO.class);
+        verify(revisionMapper).insert(history.capture());
+        assertEquals(request.getBeforeOriginalAmount(), history.getValue().getBeforeOriginalAmount());
+        assertEquals(request.getAfterOriginalAmount(), history.getValue().getAfterOriginalAmount());
+        assertEquals(request.getAfterTaxRate(), history.getValue().getAfterTaxRate());
+        assertEquals(request.getAfterNetAmount(), history.getValue().getAfterNetAmount());
+    }
+
     @Test void retryOfOlderRevisionDoesNotOverwriteNewerEffectiveAmount() {
         lockedLedger("800.00");
         when(revisionMapper.selectByRevisionKey("source-revision:1")).thenReturn(history());

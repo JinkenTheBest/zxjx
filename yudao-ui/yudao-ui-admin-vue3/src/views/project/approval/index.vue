@@ -180,8 +180,11 @@ import { readInboundReversalDetail } from '@/api/project/material/inboundReversa
 import StockCostAdjustmentDetail from '@/views/project/stockCostAdjustment/StockCostAdjustmentDetail.vue'
 import { readStockCostAdjustmentDetail } from '@/api/project/stockCostAdjustment'
 import { isUnpricedPurchase } from '../planApproval/purchaseItems'
+import { getPlanApprovalBudget } from '../planApproval/planApprovalAmounts'
+import { normalizePlanApprovalType } from '../planApproval/planApprovalTypes'
 import { getPlanApprovalTypeLabel } from '../planApproval/planApprovalTypes'
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import { formatTaxMoney, taxRateText } from '../shared/taxMoney'
 import { computed, reactive, ref } from 'vue'
 import {
   ProjectApprovalApi,
@@ -289,7 +292,7 @@ const displayDate = (value: unknown) =>
   formatDisplayDate(value, value == null || value === '' ? '—' : '日期异常')
 const displayDateTime = (value: unknown) =>
   formatDisplayDateTime(value, value == null || value === '' ? '—' : '时间异常')
-const displayAmount = (value: unknown) => value == null || value === '' ? '—' : `${formatDecimalDisplay(value)} 元`
+const displayAmount = (value: unknown) => value == null || value === '' ? '—' : `${formatTaxMoney(value)} 元`
 const textValue = (value: unknown) => value == null || value === '' ? '—' : String(value)
 const costDetailRows = (data: ProjectCostApplyVO): BusinessDetailRow[] => [
   { key: 'applyNo', label: '申请单号', value: textValue(data.applyNo) },
@@ -297,7 +300,10 @@ const costDetailRows = (data: ProjectCostApplyVO): BusinessDetailRow[] => [
   { key: 'applicant', label: '申请人', value: formatBusinessName(data.applicantUserName, data.applicantUserId) },
   { key: 'department', label: '申请部门', value: formatBusinessName(data.applicantDeptName, data.applicantDeptId) },
   { key: 'costType', label: '费用类型', value: textValue(data.costType) },
-  { key: 'amount', label: '费用金额', value: displayAmount(data.amount) },
+  { key: 'amount', label: '费用金额', value: displayAmount(data.effectiveAmount ?? data.netAmount ?? data.amount) },
+  { key: 'grossAmount', label: '含税费用金额', value: displayAmount(data.amount) },
+  { key: 'taxRate', label: '税率', value: data.taxRate == null || data.taxRate === '' ? '—' : `${taxRateText(data.taxRate)}%` },
+  { key: 'netAmount', label: '税后费用金额', value: displayAmount(data.netAmount) },
   { key: 'occurDate', label: '发生日期', value: displayDate(data.occurDate) },
   { key: 'description', label: '费用说明', value: textValue(data.description) },
   { key: 'createTime', label: '创建时间', value: displayDateTime(data.createTime) }
@@ -324,8 +330,10 @@ const planDetailRows = (data: ProjectPlanApprovalVO): BusinessDetailRow[] => [
   { key: 'department', label: '申请部门', value: formatBusinessName(data.applicantDeptName, data.applicantDeptId) },
   { key: 'planType', label: '计划类型', value: getPlanApprovalTypeLabel(data.planType) },
   { key: 'supplier', label: '供应商', value: textValue(data.supplier) },
-  { key: 'amount', label: '计划金额', value: isUnpricedPurchase(data) ? '待采购定价' : displayAmount(data.amount) },
-  { key: 'budget', label: '预算金额', value: displayAmount(data.budget) },
+  ...(normalizePlanApprovalType(data.planType || '') === 'outsourcing' ? [] : [
+    { key: 'amount', label: '计划金额', value: isUnpricedPurchase(data) ? '待采购定价' : displayAmount(data.effectiveAmount ?? data.netAmount ?? data.amountText ?? data.amount) }
+  ]),
+  { key: 'budget', label: '预算金额', value: displayAmount(getPlanApprovalBudget(data)) },
   { key: 'content', label: '计划内容', value: textValue(data.content) },
   { key: 'reason', label: '申请原因', value: textValue(data.reason) },
   { key: 'remark', label: '备注', value: textValue(data.remark) },

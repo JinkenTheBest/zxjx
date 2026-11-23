@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.project.controller.admin.approval.vo;
 
+import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
@@ -46,5 +49,22 @@ public class ProjectApprovalApplicationVersionRespVO implements cn.iocoder.yudao
 
     @Schema(description = "Cost amount")
     private BigDecimal amount;
+
+    @Schema(description = "该版本含税申请金额")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal grossAmount;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal taxRate;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal netAmount;
+
+    public String getAmountText() {
+        return amount == null ? null : amount.toPlainString();
+    }
 
 }

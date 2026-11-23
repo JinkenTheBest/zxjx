@@ -33,6 +33,7 @@ import cn.iocoder.yudao.module.project.dal.mysql.ai.ProjectAiAnalysisResultMappe
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostApplyMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialRequisitionMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.plan.ProjectPlanApprovalMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
 import cn.iocoder.yudao.module.project.enums.ProjectApprovalStatusEnum;
 import lombok.extern.slf4j.Slf4j;
@@ -187,7 +188,7 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
 
     @Override
     public ProjectApprovalTaskDetailRespVO getTaskDetail(Long userId, String processInstanceId, String taskId) {
-        ProjectApprovalTaskRespVO application = validateBusinessSummary(processInstanceId);
+        ProjectApprovalTaskRespVO application = validateBusinessSummary(processInstanceId, true);
         if (APPLICATION_TYPE_STOCK_COST_ADJUSTMENT.equals(application.getApplicationType())) {
             return stockCostHelper.getDetail(userId, application, taskId)
                     .setHistoryTasks(buildHistoryTasks(processInstanceId));
@@ -238,7 +239,7 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
         validateOperatorUserId(userId);
         validateReasonLength(reqVO.getReason());
         Task task = bpmTaskService.validateTask(userId, reqVO.getId());
-        ProjectApprovalTaskRespVO application = validateBusinessSummary(task.getProcessInstanceId());
+        ProjectApprovalTaskRespVO application = validateBusinessSummary(task.getProcessInstanceId(), false);
         if (APPLICATION_TYPE_STOCK_COST_ADJUSTMENT.equals(application.getApplicationType())) {
             stockCostHelper.approve(userId, task, reqVO);
             return;
@@ -270,7 +271,7 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
         }
         validateReasonLength(reqVO.getReason());
         Task task = bpmTaskService.validateTask(userId, reqVO.getId());
-        ProjectApprovalTaskRespVO application = validateBusinessSummary(task.getProcessInstanceId());
+        ProjectApprovalTaskRespVO application = validateBusinessSummary(task.getProcessInstanceId(), false);
         if (APPLICATION_TYPE_STOCK_COST_ADJUSTMENT.equals(application.getApplicationType())) {
             stockCostHelper.reject(userId, task, reqVO);
             return;
@@ -368,8 +369,8 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
         return new PageResult<>(new ArrayList<>(list.subList(fromIndex, toIndex)), Math.max(total, list.size()));
     }
 
-    private ProjectApprovalTaskRespVO validateBusinessSummary(String processInstanceId) {
-        ProjectApprovalTaskRespVO application = buildBusinessSummary(processInstanceId);
+    private ProjectApprovalTaskRespVO validateBusinessSummary(String processInstanceId, boolean includeTaxDetail) {
+        ProjectApprovalTaskRespVO application = buildBusinessSummary(processInstanceId, includeTaxDetail);
         if (application == null) {
             throw new cn.iocoder.yudao.framework.common.exception.ServiceException(
                     APPLICATION_PROCESS_NOT_EXISTS.getCode(), "业务审批失败：申请不存在或无权访问");
@@ -378,13 +379,17 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
     }
 
     private ProjectApprovalTaskRespVO buildBusinessSummary(String processInstanceId) {
+        return buildBusinessSummary(processInstanceId, false);
+    }
+
+    private ProjectApprovalTaskRespVO buildBusinessSummary(String processInstanceId, boolean includeTaxDetail) {
         ProjectApprovalTaskRespVO stockCost = stockCostHelper.buildSummary(processInstanceId);
         if (stockCost != null) return stockCost;
         ProjectApprovalTaskRespVO reversal = inboundReversalHelper.buildSummary(processInstanceId);
         if (reversal != null) return reversal;
         ProjectCostApplyDO costApply = projectCostApplyMapper.selectByProcessInstanceId(processInstanceId);
         if (costApply != null) {
-            return new ProjectApprovalTaskRespVO()
+            ProjectApprovalTaskRespVO summary = new ProjectApprovalTaskRespVO()
                     .setApplicationType(APPLICATION_TYPE_COST_APPLY)
                     .setApplicationId(costApply.getId())
                     .setRootApplicationId(resolveRootApplicationId(costApply.getRootApplyId(), costApply.getId()))
@@ -397,8 +402,13 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
                     .setApplicantDeptId(costApply.getApplicantDeptId())
                     .setApprovalStatus(costApply.getApprovalStatus())
                     .setAiRiskLevel(costApply.getAiRiskLevel())
-                    .setAmount(costApply.getAmount())
+                    .setAmount(costApply.getEffectiveAmount())
                     .setProcessInstanceId(costApply.getProcessInstanceId());
+            if (includeTaxDetail) {
+                summary.setGrossAmount(costApply.getAmount()).setTaxRate(costApply.getTaxRate())
+                        .setNetAmount(costApply.getNetAmount());
+            }
+            return summary;
         }
         ProjectMaterialRequisitionDO requisition = projectMaterialRequisitionMapper.selectByProcessInstanceId(processInstanceId);
         if (requisition != null) {
@@ -419,17 +429,32 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
         }
         ProjectPlanApprovalDO planApproval = projectPlanApprovalMapper.selectByProcessInstanceId(processInstanceId);
         if (planApproval != null) {
-            return new ProjectApprovalTaskRespVO()
+            ProjectApprovalTaskRespVO summary = new ProjectApprovalTaskRespVO()
                     .setApplicationType(APPLICATION_TYPE_PLAN_APPROVAL)
                     .setPlanType(planApproval.getPlanType())
                     .setApplicationId(planApproval.getId())
                     .setApplicationNo(planApproval.getPlanNo())
-                    .setAmount(planApproval.getAmount())
+                    .setAmount(planApproval.getEffectiveAmount())
                     .setProjectId(planApproval.getProjectId())
                     .setApplicantUserId(planApproval.getApplicantUserId())
                     .setApplicantDeptId(planApproval.getApplicantDeptId())
                     .setApprovalStatus(planApproval.getStatus())
                     .setProcessInstanceId(planApproval.getProcessInstanceId());
+            boolean outsourcing = "outsourcing".equals(planApproval.getPlanType())
+                    || "外协".equals(planApproval.getPlanType());
+            if (outsourcing) {
+                summary.setBudget(planApproval.getBudget());
+            }
+            if (includeTaxDetail) {
+                summary.setGrossAmount(planApproval.getAmount()).setTaxRate(planApproval.getTaxRate())
+                        .setNetAmount(planApproval.getNetAmount()).setBudget(planApproval.getBudget());
+                if (!ProjectPlanPurchaseItemService.isPurchase(planApproval.getPlanType())) {
+                    summary.setBudgetTaxRate(planApproval.getBudgetTaxRate()).setNetBudget(planApproval.getNetBudget());
+                }
+                summary.setEffectiveBudget(outsourcing ? summary.getBudget()
+                        : ProjectTaxMoney.effective(summary.getBudget(), summary.getNetBudget()));
+            }
+            return summary;
         }
         return null;
     }
@@ -483,7 +508,10 @@ public class ProjectApprovalCenterServiceImpl implements ProjectApprovalCenterSe
                     .setProjectId(costApply.getProjectId())
                     .setApprovalStatus(costApply.getApprovalStatus())
                     .setProcessInstanceId(costApply.getProcessInstanceId())
-                    .setAmount(costApply.getAmount()));
+                    .setAmount(costApply.getEffectiveAmount())
+                    .setGrossAmount(costApply.getAmount())
+                    .setTaxRate(costApply.getTaxRate())
+                    .setNetAmount(costApply.getNetAmount()));
         }
         return result;
     }

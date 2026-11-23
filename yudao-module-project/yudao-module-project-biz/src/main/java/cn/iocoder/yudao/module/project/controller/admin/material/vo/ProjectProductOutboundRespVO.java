@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.controller.admin.material.vo;
 
+import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -111,6 +112,18 @@ public class ProjectProductOutboundRespVO implements cn.iocoder.yudao.module.pro
         @Schema(description = "Amount", example = "10.00")
         @JsonSerialize(using = ToStringSerializer.class)
         private BigDecimal amount;
+
+        @Schema(description = "税率，百分数")
+        @JsonSerialize(using = PurchasePriceSerializer.class)
+        private BigDecimal taxRate;
+
+        @Schema(description = "税后单价")
+        @JsonSerialize(using = PurchasePriceSerializer.class)
+        private BigDecimal netUnitPrice;
+
+        @Schema(description = "税后明细金额")
+        @JsonSerialize(using = PurchasePriceSerializer.class)
+        private BigDecimal netAmount;
 
         @Schema(description = "Remark")
         private String remark;

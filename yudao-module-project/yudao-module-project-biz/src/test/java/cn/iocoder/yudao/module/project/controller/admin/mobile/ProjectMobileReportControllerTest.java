@@ -85,6 +85,8 @@ class ProjectMobileReportControllerTest extends BaseMockitoUnitTest {
     private ProjectWorkReportService projectWorkReportService;
     @Mock
     private FileApi fileApi;
+    @Mock
+    private PermissionCommonApi permissionApi;
 
     @Mock
     private ProjectBaseMapper projectBaseMapper;
@@ -276,6 +278,56 @@ class ProjectMobileReportControllerTest extends BaseMockitoUnitTest {
             assertEquals("Repair report", result.getData().getReportContent());
             assertReportNames(result.getData());
             verify(projectWorkReportService).getMyWorkReport(loginUserId, reportId);
+        }
+    }
+
+    @Test
+    void adminWorkReportPageIncludesOtherUsersAndKeepsProjectFilter() {
+        ProjectWorkReportPageReqVO query = new ProjectWorkReportPageReqVO();
+        query.setProjectId(100L);
+        ProjectWorkReportDO other = ProjectWorkReportDO.builder().id(200L).projectId(100L)
+                .processTaskId(20L).reportUserId(31L).build();
+        when(permissionApi.hasAnyRoles(30L, "tenant_admin", "super_admin")).thenReturn(true);
+        when(permissionApi.hasAnyPermissions(30L, "project:work-report:query")).thenReturn(true);
+        when(projectWorkReportService.getWorkReportPage(query)).thenAnswer(invocation -> {
+            assertTrue(!cn.iocoder.yudao.framework.datapermission.core.aop.DataPermissionContextHolder.get().enable());
+            return new PageResult<>(Collections.singletonList(other), 1L);
+        });
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(30L);
+            CommonResult<PageResult<ProjectWorkReportRespVO>> result =
+                    projectMobileReportController.getMyWorkReportPage(query);
+            assertEquals(31L, result.getData().getList().get(0).getReportUserId());
+            verify(projectWorkReportService).getWorkReportPage(query);
+        }
+    }
+
+    @Test
+    void adminCanReadAnotherUsersReport() {
+        ProjectWorkReportDO other = ProjectWorkReportDO.builder().id(200L).projectId(100L)
+                .processTaskId(20L).reportUserId(31L).build();
+        when(permissionApi.hasAnyRoles(30L, "tenant_admin", "super_admin")).thenReturn(true);
+        when(permissionApi.hasAnyPermissions(30L, "project:work-report:query")).thenReturn(true);
+        when(projectWorkReportService.getWorkReport(200L)).thenReturn(other);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(30L);
+            assertEquals(31L, projectMobileReportController.getMyWorkReport(200L).getData().getReportUserId());
+            verify(projectWorkReportService).getWorkReport(200L);
+        }
+    }
+
+    @Test
+    void adminWithoutQueryPermissionStillUsesOwnReportScope() {
+        ProjectWorkReportPageReqVO query = new ProjectWorkReportPageReqVO();
+        when(permissionApi.hasAnyRoles(30L, "tenant_admin", "super_admin")).thenReturn(true);
+        when(projectWorkReportService.getMyWorkReportPage(30L, query))
+                .thenReturn(new PageResult<>(Collections.emptyList(), 0L));
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(30L);
+            assertEquals(0L, projectMobileReportController.getMyWorkReportPage(query).getData().getTotal());
+            verify(projectWorkReportService).getMyWorkReportPage(30L, query);
         }
     }
 

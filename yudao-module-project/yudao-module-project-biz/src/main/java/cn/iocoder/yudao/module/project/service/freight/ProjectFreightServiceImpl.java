@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.freight.*;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.mysql.freight.*;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.service.cost.*;
 import cn.iocoder.yudao.module.project.service.operationlog.*;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
@@ -37,6 +38,7 @@ public class ProjectFreightServiceImpl implements ProjectFreightService {
     public Long create(ProjectFreightCreateReqVO req, Long userId, Long deptId) {
         return atNode("运费提交", () -> {
             ProjectFreightPolicy.validate(req);
+            if (req.getAttachmentUrls() == null) req.setAttachmentUrls(Collections.emptyList());
             if (userId == null || userId <= 0) throw invalidParamException("运费提交失败：当前操作人无效");
             List<ProjectFreightCreateReqVO.Allocation> ordered = new ArrayList<>(req.getAllocations());
             ordered.sort(Comparator.comparing(ProjectFreightCreateReqVO.Allocation::getProjectId));
@@ -51,33 +53,44 @@ public class ProjectFreightServiceImpl implements ProjectFreightService {
             }
             ProjectFreightDO record = BeanUtils.toBean(req, ProjectFreightDO.class);
             record.setOperatorUserId(userId);
+            List<ProjectFreightAllocationDO> allocations = ordered.stream().map(item -> {
+                BigDecimal rate = ProjectFreightPolicy.taxRate(item.getTaxRate());
+                return ProjectFreightAllocationDO.builder().projectId(item.getProjectId())
+                        .allocatedAmount(item.getAllocatedAmount()).taxRate(rate)
+                        .netAllocatedAmount(ProjectTaxMoney.net(item.getAllocatedAmount(), rate)).build();
+            }).collect(Collectors.toList());
+            record.setEffectiveTotalAmount(effectiveTotal(allocations));
             if (freightMapper.insert(record) != 1 || record.getId() == null)
                 throw invalidParamException("运费提交失败：主单保存未完成");
-            for (ProjectFreightCreateReqVO.Allocation item : ordered) {
-                ProjectFreightAllocationDO allocation = ProjectFreightAllocationDO.builder()
-                        .freightId(record.getId()).projectId(item.getProjectId()).allocatedAmount(item.getAllocatedAmount()).build();
+            for (ProjectFreightAllocationDO allocation : allocations) {
+                allocation.setFreightId(record.getId());
                 if (allocationMapper.insert(allocation) != 1 || allocation.getId() == null)
                     throw invalidParamException("运费提交失败：项目分配保存未完成");
+                BigDecimal amount = effectiveAmount(allocation);
                 Long ledgerId = postingService.post(ProjectCostLedgerPostReqDTO.builder()
                         .idempotencyKey("freight_allocation:" + allocation.getId())
                         .sourceType("freight_allocation").sourceId(allocation.getId()).sourceDocumentId(record.getId())
-                        .projectId(item.getProjectId()).costType("freight").amount(item.getAllocatedAmount())
+                        .projectId(allocation.getProjectId()).costType("freight").amount(amount)
                         .occurDate(req.getOccurDate()).personId(userId)
                         .remark(("INBOUND".equals(req.getDirection()) ? "回厂" : "出厂") + "运费，来源单据 " + record.getId()).build());
                 if (ledgerId == null) throw invalidParamException("运费提交失败：项目成本入账未完成");
                 Map<String, Object> after = new LinkedHashMap<>();
                 after.put("freightId", record.getId()); after.put("allocationId", allocation.getId());
                 after.put("occurDate", req.getOccurDate().toString()); after.put("direction", req.getDirection());
-                after.put("allocatedAmount", item.getAllocatedAmount().toPlainString()); after.put("costLedgerId", ledgerId);
+                after.put("allocatedAmount", allocation.getAllocatedAmount().toPlainString());
+                after.put("taxRate", allocation.getTaxRate().toPlainString());
+                after.put("netAllocatedAmount", allocation.getNetAllocatedAmount() == null
+                        ? null : allocation.getNetAllocatedAmount().toPlainString());
+                after.put("effectiveAllocatedAmount", amount.toPlainString()); after.put("costLedgerId", ledgerId);
                 Long auditId = operationLogService.createOperationLog(ProjectOperationLogCreateReqDTO.builder()
-                        .objectCode("project_freight").bizId(record.getId()).projectId(item.getProjectId())
+                        .objectCode("project_freight").bizId(record.getId()).projectId(allocation.getProjectId())
                         .actionType("create_freight").actionName("提交项目运费")
                         .operatorUserId(userId).operatorDeptId(deptId)
                         .beforeSnapshot(Collections.emptyMap()).afterSnapshot(after).build());
                 if (auditId == null) throw invalidParamException("运费提交失败：操作记录保存未完成");
             }
-            log.info("运费提交完成：单据编号={}，处理项目数量={}，成功数量={}，失败数量=0，总额={}",
-                    record.getId(), ordered.size(), ordered.size(), req.getTotalAmount());
+            log.info("运费提交完成：单据编号={}，处理项目数量={}，成功数量={}，失败数量=0，含税总额={}，有效总额={}",
+                    record.getId(), ordered.size(), ordered.size(), req.getTotalAmount(), record.getEffectiveTotalAmount());
             return record.getId();
         });
     }
@@ -122,15 +135,19 @@ public class ProjectFreightServiceImpl implements ProjectFreightService {
 
     private void requireSame(ProjectFreightDO existing, ProjectFreightCreateReqVO req) {
         List<ProjectFreightAllocationDO> items = allocationMapper.selectByFreights(Collections.singleton(existing.getId()));
-        Map<Long, BigDecimal> amounts = items.stream().collect(Collectors.toMap(
-                ProjectFreightAllocationDO::getProjectId, ProjectFreightAllocationDO::getAllocatedAmount));
+        Map<Long, ProjectFreightAllocationDO> allocations = items.stream().collect(Collectors.toMap(
+                ProjectFreightAllocationDO::getProjectId, item -> item));
         boolean same = Objects.equals(existing.getOccurDate(), req.getOccurDate())
                 && Objects.equals(existing.getDirection(), req.getDirection())
                 && existing.getTotalAmount().compareTo(req.getTotalAmount()) == 0
                 && Objects.equals(existing.getAttachmentUrls(), req.getAttachmentUrls())
-                && amounts.size() == req.getAllocations().size()
-                && req.getAllocations().stream().allMatch(item -> amounts.containsKey(item.getProjectId())
-                    && amounts.get(item.getProjectId()).compareTo(item.getAllocatedAmount()) == 0);
+                && allocations.size() == req.getAllocations().size()
+                && req.getAllocations().stream().allMatch(item -> {
+                    ProjectFreightAllocationDO original = allocations.get(item.getProjectId());
+                    return original != null && original.getAllocatedAmount().compareTo(item.getAllocatedAmount()) == 0
+                            && ProjectFreightPolicy.taxRate(original.getTaxRate())
+                                .compareTo(ProjectFreightPolicy.taxRate(item.getTaxRate())) == 0;
+                });
         if (!same) throw invalidParamException("运费提交失败：同一提交标识的内容与原单不一致，已提交运费不可修改");
     }
 
@@ -147,16 +164,31 @@ public class ProjectFreightServiceImpl implements ProjectFreightService {
             if (user != null) response.setOperatorName(user.getNickname());
             List<ProjectFreightAllocationDO> allocations = grouped.get(record.getId());
             if (allocations == null || allocations.isEmpty()) throw invalidParamException("运费查询失败：项目分配记录缺失");
+            response.setEffectiveTotalAmount((record.getEffectiveTotalAmount() != null
+                    ? record.getEffectiveTotalAmount() : effectiveTotal(allocations)).toPlainString());
             List<ProjectFreightRespVO.Allocation> rows = new ArrayList<>();
             for (ProjectFreightAllocationDO item : allocations) {
                 ProjectBaseDO project = projects.get(item.getProjectId());
                 requireProject(project, "运费查询");
                 ProjectFreightRespVO.Allocation row = BeanUtils.toBean(item, ProjectFreightRespVO.Allocation.class);
+                row.setTaxRate(ProjectFreightPolicy.taxRate(item.getTaxRate()).toPlainString());
+                row.setNetAllocatedAmount(item.getNetAllocatedAmount() == null
+                        ? null : item.getNetAllocatedAmount().toPlainString());
+                row.setEffectiveAllocatedAmount(effectiveAmount(item).toPlainString());
                 row.setProjectName(project.getProjectName()); row.setProjectCode(project.getProjectCode()); rows.add(row);
             }
             response.setAllocations(rows); result.add(response);
         }
         return result;
+    }
+
+    private static BigDecimal effectiveTotal(List<ProjectFreightAllocationDO> allocations) {
+        return allocations.stream().map(ProjectFreightServiceImpl::effectiveAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static BigDecimal effectiveAmount(ProjectFreightAllocationDO allocation) {
+        return ProjectTaxMoney.effective(allocation.getAllocatedAmount(), allocation.getNetAllocatedAmount());
     }
 
     private void requireProject(ProjectBaseDO project, String node) {

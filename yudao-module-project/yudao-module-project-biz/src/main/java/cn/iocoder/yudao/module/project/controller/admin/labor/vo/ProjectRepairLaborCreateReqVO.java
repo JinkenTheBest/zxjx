@@ -20,6 +20,7 @@ public class ProjectRepairLaborCreateReqVO {
     @DecimalMin(value = "0", message = "维修普通工费新增失败：金额不能为负数")
     @Digits(integer = 16, fraction = 2, message = "维修普通工费新增失败：金额最多16位整数和2位小数")
     private BigDecimal amount;
+    private BigDecimal taxRate;
     @NotNull(message = "维修普通工费新增失败：费用日期不能为空")
     private LocalDate feeDate;
     @NotBlank(message = "维修普通工费新增失败：提交标识不能为空")

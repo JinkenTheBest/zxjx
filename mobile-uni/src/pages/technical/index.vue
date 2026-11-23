@@ -21,6 +21,7 @@ const projectFilter = ref(''), projects = ref<SimpleOption[]>([]), users = ref<S
 const loading = ref(false), saving = ref(false), error = ref(''), formError = ref(''), readonly = ref(false)
 const blank = (): TechnicalForm => ({ prepareNo: '', projectId: '', drawingFiles: [], drawingUrls: [], customEntries: [] })
 const form = ref<TechnicalForm>(blank())
+const drawingEditor = ref<{ busy: boolean; valid: boolean }>()
 const drawingNameMap = ref<Record<string, string>>({})
 const allowed = computed(() => decidePermission('project:technical-prepare:query'))
 const can = (permission: string) => decidePermission(permission) === 'allowed'
@@ -40,6 +41,14 @@ const open = async (itemId?: string, readOnly = false) => {
 const save = async () => {
   if (saving.value || readonly.value) return
   if (!form.value.prepareNo.trim() || !form.value.projectId) { formError.value = '技术准备保存：请填写准备单号并选择项目'; return }
+  if (drawingEditor.value?.busy) {
+    formError.value = '技术准备保存：请等待图纸上传完成'
+    return
+  }
+  if (drawingEditor.value?.valid === false) {
+    formError.value = '技术准备保存：请重新上传失败的图纸'
+    return
+  }
   saving.value = true; formError.value = ''
   const drawingFiles = form.value.drawingUrls.map((url, index) => ({ url, name: drawingNameMap.value[url] || decodeURIComponent(url.split(/[?#]/)[0].split('/').pop() || `图纸${index + 1}`) }))
   const data: TechnicalSave = { id: form.value.id, prepareNo: form.value.prepareNo.trim(), projectId: form.value.projectId, technicalOwnerUserId: form.value.technicalOwnerUserId || undefined, drawingFiles, drawingDescription: form.value.drawingDescription?.trim(), processRequirement: form.value.processRequirement?.trim(), technicalRequirement: form.value.technicalRequirement?.trim(), safetyRequirement: form.value.safetyRequirement?.trim(), customData: fromCustomEntries(form.value.customEntries), remark: form.value.remark?.trim() }
@@ -66,8 +75,13 @@ onMounted(async () => { if (allowed.value === 'allowed') { try { await loadOptio
     <template v-else>
       
       <view class="form-card zx-card"><text class="form-card__title">项目与责任人</text><label class="form-field"><text>准备单号 *</text><input v-model="form.prepareNo" :disabled="readonly" /></label><label class="form-field"><text>项目 *</text><BusinessPicker v-model="form.projectId" :options="projectOptions" :disabled="readonly || Boolean(form.id)" /></label><label class="form-field"><text>技术负责人</text><BusinessPicker v-model="form.technicalOwnerUserId" :options="userOptions" :disabled="readonly" /></label></view>
-      <view class="form-card zx-card"><text class="form-card__title">图纸与技术要求</text><AttachmentEditor v-model="form.drawingUrls" :labels="drawingLabels" directory="project/technical" add-label="添加图纸" :disabled="readonly" /><label class="form-field"><text>图纸说明</text><textarea v-model="form.drawingDescription" :disabled="readonly" /></label><label class="form-field"><text>工艺要求</text><textarea v-model="form.processRequirement" :disabled="readonly" /></label><label class="form-field"><text>技术要求</text><textarea v-model="form.technicalRequirement" :disabled="readonly" /></label><label class="form-field"><text>安全要求</text><textarea v-model="form.safetyRequirement" :disabled="readonly" /></label><label class="form-field"><text>备注</text><textarea v-model="form.remark" :disabled="readonly" /></label><text class="form-card__title custom-title">补充字段</text><CustomFieldsEditor v-model="form.customEntries" :disabled="readonly" /></view>
-      <text v-if="formError" class="form-error">{{ formError }}</text><button v-if="!readonly" class="primary-submit" :disabled="saving" @click="save">{{ saving?'保存中…':'保存技术准备' }}</button>
+      <view class="form-card zx-card"><text class="form-card__title">图纸与技术要求</text>
+        <AttachmentEditor ref="drawingEditor" v-model="form.drawingUrls" :labels="drawingLabels" directory="project/technical" add-label="添加图纸" :disabled="readonly || saving" />
+        <label class="form-field"><text>图纸说明</text><textarea v-model="form.drawingDescription" :disabled="readonly" /></label><label class="form-field"><text>工艺要求</text><textarea v-model="form.processRequirement" :disabled="readonly" /></label><label class="form-field"><text>技术要求</text><textarea v-model="form.technicalRequirement" :disabled="readonly" /></label><label class="form-field"><text>安全要求</text><textarea v-model="form.safetyRequirement" :disabled="readonly" /></label><label class="form-field"><text>备注</text><textarea v-model="form.remark" :disabled="readonly" /></label><text class="form-card__title custom-title">补充字段</text><CustomFieldsEditor v-model="form.customEntries" :disabled="readonly" /></view>
+      <text v-if="formError" class="form-error">{{ formError }}</text>
+      <button v-if="!readonly" class="primary-submit" :disabled="saving || drawingEditor?.busy" @click="save">
+        {{ saving ? '保存中…' : drawingEditor?.busy ? '图纸上传中…' : '保存技术准备' }}
+      </button>
     </template><view class="empty-gap" />
   <FloatingAction v-if="allowed!=='denied' && mode==='list' && can('project:technical-prepare:create')" label="新增技术准备" @click="open()" />
   </view>

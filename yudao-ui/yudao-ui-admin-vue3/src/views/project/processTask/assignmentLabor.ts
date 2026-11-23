@@ -9,17 +9,22 @@ export const laborTimingNote = (startTime: unknown): string => startTime != null
   ? '工序已开始：本次追加计入操作当月，未来工费日期不会延后入账；原工费归属不变。'
   : '工序未开始：追加累积初始工费，实际开始时计入；不按跨月均摊。'
 
-interface LaborPayload { id: string; action: string; ownerDeptId: string; ownerUserId: string; reason?: string; additionalLaborAmount: string; feeDate: string }
+interface LaborPayload { id: string; action: string; ownerDeptId: string; ownerUserId: string; reason?: string; additionalLaborAmount: string; taxRate: string; feeDate: string }
 export const createLaborSubmission = (createId: () => string) => {
   let previous = '', requestId = ''
   return {
     reset() { previous = ''; requestId = '' },
-    prepare(payload: LaborPayload): { additionalLaborAmount?: string; feeDate?: string; requestId?: string } {
+    prepare(payload: LaborPayload): { additionalLaborAmount?: string; taxRate?: string; feeDate?: string; requestId?: string } {
       if (!payload.additionalLaborAmount.trim()) return {}
       const normalized = { ...payload, additionalLaborAmount: payload.additionalLaborAmount.trim() }
       const signature = JSON.stringify(normalized)
       if (signature !== previous) { requestId = createId(); previous = signature }
-      return { additionalLaborAmount: normalized.additionalLaborAmount, feeDate: payload.feeDate, requestId }
+      return {
+        additionalLaborAmount: normalized.additionalLaborAmount,
+        taxRate: normalized.taxRate,
+        feeDate: payload.feeDate,
+        requestId
+      }
     }
   }
 }

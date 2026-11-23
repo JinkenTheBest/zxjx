@@ -15,6 +15,7 @@ export interface MaterialOutboundPriceRevision {
 export interface MaterialOutboundAllocation {
   batchId: string; stockLedgerId: string; qty: string
   consumedUnitPrice: string; consumedAmount: string; consumedPriceVersion: number
+  taxRate: string | null; netUnitPrice: string | null; netAmount: string | null
   effectiveUnitPrice: string; effectiveAmount: string; effectivePriceVersion: number
   inboundTime: unknown; sourceType: string; sourceDocumentNo?: string; priceRevisions: MaterialOutboundPriceRevision[]
 }
@@ -45,6 +46,7 @@ const object = (value: unknown): Record<string, unknown> => {
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : invalid('明细格式')
 const id = (value: unknown): string => normalizeLongId(value) || invalid('编号')
 const decimal = (value: unknown): string => typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value) ? value : invalid('数值格式')
+const optionalDecimal = (value: unknown): string | null => value == null ? null : decimal(value)
 const name = (value: unknown): string => typeof value === 'string' && value.trim() ? value : invalid('名称')
 const version = (value: unknown): number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : invalid('价格版本')
 
@@ -84,6 +86,7 @@ export const getMaterialRequisitionOutbound = async (requisitionId: string, mate
               const allocation = object(value)
               return { batchId: id(allocation.batchId), stockLedgerId: id(allocation.stockLedgerId), qty: decimal(allocation.qty),
                 consumedUnitPrice: decimal(allocation.consumedUnitPrice), consumedAmount: decimal(allocation.consumedAmount), consumedPriceVersion: version(allocation.consumedPriceVersion),
+                taxRate: optionalDecimal(allocation.taxRate), netUnitPrice: optionalDecimal(allocation.netUnitPrice), netAmount: optionalDecimal(allocation.netAmount),
                 effectiveUnitPrice: decimal(allocation.effectiveUnitPrice), effectiveAmount: decimal(allocation.effectiveAmount), effectivePriceVersion: version(allocation.effectivePriceVersion),
                 inboundTime: allocation.inboundTime, sourceType: name(allocation.sourceType), sourceDocumentNo: allocation.sourceDocumentNo as string | undefined,
                 priceRevisions: list(allocation.priceRevisions).map(value => {

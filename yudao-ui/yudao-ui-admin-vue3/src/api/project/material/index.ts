@@ -19,6 +19,7 @@ export interface ProjectMaterialSaveReqVO {
   currentStock?: string
   availableStock?: string
   referencePrice?: string
+  taxRate?: string
   warningLevel?: string
   status: number
   customData?: Record<string, unknown>
@@ -26,6 +27,7 @@ export interface ProjectMaterialSaveReqVO {
 
 export interface ProjectMaterialVO extends ProjectMaterialSaveReqVO {
   id: string
+  netReferencePrice?: string | null
 }
 
 export const ProjectMaterialApi = {

@@ -3,6 +3,9 @@ package cn.iocoder.yudao.module.project.controller.admin.dispatch.vo;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
+import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -76,9 +79,17 @@ public class ProjectDispatchHistoryRespVO implements cn.iocoder.yudao.module.pro
     @Schema(description = "备注")
     private String remark;
 
+    @JsonSerialize(using = PurchasePriceSerializer.class)
     private BigDecimal additionalLaborAmount;
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal grossAdditionalLaborAmount;
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal taxRate;
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal netAdditionalLaborAmount;
     private java.time.LocalDate feeDate;
     private java.time.LocalDate occurDate;
     private String laborMonth;
+    @JsonSerialize(using = PurchasePriceSerializer.class)
     private BigDecimal totalLaborAmount;
 }

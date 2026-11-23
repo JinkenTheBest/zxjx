@@ -455,7 +455,6 @@ class ProjectOutsourcingConcurrencyMySqlIT extends BaseDbUnitTest {
         ProjectOutsourcingVendorSaveDTO request = new ProjectOutsourcingVendorSaveDTO();
         request.setVendorCode(code);
         request.setName(name);
-        request.setDefaultTaxRate(new BigDecimal("0.1300"));
         request.setRemark("T10 concurrency vendor");
         return request;
     }

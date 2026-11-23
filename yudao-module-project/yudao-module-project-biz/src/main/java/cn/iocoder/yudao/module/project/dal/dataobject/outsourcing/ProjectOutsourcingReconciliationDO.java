@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.dal.dataobject.outsourcing;
 
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.framework.tenant.core.db.TenantBaseDO;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableField;
@@ -41,6 +42,13 @@ public class ProjectOutsourcingReconciliationDO extends TenantBaseDO {
     private BigDecimal adjustmentAmount;
     private BigDecimal payableAmount;
     private BigDecimal finalPayableAmount;
+    private BigDecimal finalTaxRate;
+    private BigDecimal finalNetPayableAmount;
+
+    public BigDecimal getEffectivePayableAmount() {
+        return ProjectTaxMoney.effective(
+                finalPayableAmount == null ? payableAmount : finalPayableAmount, finalNetPayableAmount);
+    }
     @JsonIgnore
     @ToString.Exclude
     @TableField(select = false)

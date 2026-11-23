@@ -2,6 +2,7 @@ import { computed, reactive, ref } from 'vue'
 import { assertMonthlyPreview, type MonthlyExpensePreview, MonthlyExpenseApi, type MonthlyExpenseAction, type MonthlyExpenseCreate, type MonthlyExpenseDetail, type MonthlyExpenseHistory, type MonthlyExpenseMonthly, type MonthlyExpenseRecord, type MonthlyExpenseType } from '@/api/monthlyExpense'
 import { createRequestId } from '@/domain/businessDisplay'
 import { normalizeLongId } from '@/domain/longId'
+import { savedTaxRate, taxRateError } from '@/domain/taxAmount'
 
 const actionName = { create: '录入', update: '修改', confirm: '确认' }
 const validAmount = (value: string) => /^\d{1,16}(\.\d{1,2})?$/.test(value)
@@ -9,9 +10,11 @@ const objectValue = (value: unknown): value is Record<string, unknown> => !!valu
 const stringId = (value: unknown) => typeof value === 'string' && normalizeLongId(value) === value
 const monthValue = (value: unknown) => typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value)
 const expenseType = (value: unknown) => value === 'manufacturing' || value === 'social_insurance'
-const decimalValue = (value: unknown, signed = false) => typeof value === 'string' && (signed ? /^-?\d+(\.\d+)?$/ : /^\d+(\.\d+)?$/).test(value)
+const decimalValue = (value: unknown, signed = false): value is string => typeof value === 'string' && (signed ? /^-?\d+(\.\d+)?$/ : /^\d+(\.\d+)?$/).test(value)
 const validRecord = (value: unknown): boolean => objectValue(value) && stringId(value.id) && stringId(value.groupId)
   && monthValue(value.expenseMonth) && expenseType(value.expenseType) && typeof value.totalAmount === 'string' && validAmount(value.totalAmount)
+  && (value.taxRate == null || (decimalValue(value.taxRate) && !taxRateError(value.taxRate)))
+  && (value.netTotalAmount == null || (typeof value.netTotalAmount === 'string' && /^\d{1,16}(\.\d{1,8})?$/.test(value.netTotalAmount)))
   && (value.status === 'pending' || value.status === 'confirmed') && decimalValue(value.monthlyTotalAmount) && typeof value.allocationVersion === 'string'
 const validMonthly = (value: unknown): boolean => objectValue(value) && stringId(value.groupId) && monthValue(value.expenseMonth) && expenseType(value.expenseType)
   && typeof value.version === 'string' && ['confirmedTotalAmount', 'totalBasis', 'projectAmount', 'companyAmount', 'allocatedTotal'].every((key) => decimalValue(value[key]))
@@ -57,7 +60,7 @@ export function useMonthlyExpense(allowed: (action: MonthlyExpenseAction | 'quer
   const visible = ref(false), loading = ref(false), saving = ref(false), error = ref(''), notice = ref(''), completed = ref(false)
   const preview = ref<MonthlyExpensePreview>()
   const mode = ref<MonthlyExpenseAction>('create'), target = ref<MonthlyExpenseRecord>()
-  const form = reactive({ expenseMonth: '', expenseType: '' as MonthlyExpenseType | '', totalAmount: '' })
+  const form = reactive({ expenseMonth: '', expenseType: '' as MonthlyExpenseType | '', totalAmount: '', taxRate: '0' })
   const busy = computed(() => loading.value || saving.value)
   let targetId = '', generation = 0, disposed = false
   let request: { signature: string; requestId: string } | undefined
@@ -80,7 +83,7 @@ export function useMonthlyExpense(allowed: (action: MonthlyExpenseAction | 'quer
       }
       if (mode.value === 'confirm') { assertMonthlyPreview(result.preview, result.record); preview.value = result.preview! }
       target.value = { ...result.record, id }
-      Object.assign(form, { expenseMonth: result.record.expenseMonth, expenseType: result.record.expenseType, totalAmount: result.record.totalAmount })
+      Object.assign(form, { expenseMonth: result.record.expenseMonth, expenseType: result.record.expenseType, totalAmount: result.record.totalAmount, taxRate: savedTaxRate(result.record.taxRate) })
       request = undefined; error.value = ''; notice.value = restart ? '已按最新金额重新填写，请核对后提交' : ''
     } catch (cause) {
       if (!disposed && current === generation) error.value = restart ? '月度费用重新填写失败：无法读取最新记录，原草稿与金额基线已保留' : monthlyFailure(cause, `${node()}读取`)
@@ -92,7 +95,7 @@ export function useMonthlyExpense(allowed: (action: MonthlyExpenseAction | 'quer
     const retain = !!error.value && mode.value === action && targetId === nextId && (action === 'create' || !!target.value)
     mode.value = action; visible.value = true
     if (nextId === undefined) { error.value = `${node()}失败：记录标识无效，请返回列表`; target.value = undefined; targetId = ''; return }
-    if (!retain) { targetId = nextId; target.value = undefined; request = undefined; error.value = ''; notice.value = ''; completed.value = false; Object.assign(form, { expenseMonth: '', expenseType: '', totalAmount: '' }) }
+    if (!retain) { targetId = nextId; target.value = undefined; request = undefined; error.value = ''; notice.value = ''; completed.value = false; Object.assign(form, { expenseMonth: '', expenseType: '', totalAmount: '', taxRate: '0' }) }
     if (!permitted() || retain) return
     if (action !== 'create') await readTarget()
   }
@@ -105,12 +108,17 @@ export function useMonthlyExpense(allowed: (action: MonthlyExpenseAction | 'quer
     if (busy.value || !visible.value || completed.value || disposed || !permitted()) return
     const totalAmount = form.totalAmount.trim()
     if (mode.value !== 'confirm' && !validAmount(totalAmount)) { error.value = `${node()}失败：金额必须非负，最多16位整数和2位小数`; return }
+    const rateError = taxRateError(form.taxRate)
+    if (mode.value !== 'confirm' && rateError) { error.value = `${node()}失败：${rateError}`; return }
+    const taxRate = savedTaxRate(form.taxRate)
     if (mode.value === 'create' && (!/^\d{4}-(0[1-9]|1[0-2])$/.test(form.expenseMonth) || !['manufacturing', 'social_insurance'].includes(form.expenseType))) { error.value = '月度费用录入失败：请选择有效的费用月份和费用类型'; return }
     if (mode.value !== 'create' && !target.value) { if (!error.value) error.value = `${node()}失败：请先重新读取本笔费用`; return }
     if (mode.value === 'confirm' && !preview.value) { error.value = '月度费用确认失败：请先读取并核对分摊预览'; return }
     const action = mode.value
-    const content = action === 'create' ? { expenseMonth: form.expenseMonth, expenseType: form.expenseType as MonthlyExpenseType, totalAmount }
-      : { id: target.value!.id, expectedTotalAmount: target.value!.totalAmount, ...(action === 'update' ? { totalAmount } : {}) }
+    const baseline = target.value && { id: target.value.id, expectedTotalAmount: target.value.totalAmount,
+      expectedTaxRate: savedTaxRate(target.value.taxRate), expectedAllocationVersion: target.value.allocationVersion }
+    const content = action === 'create' ? { expenseMonth: form.expenseMonth, expenseType: form.expenseType as MonthlyExpenseType, totalAmount, taxRate }
+      : { ...baseline, ...(action === 'update' ? { totalAmount, taxRate } : {}) }
     const signature = JSON.stringify({ action, ...content })
     if (request?.signature !== signature) request = { signature, requestId: createRequestId('monthly-expense') }
     saving.value = true; error.value = ''; notice.value = ''
@@ -121,8 +129,8 @@ export function useMonthlyExpense(allowed: (action: MonthlyExpenseAction | 'quer
         if (!created) throw new Error('接口未返回有效记录编号')
         id = created
       } else {
-        const command = { id, expectedTotalAmount: target.value!.totalAmount, requestId: request.requestId }
-        const result = action === 'update' ? await MonthlyExpenseApi.update({ ...command, totalAmount }) : await MonthlyExpenseApi.confirm(command)
+        const command = { ...baseline!, requestId: request.requestId }
+        const result = action === 'update' ? await MonthlyExpenseApi.update({ ...command, totalAmount, taxRate }) : await MonthlyExpenseApi.confirm(command)
         if (result !== true) throw new Error('接口未确认成功')
       }
     } catch (cause) {

@@ -20,6 +20,8 @@ public class ProjectRepairLaborDO extends TenantBaseDO {
     private Long ownerDeptId;
     private Long ownerUserId;
     private BigDecimal amount;
+    private BigDecimal taxRate;
+    private BigDecimal netAmount;
     private LocalDate feeDate;
     private Long operatorUserId;
     private String requestId;

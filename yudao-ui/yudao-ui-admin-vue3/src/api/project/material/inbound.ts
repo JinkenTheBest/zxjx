@@ -25,6 +25,10 @@ export interface ProjectProductInboundItemVO {
   qty: string
   unitPrice?: string
   amount?: string
+  taxRate?: string | null
+  netUnitPrice?: string | null
+  netAmount?: string | null
+  referencePriceSelected?: boolean
   remark?: string
 }
 

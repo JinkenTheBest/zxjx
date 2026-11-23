@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import javax.annotation.Resource;
 import javax.validation.Valid;
+import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -90,9 +91,12 @@ public class ProjectMobileContractController {
         PageResult<ProjectContractDO> page = contractService.getContractPage(pageReqVO);
         List<Long> contractIds = page.getList().stream().map(ProjectContractDO::getId).collect(Collectors.toList());
         Map<Long, List<Long>> projectIds = bindingService.getProjectIdsByContractIds(contractIds);
+        Map<Long, BigDecimal> amounts = bindingService.getProjectAmountsByContractIds(contractIds);
         PageResult<ProjectContractRespVO> response = BeanUtils.toBean(page, ProjectContractRespVO.class);
-        response.getList().forEach(item -> item.setProjectIds(
-                projectIds.getOrDefault(item.getId(), Collections.emptyList())));
+        response.getList().forEach(item -> {
+            item.setProjectIds(projectIds.getOrDefault(item.getId(), Collections.emptyList()));
+            item.setContractAmount(amounts.getOrDefault(item.getId(), BigDecimal.ZERO));
+        });
         projectNameAssembler.fillContracts(response.getList());
         return success(response);
     }
@@ -125,6 +129,8 @@ public class ProjectMobileContractController {
     private ProjectContractRespVO toRespVO(ProjectContractDO contract, Map<Long, List<Long>> projectIds) {
         ProjectContractRespVO response = BeanUtils.toBean(contract, ProjectContractRespVO.class);
         response.setProjectIds(projectIds.getOrDefault(contract.getId(), Collections.emptyList()));
+        response.setContractAmount(bindingService.getProjectAmountsByContractIds(Collections.singletonList(contract.getId()))
+                .getOrDefault(contract.getId(), BigDecimal.ZERO));
         projectNameAssembler.fillContracts(Collections.singletonList(response));
         return response;
     }

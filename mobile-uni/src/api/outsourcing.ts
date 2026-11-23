@@ -3,27 +3,29 @@ import { request } from '@/platform/request'
 import { requireOutsourcingSuccess, outsourcingActionLabels, type OutsourcingAction } from '@/domain/outsourcingActions'
 
 export type OutsourcingType = 'vendor' | 'order' | 'issue' | 'receipt' | 'reconciliation'
+export type OutsourcingDecimal = string | number
 export interface OutsourcingRow {
   id: string; status?: string; virtualFlow?: boolean; vendorCode?: string; vendorName?: string; contactName?: string; contactPhone?: string
   orderNo?: string; issueNo?: string; receiptNo?: string; reconciliationNo?: string; projectId?: string; projectName?: string
   vendorNameSnapshot?: string; planApprovalNo?: string; plannedStartDate?: unknown; plannedEndDate?: unknown; createTime?: unknown; remark?: string
-  productNameSnapshot?: string; productQtySnapshot?: string; productUnitSnapshot?: string; serviceGrossAmount?: string; payableAmount?: string
+  productNameSnapshot?: string; productQtySnapshot?: string; productUnitSnapshot?: string; serviceGrossAmount?: OutsourcingDecimal; payableAmount?: string
   items?: OutsourcingItem[]
-  orderId?: string; planApprovalId?: string; vendorId?: string; taxNumber?: string; defaultTaxRate?: string
-  serviceNetAmount?: string; serviceTaxAmount?: string; companyLossCost?: string; vendorLossDeduction?: string
-  adjustmentAmount?: string; finalPayableAmount?: string | null; charges?: OutsourcingCharge[]
+  orderId?: string; planApprovalId?: string; vendorId?: string; taxNumber?: string
+  serviceNetAmount?: OutsourcingDecimal; serviceTaxAmount?: OutsourcingDecimal; companyLossCost?: OutsourcingDecimal; vendorLossDeduction?: OutsourcingDecimal
+  adjustmentAmount?: OutsourcingDecimal; finalPayableAmount?: string | null; finalTaxRate?: OutsourcingDecimal | null
+  finalNetPayableAmount?: string | null; effectivePayableAmount?: string | null; charges?: OutsourcingCharge[]
   receiptSnapshots?: OutsourcingReceiptTrace[] | null
 }
 export interface OutsourcingCharge {
   id?: string; chargeType?: string; settlementBasis?: string; quantity?: string
-  taxIncludedUnitPrice?: string; taxRate?: string; grossAmount?: string; netAmount?: string; taxAmount?: string; remark?: string
+  taxIncludedUnitPrice?: OutsourcingDecimal; taxRate?: OutsourcingDecimal; grossAmount?: OutsourcingDecimal; netAmount?: OutsourcingDecimal; taxAmount?: OutsourcingDecimal; remark?: string
 }
-export type ReconciliationAmounts = Pick<OutsourcingRow, 'serviceGrossAmount' | 'serviceNetAmount' | 'serviceTaxAmount' | 'companyLossCost' | 'vendorLossDeduction' | 'adjustmentAmount' | 'finalPayableAmount' | 'payableAmount' | 'charges' | 'productUnitSnapshot'>
+export type ReconciliationAmounts = Pick<OutsourcingRow, 'serviceGrossAmount' | 'serviceNetAmount' | 'serviceTaxAmount' | 'companyLossCost' | 'vendorLossDeduction' | 'adjustmentAmount' | 'finalPayableAmount' | 'finalTaxRate' | 'finalNetPayableAmount' | 'effectivePayableAmount' | 'payableAmount' | 'charges' | 'productUnitSnapshot'>
 export interface ReconciliationPreview extends ReconciliationAmounts { reconciliationId: string }
 export const getReconciliationPreview = (id: string) => request<ReconciliationPreview>({
   url: '/project/outsourcing/reconciliation/preview', query: { id }, businessNode: '外协对账费用预览'
 })
-export interface OutsourcingItem { id?: string; returnOfItemId?: string; orderItemId?: string; itemRole?: string; itemType?: string; plannedQuantity?: string; quantity?: string; quantityText?: string; taxIncludedUnitPrice?: string; taxRate?: string; materialNameSnapshot?: string; unitSnapshot?: string }
+export interface OutsourcingItem { id?: string; returnOfItemId?: string; orderItemId?: string; itemRole?: string; itemType?: string; plannedQuantity?: string; quantity?: string; quantityText?: string; taxIncludedUnitPrice?: OutsourcingDecimal; taxIncludedUnitPriceText?: string | null; taxRate?: OutsourcingDecimal; netUnitPrice?: string | null; materialNameSnapshot?: string; unitSnapshot?: string }
 export interface OutsourcingReceiptTrace {
   id: string; receiptNo: string; status: string; remark?: string
   createTime?: unknown; confirmedAt?: unknown; reversedAt?: unknown

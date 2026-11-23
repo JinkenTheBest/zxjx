@@ -235,7 +235,7 @@ final class ProjectDashboardProjectAssembler {
                         .setProjectId(project.getId())
                         .setProjectCode(project.getProjectCode())
                         .setProjectName(project.getProjectName())
-                        .setContractAmount(ProjectDashboardCommon.defaultDecimal(project.getContractAmount()))
+                        .setContractAmount(ProjectDashboardCommon.defaultDecimal(project.getEffectiveContractAmount()))
                         .setTotalCostAmount(ProjectDashboardCommon.defaultDecimal(project.getTotalCostAmount()))
                         .setProfitAmount(ProjectDashboardCommon.defaultDecimal(project.getProfitAmount()))
                         .setProfitRate(project.getProfitRate()))

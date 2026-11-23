@@ -72,9 +72,10 @@ public class ProjectProcessTaskController {
             @RequestParam("ownerUserId") Long ownerUserId,
             @RequestParam(value = "reason", required = false) String reason,
             @RequestParam(value = "additionalLaborAmount", required = false) java.math.BigDecimal additionalLaborAmount,
+            @RequestParam(value = "taxRate", required = false) java.math.BigDecimal taxRate,
             @RequestParam(value = "feeDate", required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate feeDate,
             @RequestParam(value = "requestId", required = false) String requestId) {
-        projectProcessTaskService.assignProcessTask(id, ownerDeptId, ownerUserId, getLoginUserId(), reason, additionalLaborAmount, feeDate, requestId);
+        projectProcessTaskService.assignProcessTask(id, ownerDeptId, ownerUserId, getLoginUserId(), reason, additionalLaborAmount, taxRate, feeDate, requestId);
         return success(true);
     }
 
@@ -86,9 +87,10 @@ public class ProjectProcessTaskController {
             @RequestParam("ownerUserId") Long ownerUserId,
             @RequestParam(value = "reason", required = false) String reason,
             @RequestParam(value = "additionalLaborAmount", required = false) java.math.BigDecimal additionalLaborAmount,
+            @RequestParam(value = "taxRate", required = false) java.math.BigDecimal taxRate,
             @RequestParam(value = "feeDate", required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate feeDate,
             @RequestParam(value = "requestId", required = false) String requestId) {
-        projectProcessTaskService.supplementProcessTask(id, ownerDeptId, ownerUserId, getLoginUserId(), reason, additionalLaborAmount, feeDate, requestId);
+        projectProcessTaskService.supplementProcessTask(id, ownerDeptId, ownerUserId, getLoginUserId(), reason, additionalLaborAmount, taxRate, feeDate, requestId);
         return success(true);
     }
 

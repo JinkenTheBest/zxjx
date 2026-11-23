@@ -117,6 +117,9 @@ public class ProjectStockCostAdjustmentProcessService {
             require("warehouse_pending".equals(a.getStatus()) && a.getCheckRound()+1==round,"仓库任务核对轮次已过期");
             ProjectStockBatchDO batch=mapper.lockBatch(tenant(),a.getBatchId());require(batch!=null && Objects.equals(batch.getWarehouseId(),a.getWarehouseId()),"核对批次不存在或仓库不符");
             a.setCheckRound(round);a.setCheckedPriceVersion(batch.getPriceVersion());a.setCheckedUnitPrice(batch.getEffectiveUnitPrice());a.setCheckerUserId(actor);a.setCheckTime(LocalDateTime.now());a.setStatus("finance_pending");a.setDecisionReason(null);a.setUpdater(actor.toString());
+            a.setCheckedGrossUnitPrice(ProjectStockCostAdjustmentCalculator.grossPrice(batch));
+            a.setCheckedTaxRate(batch.getEffectiveTaxRate());
+            a.setCheckedNetUnitPrice(batch.getEffectiveNetUnitPrice());
             require(mapper.saveWarehouseCheck(tenant(),a)==1,"仓库核对保存失败");a=mapper.lock(tenant(),a.getId());result="CHECKED";
         }else{
             require(a.getCheckRound()==round && Objects.equals(String.valueOf(a.getCheckedPriceVersion()),binding.get("checkedPriceVersion")),"财务任务核对轮次或版本已过期");

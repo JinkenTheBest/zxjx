@@ -92,6 +92,12 @@ public class ProjectWarehouseBatchQueryService {
                 if (revision.getVersion() == null) throw failure("批次事实记录不完整");
                 row.setVersion(revision.getVersion()); row.setCostAdjustmentId(requiredId(revision.getCostAdjustmentId()));
                 row.setBeforeUnitPrice(decimal(revision.getBeforeUnitPrice())); row.setAfterUnitPrice(decimal(revision.getAfterUnitPrice()));
+                row.setBeforeGrossUnitPrice(nullableDecimal(revision.getBeforeGrossUnitPrice()));
+                row.setBeforeTaxRate(nullableDecimal(revision.getBeforeTaxRate()));
+                row.setBeforeNetUnitPrice(nullableDecimal(revision.getBeforeNetUnitPrice()));
+                row.setAfterGrossUnitPrice(nullableDecimal(revision.getAfterGrossUnitPrice()));
+                row.setAfterTaxRate(nullableDecimal(revision.getAfterTaxRate()));
+                row.setAfterNetUnitPrice(nullableDecimal(revision.getAfterNetUnitPrice()));
                 row.setReason(revision.getReason()); row.setOperatorUserId(auditId(revision.getCreator())); row.setOperateTime(time(revision.getCreateTime()));
                 revisions.add(row);
             }
@@ -113,6 +119,11 @@ public class ProjectWarehouseBatchQueryService {
         result.setInboundTime(time(batch.getInboundTime())); result.setInboundQty(decimal(batch.getInboundQty()));
         result.setRemainingQty(decimal(batch.getRemainingQty())); result.setOriginalUnitPrice(nullableDecimal(batch.getOriginalUnitPrice()));
         result.setEffectiveUnitPrice(nullableDecimal(batch.getEffectiveUnitPrice())); result.setPriceVersion(batch.getPriceVersion());
+        result.setOriginalTaxRate(nullableDecimal(batch.getOriginalTaxRate())); result.setOriginalNetUnitPrice(nullableDecimal(batch.getOriginalNetUnitPrice()));
+        result.setEffectiveGrossUnitPrice(nullableDecimal(batch.getEffectiveGrossUnitPrice()==null?batch.getEffectiveUnitPrice():batch.getEffectiveGrossUnitPrice()));
+        result.setEffectiveTaxRate(nullableDecimal(batch.getEffectiveTaxRate())); result.setEffectiveNetUnitPrice(nullableDecimal(batch.getEffectiveNetUnitPrice()));
+        result.setEffectiveAdjustmentId(batch.getEffectiveAdjustmentId()==null?null:batch.getEffectiveAdjustmentId().toString());
+        result.setEffectiveRemainingAmount(batch.getEffectiveUnitPrice()==null?null:nullableDecimal(batch.getRemainingQty().multiply(batch.getEffectiveUnitPrice())));
         BigDecimal consumed = BigDecimal.ZERO;
         for (ProjectStockBatchConsumptionDO use : trace.getConsumptions()) {
             if (!reversals.containsKey(use.getStockLedgerId())) consumed = consumed.add(use.getQty());
@@ -146,6 +157,7 @@ public class ProjectWarehouseBatchQueryService {
         result.setConsumptionId(requiredId(use.getId())); result.setStockLedgerId(requiredId(use.getStockLedgerId()));
         result.setBizId(requiredId(use.getBizId())); result.setBizItemId(requiredId(use.getBizItemId())); result.setBizType(use.getBizType());
         result.setQty(decimal(use.getQty())); result.setUnitPrice(nullableDecimal(use.getUnitPrice())); result.setAmount(nullableDecimal(use.getAmount()));
+        result.setTaxRate(nullableDecimal(use.getTaxRate())); result.setNetUnitPrice(nullableDecimal(use.getNetUnitPrice())); result.setNetAmount(nullableDecimal(use.getNetAmount()));
         result.setPriceVersion(use.getPriceVersion());
         SourceFact source;
         if (ProjectBizTypeConstants.MATERIAL_REQUISITION.equals(use.getBizType())) {
@@ -164,6 +176,7 @@ public class ProjectWarehouseBatchQueryService {
             Reversal restored = new Reversal();
             restored.setStockLedgerId(requiredId(reverse.getId())); restored.setReverseSourceId(requiredId(reverse.getReverseSourceId()));
             restored.setQty(decimal(reverse.getChangeQty())); restored.setUnitPrice(nullableDecimal(reverse.getUnitPrice())); restored.setAmount(nullableDecimal(reverse.getAmount()));
+            restored.setTaxRate(nullableDecimal(reverse.getTaxRate())); restored.setNetUnitPrice(nullableDecimal(reverse.getNetUnitPrice())); restored.setNetAmount(nullableDecimal(reverse.getNetAmount()));
             restored.setOperatorUserId(auditId(reverse.getCreator())); restored.setOperateTime(time(reverse.getCreateTime()));
             result.setReversal(restored);
         }

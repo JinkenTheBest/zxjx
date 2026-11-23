@@ -12,6 +12,7 @@ export const planApprovalTypeOptions = Object.entries(planApprovalTypeLabels).ma
 
 export const normalizePlanApprovalType = (value: string) => {
   const type = value.trim()
+  if (type.toLowerCase() === 'purchase') return 'purchase'
   return planApprovalTypeOptions.find((option) => option.label === type)?.value || type
 }
 

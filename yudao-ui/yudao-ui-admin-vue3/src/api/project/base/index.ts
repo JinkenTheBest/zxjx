@@ -31,6 +31,7 @@ export interface ProjectBaseSaveReqVO {
   productUnit?: string
   status: 'opened'
   contractAmount?: string
+  taxRate?: string
   startDate?: string
   returnToFactoryDate?: string | null
   planFinishDate?: string
@@ -65,6 +66,10 @@ export interface ProjectBaseVO {
   ownerDeptId?: string
   status: string
   contractAmount?: string
+  contractAmountText?: string | null
+  taxRate?: string
+  netAmount?: string | null
+  effectiveContractAmount?: string | null
   totalCostAmount?: string
   profitAmount?: string
   profitRate?: string | number | null

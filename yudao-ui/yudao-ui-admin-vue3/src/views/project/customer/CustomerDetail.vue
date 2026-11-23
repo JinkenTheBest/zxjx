@@ -7,8 +7,8 @@
         <header class="customer-detail-hero"><span class="customer-hero__icon" aria-hidden="true"><Icon icon="ep:user" :size="25" /></span><div><span class="customer-eyebrow">CUSTOMER PROFILE</span><h2 :title="detail.customerName">{{ detail.customerName }}</h2><p>客户创建日期 · {{ formatDisplayDate(detail.customerDate) }}</p></div></header>
         <div class="customer-summary">
           <article><span>订单数（项目数）</span><strong>{{ detail.projectCount }}</strong></article>
-          <article><span>项目成本合计（元）</span><strong>{{ formatDecimalDisplay(detail.totalCostAmount) }}</strong></article>
-          <article><span>项目利润合计（元）</span><strong>{{ formatDecimalDisplay(detail.profitAmount) }}</strong></article>
+          <article><span>项目成本合计（元）</span><strong>{{ formatTaxMoney(detail.totalCostAmount, 2, true) }}</strong></article>
+          <article><span>项目利润合计（元）</span><strong>{{ formatTaxMoney(detail.profitAmount, 2, true) }}</strong></article>
         </div>
         <p class="customer-note">项目利润按项目金额减总成本计算，并按客户当前所属项目汇总。</p>
       </template>
@@ -27,8 +27,8 @@
         <el-table-column label="产品名称" prop="productName" min-width="120" />
         <el-table-column label="数量" align="right" min-width="100"><template #default="{ row }">{{ formatDecimalDisplay(row.productQty) }}</template></el-table-column>
         <el-table-column label="单位" prop="productUnit" width="70" />
-        <el-table-column label="成本（元）" align="right" min-width="120"><template #default="{ row }">{{ formatDecimalDisplay(row.totalCostAmount) }}</template></el-table-column>
-        <el-table-column label="项目利润（元）" align="right" min-width="120"><template #default="{ row }">{{ formatDecimalDisplay(row.profitAmount) }}</template></el-table-column>
+        <el-table-column label="成本（元）" align="right" min-width="120" show-overflow-tooltip><template #default="{ row }">{{ formatTaxMoney(row.totalCostAmount, 2, true) }}</template></el-table-column>
+        <el-table-column label="项目利润（元）" align="right" min-width="120" show-overflow-tooltip><template #default="{ row }">{{ formatTaxMoney(row.profitAmount, 2, true) }}</template></el-table-column>
       </el-table>
       <div class="customer-pagination"><Pagination v-model:page="query.pageNo" v-model:limit="query.pageSize" :total="total" @pagination="loadProjects" /></div>
     </template>
@@ -39,6 +39,7 @@
 import { ProjectCustomerApi, type ProjectCustomerVO, type ProjectCustomerProjectVO } from '@/api/project/customer'
 import { formatDisplayDate } from '@/utils/dateDisplay'
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import { formatTaxMoney } from '../shared/taxMoney'
 import { checkPermi } from '@/utils/permission'
 import { getProjectStatusLabel, getProjectTypeLabel } from '@/views/project/shared/projectDisplay'
 import { customerError } from './customerError'

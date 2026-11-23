@@ -19,6 +19,8 @@ public class ProjectReworkLaborDO extends TenantBaseDO {
     private Long projectId;
     private Long reworkId;
     private BigDecimal amount;
+    private BigDecimal taxRate;
+    private BigDecimal netAmount;
     private LocalDate feeDate;
     private Long operatorUserId;
     private String requestId;

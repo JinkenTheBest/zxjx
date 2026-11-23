@@ -46,13 +46,13 @@
               <span>供应商</span>
               <strong>{{ detail.supplier || '-' }}</strong>
             </div>
-            <div>
+            <div v-if="!isOutsourcingDetail">
               <span>申请金额</span>
-              <strong>{{ isUnpricedPurchase(detail) ? '待采购定价' : formatDecimalDisplay(detail.amount, '-') }}</strong>
+              <strong>{{ formatPlanApprovalAmount(detail) }}</strong>
             </div>
             <div>
               <span>预算金额</span>
-              <strong>{{ detail.budget || '-' }}</strong>
+              <strong>{{ formatPlanApprovalBudget(detail) }}</strong>
             </div>
           </div>
         </section>
@@ -69,8 +69,8 @@
               {{ getPlanApprovalTypeLabel(detail.planType) }}
             </el-descriptions-item>
             <el-descriptions-item label="供应商">{{ detail.supplier || '-' }}</el-descriptions-item>
-            <el-descriptions-item label="申请金额">{{ isUnpricedPurchase(detail) ? '待采购定价' : formatDecimalDisplay(detail.amount, '-') }}</el-descriptions-item>
-            <el-descriptions-item label="预算金额">{{ detail.budget || '-' }}</el-descriptions-item>
+            <el-descriptions-item v-if="!isOutsourcingDetail" label="申请金额"><span class="plan-approval-detail__money">{{ formatPlanApprovalAmount(detail) }}</span></el-descriptions-item>
+            <el-descriptions-item label="预算金额"><span class="plan-approval-detail__money">{{ formatPlanApprovalBudget(detail) }}</span></el-descriptions-item>
             <el-descriptions-item label="申请人">
               {{ formatBusinessName(detail.applicantUserName, detail.applicantUserId) }}
             </el-descriptions-item>
@@ -175,8 +175,7 @@
 <script lang="ts" setup>
 import PurchaseItems from './PurchaseItems.vue'
 import PurchaseApprovalPrintButton from './PurchaseApprovalPrintButton.vue'
-import { isUnpricedPurchase } from './purchaseItems'
-import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import { formatPlanApprovalAmount, formatPlanApprovalBudget } from './planApprovalAmounts'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { ElDrawer } from 'element-plus'
@@ -205,6 +204,7 @@ const detailError = ref('')
 const detailId = ref<string>()
 const detail = ref<ProjectPlanApprovalVO>()
 const isPurchaseDetail = computed(() => normalizePlanApprovalType(detail.value?.planType || '') === 'purchase')
+const isOutsourcingDetail = computed(() => normalizePlanApprovalType(detail.value?.planType || '') === 'outsourcing')
 let detailRequestId = 0
 const runLatestDetailRequest = createLatestRequest()
 
@@ -398,6 +398,11 @@ defineExpose({ open, reloadIfOpen })
   color: var(--ui-navy-800);
   font-size: 15px;
   font-variant-numeric: tabular-nums;
+}
+
+.plan-approval-detail__summary-grid strong,
+.plan-approval-detail__money {
+  overflow-wrap: anywhere;
 }
 
 .plan-approval-detail__section,

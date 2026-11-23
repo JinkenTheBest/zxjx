@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.project.controller.admin.mobile;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.infra.api.file.FileApi;
 import cn.iocoder.yudao.module.project.controller.admin.mobile.vo.ProjectMobileWorkReportCreateReqVO;
@@ -55,6 +57,8 @@ public class ProjectMobileReportController {
     private ProjectWorkReportResponseAssembler workReportResponseAssembler;
     @Resource
     private FileApi fileApi;
+    @Resource
+    private PermissionCommonApi permissionApi;
 
     @GetMapping("/process-task/page")
     @Operation(summary = "Get my process task page")
@@ -89,8 +93,15 @@ public class ProjectMobileReportController {
     @Operation(summary = "Get my work report page")
     public CommonResult<PageResult<ProjectWorkReportRespVO>> getMyWorkReportPage(
             @Valid ProjectWorkReportPageReqVO pageReqVO) {
-        PageResult<ProjectWorkReportDO> pageResult = projectWorkReportService.getMyWorkReportPage(getLoginUserId(),
-                pageReqVO);
+        Long userId = getLoginUserId();
+        if (canViewAllWorkReports(userId)) {
+            return DataPermissionUtils.executeIgnore(() -> {
+                PageResult<ProjectWorkReportDO> pageResult = projectWorkReportService.getWorkReportPage(pageReqVO);
+                return success(new PageResult<>(workReportResponseAssembler.assemble(pageResult.getList()),
+                        pageResult.getTotal()));
+            });
+        }
+        PageResult<ProjectWorkReportDO> pageResult = projectWorkReportService.getMyWorkReportPage(userId, pageReqVO);
         return success(new PageResult<>(workReportResponseAssembler.assemble(pageResult.getList()), pageResult.getTotal()));
     }
 
@@ -98,8 +109,20 @@ public class ProjectMobileReportController {
     @Operation(summary = "Get my work report")
     @Parameter(name = "id", description = "Work report ID", required = true, example = "1024")
     public CommonResult<ProjectWorkReportRespVO> getMyWorkReport(@RequestParam("id") Long id) {
-        ProjectWorkReportDO workReport = projectWorkReportService.getMyWorkReport(getLoginUserId(), id);
+        Long userId = getLoginUserId();
+        if (canViewAllWorkReports(userId)) {
+            return DataPermissionUtils.executeIgnore(() -> {
+                ProjectWorkReportDO workReport = projectWorkReportService.getWorkReport(id);
+                return success(workReportResponseAssembler.assemble(Collections.singletonList(workReport)).get(0));
+            });
+        }
+        ProjectWorkReportDO workReport = projectWorkReportService.getMyWorkReport(userId, id);
         return success(workReportResponseAssembler.assemble(Collections.singletonList(workReport)).get(0));
+    }
+
+    private boolean canViewAllWorkReports(Long userId) {
+        return permissionApi.hasAnyRoles(userId, "tenant_admin", "super_admin")
+                && permissionApi.hasAnyPermissions(userId, "project:work-report:query");
     }
 
     @PostMapping("/work-report/photo/upload")

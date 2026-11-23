@@ -11,6 +11,8 @@ import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTask
 import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTemplateDO;
 import cn.iocoder.yudao.module.project.dal.mysql.process.ProjectProcessTemplateMapper;
 import cn.iocoder.yudao.module.project.service.process.ProjectProcessTaskService;
+import cn.iocoder.yudao.module.project.service.report.ProjectWorkReportQuantityService;
+import cn.iocoder.yudao.module.project.dal.mysql.labor.ProjectProcessLaborMapper;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
@@ -52,6 +54,10 @@ class ProjectProcessTaskControllerTest extends BaseMockitoUnitTest {
     private AdminUserApi adminUserApi;
     @Mock
     private DeptApi deptApi;
+    @Mock
+    private ProjectWorkReportQuantityService quantityService;
+    @Mock
+    private ProjectProcessLaborMapper processLaborMapper;
 
     @BeforeEach
     void setUp() {
@@ -60,16 +66,21 @@ class ProjectProcessTaskControllerTest extends BaseMockitoUnitTest {
         ReflectionTestUtils.setField(assembler, "processTemplateMapper", processTemplateMapper);
         ReflectionTestUtils.setField(assembler, "adminUserApi", adminUserApi);
         ReflectionTestUtils.setField(assembler, "deptApi", deptApi);
+        ReflectionTestUtils.setField(assembler, "quantityService", quantityService);
+        ReflectionTestUtils.setField(assembler, "processLaborMapper", processLaborMapper);
         ReflectionTestUtils.setField(projectProcessTaskController, "responseAssembler", assembler);
     }
 
     @Test
     void testGenerateFromTemplate() {
-        CommonResult<Boolean> result = projectProcessTaskController.generateFromTemplate(10L, 20L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(40L);
+            CommonResult<Boolean> result = projectProcessTaskController.generateFromTemplate(10L, 20L);
 
-        assertTrue(result.isSuccess());
-        assertEquals(Boolean.TRUE, result.getData());
-        verify(projectProcessTaskService).generateFromTemplate(eq(10L), eq(20L));
+            assertTrue(result.isSuccess());
+            assertEquals(Boolean.TRUE, result.getData());
+            verify(projectProcessTaskService).generateFromTemplate(10L, 20L, 40L);
+        }
     }
 
     @Test
@@ -115,12 +126,16 @@ class ProjectProcessTaskControllerTest extends BaseMockitoUnitTest {
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(40L);
 
+            BigDecimal amount = new BigDecimal("113");
+            BigDecimal taxRate = new BigDecimal("13");
+            java.time.LocalDate feeDate = java.time.LocalDate.of(2026, 11, 20);
             CommonResult<Boolean> result = projectProcessTaskController.assignProcessTask(100L, 20L, 30L,
-                    "首次派工");
+                    "首次派工", amount, taxRate, feeDate, "request-1");
 
             assertTrue(result.isSuccess());
             assertEquals(Boolean.TRUE, result.getData());
-            verify(projectProcessTaskService).assignProcessTask(eq(100L), eq(20L), eq(30L), eq(40L), eq("首次派工"));
+            verify(projectProcessTaskService).assignProcessTask(100L, 20L, 30L, 40L,
+                    "首次派工", amount, taxRate, feeDate, "request-1");
         }
     }
 
@@ -130,11 +145,12 @@ class ProjectProcessTaskControllerTest extends BaseMockitoUnitTest {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(40L);
 
             CommonResult<Boolean> result = projectProcessTaskController.supplementProcessTask(100L, 20L, 30L,
-                    "补派");
+                    "补派", null, null, null, null);
 
             assertTrue(result.isSuccess());
             assertEquals(Boolean.TRUE, result.getData());
-            verify(projectProcessTaskService).supplementProcessTask(eq(100L), eq(20L), eq(30L), eq(40L), eq("补派"));
+            verify(projectProcessTaskService).supplementProcessTask(100L, 20L, 30L, 40L,
+                    "补派", null, null, null, null);
         }
     }
 
@@ -218,6 +234,9 @@ class ProjectProcessTaskControllerTest extends BaseMockitoUnitTest {
     }
 
     private void stubNames() {
+        when(quantityService.summarizeAuthorizedTasks(org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn(Collections.singletonMap(100L,
+                        new ProjectWorkReportQuantityService.Summary(BigDecimal.ZERO, null, null)));
         when(processTemplateMapper.selectBatchIds(Collections.singletonList(20L)))
                 .thenReturn(Collections.singletonList(ProjectProcessTemplateDO.builder().id(20L)
                         .templateName("设备维修模板").build()));

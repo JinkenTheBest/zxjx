@@ -63,7 +63,10 @@ public class ProjectOutsourcingOrderRespVO implements cn.iocoder.yudao.module.pr
         private String settlementBasis;
         private BigDecimal settlementQuantity;
         private BigDecimal taxIncludedUnitPrice;
+        @JsonSerialize(using = ProjectOutsourcingDecimalSerializer.class)
         private BigDecimal taxRate;
+        @JsonSerialize(using = ProjectOutsourcingDecimalSerializer.class)
+        private BigDecimal netUnitPrice;
         private String remark;
 
         public String getTaxIncludedUnitPriceText() {

@@ -2,6 +2,7 @@ import { normalizeLongId } from '@/domain/longId'
 
 export interface CostAdjustmentVoucher {
   id: string; voucherNo: string; voucherType: 'RED' | 'BLUE'; quantity: string; unitPrice: string; amount: string
+  grossUnitPrice: string | null; taxRate: string | null; netUnitPrice: string | null; netAmount: string | null
 }
 export interface CostAdjustmentImpact {
   occurDate: string
@@ -23,6 +24,10 @@ export interface CostImpactPreview {
 export interface StockCostAdjustmentDetail {
   id: string; adjustmentNo: string; sourceDocumentNo: string; warehouseName: string; materialName: string; specModel: string | null; unit: string | null
   inboundQty: string; currentRemainingQty: string; originalUnitPrice: string; targetUnitPrice: string; currentUnitPrice: string; currentPriceVersion: number
+  taxRate: string | null; netTargetUnitPrice: string | null; effectiveTargetUnitPrice: string
+  currentGrossUnitPrice: string | null; currentTaxRate: string | null; currentNetUnitPrice: string | null
+  checkedGrossUnitPrice: string | null; checkedTaxRate: string | null; checkedNetUnitPrice: string | null
+  beforeGrossUnitPrice: string | null; beforeTaxRate: string | null; beforeNetUnitPrice: string | null
   checkedUnitPrice: string | null; beforeUnitPrice: string | null; beforeAmount: string | null; afterAmount: string | null; differenceAmount: string | null
   remainingQty: string | null; beforeRemainingAmount: string | null; afterRemainingAmount: string | null
   status: string; statusName: string; reason: string; applicantName: string | null; submitTime: unknown
@@ -87,12 +92,19 @@ export const readStockCostAdjustment = (input: unknown, expectedId: unknown): St
   return {
     id: id(row.id), adjustmentNo: text(row.adjustmentNo), sourceDocumentNo: text(row.sourceDocumentNo), warehouseName: text(row.warehouseName), materialName: text(row.materialName), specModel: nullableText(row.specModel), unit: nullableText(row.unit),
     inboundQty: decimal(row.inboundQty), currentRemainingQty: decimal(row.currentRemainingQty), originalUnitPrice: decimal(row.originalUnitPrice), targetUnitPrice: decimal(row.targetUnitPrice), currentUnitPrice: decimal(row.currentUnitPrice), currentPriceVersion: integer(row.currentPriceVersion),
+    taxRate: optionalDecimal(row.taxRate),
+    netTargetUnitPrice: optionalDecimal(row.netTargetUnitPrice),
+    effectiveTargetUnitPrice: decimal(row.effectiveTargetUnitPrice ?? row.netTargetUnitPrice ?? row.targetUnitPrice),
+    currentGrossUnitPrice: optionalDecimal(row.currentGrossUnitPrice), currentTaxRate: optionalDecimal(row.currentTaxRate), currentNetUnitPrice: optionalDecimal(row.currentNetUnitPrice),
+    checkedGrossUnitPrice: optionalDecimal(row.checkedGrossUnitPrice), checkedTaxRate: optionalDecimal(row.checkedTaxRate), checkedNetUnitPrice: optionalDecimal(row.checkedNetUnitPrice),
+    beforeGrossUnitPrice: optionalDecimal(row.beforeGrossUnitPrice), beforeTaxRate: optionalDecimal(row.beforeTaxRate), beforeNetUnitPrice: optionalDecimal(row.beforeNetUnitPrice),
     checkedUnitPrice: optionalDecimal(row.checkedUnitPrice), beforeUnitPrice: optionalDecimal(row.beforeUnitPrice), beforeAmount: optionalDecimal(row.beforeAmount), afterAmount: optionalDecimal(row.afterAmount), differenceAmount: optionalDecimal(row.differenceAmount), remainingQty: optionalDecimal(row.remainingQty), beforeRemainingAmount: optionalDecimal(row.beforeRemainingAmount), afterRemainingAmount: optionalDecimal(row.afterRemainingAmount),
     status, statusName: statuses[status], reason: text(row.reason), applicantName: nullableText(row.applicantName), submitTime: row.submitTime, impactPreview,
     checkerName: nullableText(row.checkerName), checkTime: row.checkTime, financeName: nullableText(row.financeName), financeTime: row.financeTime, checkRound: integer(row.checkRound), task,
     vouchers: list(row.vouchers).map(value => {
       if (value.voucherType !== 'RED' && value.voucherType !== 'BLUE') return invalid()
-      return { id: id(value.id), voucherNo: text(value.voucherNo), voucherType: value.voucherType, quantity: decimal(value.quantity, true), unitPrice: decimal(value.unitPrice), amount: decimal(value.amount, true) }
+      return { id: id(value.id), voucherNo: text(value.voucherNo), voucherType: value.voucherType, quantity: decimal(value.quantity, true), unitPrice: decimal(value.unitPrice), amount: decimal(value.amount, true),
+        grossUnitPrice: optionalDecimal(value.grossUnitPrice), taxRate: optionalDecimal(value.taxRate), netUnitPrice: optionalDecimal(value.netUnitPrice), netAmount: optionalDecimal(value.netAmount) }
     }),
     impacts: list(row.impacts).map(value => ({ ...impactBatches(value, row.batchId, true), occurDate: text(value.occurDate), id: id(value.id), requisitionNo: text(value.requisitionNo), ownerType: text(value.ownerType), projectName: nullableText(value.projectName), consumedQty: decimal(value.consumedQty), beforeAmount: decimal(value.beforeAmount, true), afterAmount: decimal(value.afterAmount, true), differenceAmount: decimal(value.differenceAmount, true) })),
     logs: list(row.logs).map(value => ({ id: id(value.id), actionName: text(value.actionName), operatorName: nullableText(value.operatorName), operateTime: value.operateTime, reason: nullableText(value.reason), beforeSnapshot: record(value.beforeSnapshot), afterSnapshot: record(value.afterSnapshot) }))

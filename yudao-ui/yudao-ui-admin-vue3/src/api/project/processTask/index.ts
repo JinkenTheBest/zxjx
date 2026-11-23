@@ -11,6 +11,8 @@ export interface ProjectProcessTaskVO {
   additionalLaborAmount?: string
   totalLaborAmount?: string
   initialLaborAmount?: string
+  taxRate?: string
+  netInitialLaborAmount?: string | null
   targetQty?: string
   reportedQty?: string
   remainingQty?: string
@@ -44,6 +46,7 @@ export interface ProjectProcessTaskVO {
 
 export interface ProjectProcessTaskAssignmentReqVO {
   additionalLaborAmount?: string
+  taxRate?: string
   feeDate?: string
   requestId?: string
   id: string

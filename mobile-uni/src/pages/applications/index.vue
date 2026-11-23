@@ -4,13 +4,14 @@ import FloatingAction from '@/components/FloatingAction.vue'
 import { computed, ref } from 'vue'
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 
-import { getApplicationPage, type ApplicationKind, type ApplicationRow } from '@/api/applications'
+import { getApplicationPage, isOutsourcingPlanType, type ApplicationKind, type ApplicationRow } from '@/api/applications'
 import { materialOutboundSummaryLabel } from '@/api/materialRequisitionOutbound'
 import BusinessPager from '@/components/BusinessPager.vue'
 import BusinessState from '@/components/BusinessState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { formatDate, formatNumber } from '@/domain/businessDisplay'
 import { businessTypeLabel } from '@/domain/businessLabels'
+import { effectiveAmount } from '@/domain/taxAmount'
 import { decidePermission } from '@/platform/permissions'
 import { requireSession } from '@/platform/pageAccess'
 import { navigateTo } from '@/platform/navigation'
@@ -76,8 +77,12 @@ const openDetail = (row: ApplicationRow) => navigateTo(`/pages/applications/deta
 const openCreate = () => navigateTo(`/pages/applications/form?kind=${kind.value}`)
 const applicationSummary = (row: ApplicationRow) => {
   if (row.kind === 'material') return materialOutboundSummaryLabel(row.outboundSummary)
-  if (row.kind === 'purchase' && !row.amount) return '待采购定价'
-  if (row.amount) return `${formatNumber(row.amount)} 元`
+  if (row.kind === 'plan' && isOutsourcingPlanType(row.planType)) {
+    return row.budget != null && row.budget !== '' ? `${formatNumber(row.budget)} 元` : '预算未填写'
+  }
+  const amount = row.effectiveAmount ?? effectiveAmount(row.amount, row.netAmount)
+  if (amount != null && amount !== '') return `${formatNumber(amount)} 元`
+  if (row.kind === 'purchase') return '待采购定价'
   return row.itemCount != null ? `${row.itemCount} 项` : '待审批确认'
 }
 const applicationOwner = (row: ApplicationRow) => {

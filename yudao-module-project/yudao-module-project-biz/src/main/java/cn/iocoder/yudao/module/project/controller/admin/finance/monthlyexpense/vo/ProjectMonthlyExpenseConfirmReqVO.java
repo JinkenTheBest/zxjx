@@ -7,5 +7,7 @@ import java.math.BigDecimal;
 public class ProjectMonthlyExpenseConfirmReqVO {
     private Long id;
     private BigDecimal expectedTotalAmount;
+    private BigDecimal expectedTaxRate;
+    private String expectedAllocationVersion;
     private String requestId;
 }

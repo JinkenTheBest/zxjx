@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.project.service.cost;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostLedgerMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostRevisionMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.service.project.ProjectStatsService;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostRevisionDO;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.dao.DataAccessException;
 import javax.annotation.Resource;
+import java.math.BigDecimal;
 import java.util.Objects;
 import java.time.LocalDateTime;
 
@@ -86,6 +88,12 @@ public class ProjectCostRevisionServiceImpl implements ProjectCostRevisionServic
                     || !Objects.equals(ledger.getId(), existing.getLedgerId())
                     || existing.getBeforeAmount().compareTo(request.getExpectedAmount()) != 0
                     || existing.getAfterAmount().compareTo(request.getAmount()) != 0
+                    || !sameAmount(existing.getBeforeOriginalAmount(), request.getBeforeOriginalAmount())
+                    || !sameAmount(existing.getAfterOriginalAmount(), request.getAfterOriginalAmount())
+                    || !sameAmount(existing.getBeforeTaxRate(), request.getBeforeTaxRate())
+                    || !sameAmount(existing.getAfterTaxRate(), request.getAfterTaxRate())
+                    || !sameAmount(existing.getBeforeNetAmount(), request.getBeforeNetAmount())
+                    || !sameAmount(existing.getAfterNetAmount(), request.getAfterNetAmount())
                     || !Objects.equals(existing.getReason(), request.getReason())
                     || !Objects.equals(existing.getBeforeOccurDate(), request.getExpectedOccurDate())
                     || !Objects.equals(existing.getAfterOccurDate(), request.getOccurDate())) {
@@ -100,6 +108,9 @@ public class ProjectCostRevisionServiceImpl implements ProjectCostRevisionServic
         ProjectCostRevisionDO revision = ProjectCostRevisionDO.builder()
                 .ledgerId(ledger.getId()).revisionKey(request.getRevisionKey())
                 .beforeAmount(ledger.getAmount()).afterAmount(request.getAmount()).reason(request.getReason())
+                .beforeOriginalAmount(request.getBeforeOriginalAmount()).afterOriginalAmount(request.getAfterOriginalAmount())
+                .beforeTaxRate(request.getBeforeTaxRate()).afterTaxRate(request.getAfterTaxRate())
+                .beforeNetAmount(request.getBeforeNetAmount()).afterNetAmount(request.getAfterNetAmount())
                 .beforeOccurDate(reviseDate ? ledger.getOccurDate() : null)
                 .afterOccurDate(request.getOccurDate()).build();
         revision.setTenantId(tenantId);
@@ -140,5 +151,25 @@ public class ProjectCostRevisionServiceImpl implements ProjectCostRevisionServic
                 || request.getAmount().signum() < 0) {
             throw exception(COST_REVISION_INVALID, "金额无法精确保存到现有成本流水，禁止自动舍入");
         }
+        validateTaxSnapshot(request.getBeforeOriginalAmount(), request.getBeforeTaxRate(),
+                request.getBeforeNetAmount(), request.getExpectedAmount());
+        validateTaxSnapshot(request.getAfterOriginalAmount(), request.getAfterTaxRate(),
+                request.getAfterNetAmount(), request.getAmount());
+    }
+
+    private void validateTaxSnapshot(BigDecimal original, BigDecimal rate, BigDecimal net, BigDecimal effective) {
+        if (original == null && rate == null && net == null) {
+            return;
+        }
+        BigDecimal normalizedRate = ProjectTaxMoney.rate(rate, "成本修订失败");
+        if (!ProjectCostFactPolicy.fitsLedgerAmount(original) || original.signum() < 0
+                || !sameAmount(ProjectTaxMoney.net(original, normalizedRate), net)
+                || !sameAmount(ProjectTaxMoney.effective(original, net), effective)) {
+            throw exception(COST_REVISION_INVALID, "修订价税快照与有效金额不一致");
+        }
+    }
+
+    private boolean sameAmount(BigDecimal first, BigDecimal second) {
+        return first == null ? second == null : second != null && first.compareTo(second) == 0;
     }
 }

@@ -125,9 +125,8 @@ class ProjectOutsourcingSeedTest {
     void shouldSeedOutsourcingFormsAndLists() {
         assertMetadata("vendor",
                 fields("vendor_code", "vendor_name", "status", "contact_name", "contact_phone",
-                        "tax_number", "default_tax_rate", "remark"),
-                fields("vendor_code", "vendor_name", "status", "contact_name", "contact_phone",
-                        "default_tax_rate"));
+                        "tax_number", "remark"),
+                fields("vendor_code", "vendor_name", "status", "contact_name", "contact_phone"));
         assertMetadata("order",
                 fields("order_no", "project_id", "plan_approval_id", "vendor_id", "order_type",
                         "planned_start_date", "planned_end_date", "status", "remark"),

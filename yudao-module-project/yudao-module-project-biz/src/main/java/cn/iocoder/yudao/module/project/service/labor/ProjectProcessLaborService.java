@@ -3,6 +3,7 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectProcessLaborDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTaskDO;
 import cn.iocoder.yudao.module.project.dal.mysql.labor.ProjectProcessLaborMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.service.cost.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -20,19 +21,21 @@ public class ProjectProcessLaborService {
  @Resource private ProjectCostLedgerPostingService postingService;
  public boolean isRetry(ProjectProcessTaskDO task,Long dept,Long user,Long operator,String action,String reason,
                         BigDecimal amount,LocalDate feeDate,String requestId) {
-  return isRetry(task,dept,user,operator,action,reason,amount,feeDate,requestId,LocalDate.now(ZONE));
+  return isRetry(task,dept,user,operator,action,reason,amount,null,feeDate,requestId,LocalDate.now(ZONE));
  }
  public boolean isRetry(ProjectProcessTaskDO task,Long dept,Long user,Long operator,String action,String reason,
-                        BigDecimal amount,LocalDate feeDate,String requestId,LocalDate operationDate) {
+                        BigDecimal amount,BigDecimal taxRate,LocalDate feeDate,String requestId,LocalDate operationDate) {
   if(operationDate==null) throw failure("操作日期不能为空");
-  if(amount==null&&feeDate==null&&requestId==null) return false;
+  BigDecimal rate=ProjectTaxMoney.rate(taxRate,NODE+"失败");
+  if(amount==null&&feeDate==null&&requestId==null&&rate.signum()==0) return false;
   validate(amount,feeDate,requestId);
   ProjectProcessLaborDO old=laborMapper.selectByRequest(task.getId(),operator,requestId);
   if(old!=null){
-   if(old.getAmount().compareTo(amount)!=0||!Objects.equals(old.getFeeDate(),feeDate)
+   if(old.getAmount().compareTo(amount)!=0||ProjectTaxMoney.rate(old.getTaxRate(),NODE+"失败").compareTo(rate)!=0
+    ||!Objects.equals(old.getFeeDate(),feeDate)
     ||!Objects.equals(old.getOwnerDeptId(),dept)||!Objects.equals(old.getOwnerUserId(),user)
     ||!Objects.equals(old.getActionType(),action)||!Objects.equals(old.getReason(),reason))
-    throw failure("同一提交标识对应的金额、日期、人员、部门、动作或原因不一致");
+    throw failure("同一提交标识对应的金额、税率、日期、人员、部门、动作或原因不一致");
    log.info("工序追加工费重试成功：工序编号={}，费用编号={}，未重复派工或计费",task.getId(),old.getId());
    return true;
   }
@@ -44,29 +47,36 @@ public class ProjectProcessLaborService {
   if(task.getInitialLaborAmount()==null||task.getOwnerUserId()==null) return;
   if(laborMapper.selectByTaskId(task.getId()).stream().anyMatch(r->"initial".equals(r.getKind()))) return;
   insert(ProjectProcessLaborDO.builder().projectId(task.getProjectId()).processTaskId(task.getId()).kind("initial")
-   .amount(task.getInitialLaborAmount()).ownerDeptId(task.getOwnerDeptId()).ownerUserId(task.getOwnerUserId())
-   .operatorUserId(0L).requestId("initial").actionType("initial").totalLaborAmount(task.getInitialLaborAmount()).build());
+   .amount(task.getInitialLaborAmount()).taxRate(task.getTaxRate()).netAmount(task.getNetInitialLaborAmount())
+   .ownerDeptId(task.getOwnerDeptId()).ownerUserId(task.getOwnerUserId())
+   .operatorUserId(0L).requestId("initial").actionType("initial")
+   .totalLaborAmount(ProjectTaxMoney.effective(task.getInitialLaborAmount(),task.getNetInitialLaborAmount())).build());
  }
  public void recordAdditional(ProjectProcessTaskDO task,Long dept,Long user,Long operator,String action,String reason,
                               BigDecimal amount,LocalDate feeDate,String requestId,Long historyId){
-  recordAdditional(task,dept,user,operator,action,reason,amount,feeDate,requestId,historyId,LocalDate.now(ZONE));
+  recordAdditional(task,dept,user,operator,action,reason,amount,null,feeDate,requestId,historyId,LocalDate.now(ZONE));
  }
- public void recordAdditional(ProjectProcessTaskDO task,Long dept,Long user,Long operator,String action,String reason,
-                              BigDecimal amount,LocalDate feeDate,String requestId,Long historyId,LocalDate operationDate){
-  if(amount==null) return;
+ public ProjectProcessLaborDO recordAdditional(ProjectProcessTaskDO task,Long dept,Long user,Long operator,String action,String reason,
+                              BigDecimal amount,BigDecimal taxRate,LocalDate feeDate,String requestId,Long historyId,LocalDate operationDate){
+  if(amount==null) return null;
   if(operationDate==null) throw failure("操作日期不能为空");
   try {
    validate(amount,feeDate,requestId);
    if(historyId==null) throw failure("派工历史保存未完成");
+   BigDecimal rate=ProjectTaxMoney.rate(taxRate,NODE+"失败");
+   BigDecimal net=ProjectTaxMoney.net(amount,rate);
+   BigDecimal initial=ProjectTaxMoney.effective(task.getInitialLaborAmount(),task.getNetInitialLaborAmount());
    BigDecimal additional=laborMapper.selectByTaskId(task.getId()).stream().filter(r->"additional".equals(r.getKind()))
-    .map(ProjectProcessLaborDO::getAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
+    .map(row->ProjectTaxMoney.effective(row.getAmount(),row.getNetAmount())).reduce(BigDecimal.ZERO,BigDecimal::add);
    ProjectProcessLaborDO record=ProjectProcessLaborDO.builder().projectId(task.getProjectId()).processTaskId(task.getId())
-    .kind("additional").actionType(action).amount(amount).ownerDeptId(dept).ownerUserId(user).operatorUserId(operator)
+    .kind("additional").actionType(action).amount(amount).taxRate(rate).netAmount(net)
+    .ownerDeptId(dept).ownerUserId(user).operatorUserId(operator)
     .reason(reason).requestId(requestId).feeDate(feeDate).dispatchHistoryId(historyId)
-    .totalLaborAmount(task.getInitialLaborAmount()==null?null:task.getInitialLaborAmount().add(additional).add(amount)).build();
+    .totalLaborAmount(initial==null?null:initial.add(additional).add(ProjectTaxMoney.effective(amount,net))).build();
    insert(record);
    if(task.getStartTime()!=null) post(record,operationDate);
    log.info("工序追加工费保存成功：工序编号={}，费用编号={}，金额={}，新负责人={}，实际发生日期={}",task.getId(),record.getId(),amount,user,record.getOccurDate());
+   return record;
   }catch(ServiceException failure){log.warn("工序追加工费失败：工序编号={}，原因={}",task.getId(),failure.getMessage());throw failure;}
   catch(RuntimeException failure){log.error("工序追加工费失败：事实保存或成本入账异常，工序编号={}",task.getId(),failure);throw failure("数据保存或成本入账未完成，请重试");}
  }
@@ -90,7 +100,7 @@ public class ProjectProcessLaborService {
   Long ledgerId=postingService.post(ProjectCostLedgerPostReqDTO.builder().idempotencyKey(source+":"+record.getId())
    .projectId(record.getProjectId()).sourceType(source).sourceId(record.getId())
    .sourceDocumentId(record.getProcessTaskId()).personId(record.getOwnerUserId()).costType("labor")
-   .amount(record.getAmount()).occurDate(occurDate).remark("工序"+("initial".equals(record.getKind())?"初始":"追加")+"工费").build());
+   .amount(ProjectTaxMoney.effective(record.getAmount(),record.getNetAmount())).occurDate(occurDate).remark("工序"+("initial".equals(record.getKind())?"初始":"追加")+"工费").build());
   if(ledgerId==null) throw failure("实际成本入账未完成");
   record.setLedgerId(ledgerId);record.setOccurDate(occurDate);
   if(laborMapper.updateById(record)!=1) throw failure("费用入账状态保存未完成");

@@ -39,6 +39,9 @@ export interface ProjectReworkRecordVO {
   pendingReinspectionApplicationNo?: string
   pendingReinspectionApplicationStatus?: 'submitted' | 'processing'
   costAmount?: string
+  originalCostAmount?: string | null
+  taxRate?: string | null
+  netCostAmount?: string | null
   feeDate?: string
   attachmentUrls?: string[]
   customData?: Record<string, unknown>
@@ -56,6 +59,9 @@ export interface ProjectReworkLaborVO {
   reworkId: string
   projectId: string
   costAmount: string
+  originalCostAmount?: string | null
+  taxRate?: string | null
+  netCostAmount?: string | null
   feeDate: string
   laborMonth: string
   remark?: string
@@ -65,6 +71,7 @@ export interface ProjectReworkLaborVO {
 
 export interface ProjectReworkLaborCreateReqVO {
   costAmount: string
+  taxRate: string
   feeDate: string
   requestId: string
   remark?: string
@@ -72,6 +79,7 @@ export interface ProjectReworkLaborCreateReqVO {
 
 export interface ProjectReworkLaborReviseReqVO {
   costAmount: string
+  taxRate: string
   feeDate: string
   expectedAmount: string
   expectedFeeDate: string
@@ -104,8 +112,10 @@ export const ProjectReworkRecordApi = {
     if (result !== true) throw new Error('返工工费更正失败：服务未确认更正成功，请核对后重试')
     return result
   },
-  reviseCost: async (id: string, data: { costAmount: string; feeDate: string; expectedAmount: string; expectedFeeDate: string; requestId: string; reason: string }) => {
-    return await request.post({ url: '/project/rework-record/revise-cost', params: { id }, data })
+  reviseCost: async (id: string, data: ProjectReworkLaborReviseReqVO) => {
+    const result = await request.post<boolean>({ url: '/project/rework-record/revise-cost', params: { id }, data })
+    if (result !== true) throw new Error('返工工费更正失败：服务未确认更正成功，请核对后重试')
+    return result
   },
   getReworkPage: async (params: ProjectReworkPageReqVO) => {
     return await request.get({ url: '/project/rework-record/page', params })

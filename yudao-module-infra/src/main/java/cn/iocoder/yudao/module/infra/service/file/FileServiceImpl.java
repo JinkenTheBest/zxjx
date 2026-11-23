@@ -122,6 +122,22 @@ public class FileServiceImpl implements FileService {
         return null;
     }
 
+    @Override
+    public FileDO findUploadedFile(String url, String name, Long userId) {
+        if (StrUtil.isBlank(url) || StrUtil.isBlank(name) || userId == null) {
+            return null;
+        }
+        String canonicalUrl = HttpUtils.removeUrlQuery(url);
+        FileDO latest = null;
+        for (FileDO candidate : fileMapper.selectListByUrlCandidate(canonicalUrl)) {
+            if (canonicalUrl.equals(HttpUtils.removeUrlQuery(candidate.getUrl()))) {
+                latest = candidate;
+            }
+        }
+        return latest != null && Objects.equals(latest.getName(), name)
+                && Objects.equals(latest.getCreator(), String.valueOf(userId)) ? latest : null;
+    }
+
     @VisibleForTesting
     String generateUploadPath(String name, String directory) {
         // 1.1 处理 name 和 directory 的合法性

@@ -1,9 +1,11 @@
 import { ref, reactive, computed } from 'vue'
 import { FreightApi } from '@/api/project/freight'
+import { calculateNetAmount, formatTaxMoney, sumEffectiveAmounts, taxRateError } from '@/views/project/shared/taxMoney'
 
-// 运费沿成本账本使用两位小数，整数分计算避免浮点误差。
+// 含税原额按分核对，税后分配按八位精度汇总。
+const validGrossAmount = (value: string) => /^\d{1,16}(\.\d{1,2})?$/.test(value.trim())
 const cents = (value: string): bigint => {
-  if (!/^\d{1,16}(\.\d{1,2})?$/.test(value.trim())) throw new Error('金额必须非负且最多16位整数和2位小数')
+  if (!validGrossAmount(value)) throw new Error('金额必须非负且最多16位整数和2位小数')
   const [whole, fraction = ''] = value.trim().split('.')
   return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'))
 }
@@ -15,20 +17,27 @@ const display = (value: bigint) => {
 export const useFreightForm = (allowed: () => boolean, saved: () => void) => {
   const visible = ref(false), saving = ref(false), error = ref('')
   const uploading = ref(false)
-  const form = reactive({ occurDate: '', direction: 'INBOUND', totalAmount: '', attachmentUrls: [] as string[], allocations: [] as { projectId?: string | number; allocatedAmount: string }[] })
-  let requestId = ''
-  const allocated = computed(() => {
-    try { return display(form.allocations.reduce((sum, item) => sum + cents(item.allocatedAmount), 0n)) } catch { return '—' }
-  })
-  const remaining = computed(() => {
-    try { return display(cents(form.totalAmount) - form.allocations.reduce((sum, item) => sum + cents(item.allocatedAmount), 0n)) } catch { return '—' }
+  const uploadFailure = ref('')
+  type AllocationFormRow = { key: number; projectId?: string; allocatedAmount: string; taxRate: string }
+  const form = reactive({ occurDate: '', direction: 'INBOUND', attachmentUrls: [] as string[], allocations: [] as AllocationFormRow[] })
+  let nextAllocationKey = 0
+  const newAllocation = (): AllocationFormRow => ({ key: nextAllocationKey++, allocatedAmount: '', taxRate: '0' })
+  const addAllocation = () => form.allocations.push(newAllocation())
+  const requestId = ref('')
+  const effectiveTotal = computed(() => {
+    if (form.allocations.some(item => !validGrossAmount(item.allocatedAmount) || taxRateError(item.taxRate))) return '—'
+    const total = sumEffectiveAmounts(form.allocations.map(item =>
+      calculateNetAmount(item.allocatedAmount, item.taxRate) ?? item.allocatedAmount
+    ))
+    return formatTaxMoney(total, 2, true)
   })
   const open = () => {
     if (saving.value || uploading.value) return
     error.value = ''
+    uploadFailure.value = ''
     if (!allowed()) { error.value = '运费录入失败：没有操作权限'; return }
-    Object.assign(form, { occurDate: '', direction: 'INBOUND', totalAmount: '', attachmentUrls: [], allocations: [{ projectId: undefined, allocatedAmount: '' }] })
-    requestId = crypto.randomUUID()
+    Object.assign(form, { occurDate: '', direction: 'INBOUND', attachmentUrls: [], allocations: [newAllocation()] })
+    requestId.value = crypto.randomUUID()
     visible.value = true
   }
   const save = async () => {
@@ -36,19 +45,35 @@ export const useFreightForm = (allowed: () => boolean, saved: () => void) => {
     error.value = ''
     if (!allowed()) { error.value = '运费提交失败：没有操作权限'; return }
     if (uploading.value) { error.value = '运费提交失败：请等待附件上传完成'; return }
+    if (uploadFailure.value) { error.value = '运费提交失败：请处理上传失败的附件'; return }
+    let totalAmount = ''
     try {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(form.occurDate) || !Number.isFinite(Date.parse(form.occurDate))
           || new Date(form.occurDate).toISOString().slice(0, 10) !== form.occurDate) throw new Error('请选择有效的发生日期')
       if (!['INBOUND', 'OUTBOUND'].includes(form.direction)) throw new Error('请选择回厂或出厂')
-      if (!form.attachmentUrls.length || form.attachmentUrls.some(url => !url.trim())) throw new Error('请上传凭据附件')
+      if (form.attachmentUrls.some(url => !url.trim())) throw new Error('凭据附件地址无效，请重新上传')
       if (!form.allocations.length || form.allocations.some(item => !item.projectId)) throw new Error('请选择每一行的项目')
       if (new Set(form.allocations.map(item => String(item.projectId))).size !== form.allocations.length) throw new Error('同一项目不能重复分配')
-      const total = cents(form.totalAmount)
-      const sum = form.allocations.reduce((value, item) => value + cents(item.allocatedAmount), 0n)
-      if (total !== sum) throw new Error('项目分配合计必须等于运费总额')
+      const sum = form.allocations.reduce((value, item, index) => {
+        const taxError = taxRateError(item.taxRate)
+        if (taxError) throw new Error(`第 ${index + 1} 行${taxError}`)
+        return value + cents(item.allocatedAmount)
+      }, 0n)
+      totalAmount = display(sum)
+      if (!validGrossAmount(totalAmount)) throw new Error('项目分配金额合计最多16位整数和2位小数')
     } catch (cause) { error.value = '运费提交失败：' + (cause as Error).message; return }
     saving.value = true
-    const payload = { ...form, requestId, attachmentUrls: [...form.attachmentUrls], allocations: form.allocations.map(item => ({ projectId: String(item.projectId), allocatedAmount: item.allocatedAmount.trim() })), totalAmount: form.totalAmount.trim() }
+    const payload = {
+      ...form,
+      requestId: requestId.value,
+      attachmentUrls: [...form.attachmentUrls],
+      allocations: form.allocations.map(item => ({
+        projectId: String(item.projectId),
+        allocatedAmount: item.allocatedAmount.trim(),
+        taxRate: item.taxRate.trim() || '0'
+      })),
+      totalAmount
+    }
     try {
       const id = await FreightApi.create(payload)
       if (id == null || id === '') throw new Error('运费未返回记录编号')
@@ -58,5 +83,5 @@ export const useFreightForm = (allowed: () => boolean, saved: () => void) => {
       error.value = '运费提交未完成：请核对网络或接口提示后重试，当前输入已保留'
     } finally { saving.value = false }
   }
-  return { visible, saving, error, uploading, form, allocated, remaining, open, save }
+  return { visible, saving, error, uploading, uploadFailure, requestId, form, effectiveTotal, addAllocation, open, save }
 }

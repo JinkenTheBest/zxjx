@@ -80,7 +80,7 @@ public class ProjectOutsourcingReconciliationLedgerCoordinator {
             throw exception(OUTSOURCING_PERSISTENCE_FAILED);
         }
         if (reconciliation.getFinalPayableAmount() != null) {
-            postOriginalCost(reconciliation, COST_SERVICE, summary.getPayableAmount(), reconciliation.getRemark());
+            postOriginalCost(reconciliation, COST_SERVICE, reconciliation.getEffectivePayableAmount(), reconciliation.getRemark());
             return;
         }
         postOriginalCost(reconciliation, COST_SERVICE, summary.getServiceNetAmount(), reconciliation.getRemark());
@@ -129,7 +129,7 @@ public class ProjectOutsourcingReconciliationLedgerCoordinator {
         }
         Map<String, BigDecimal> amounts = deriveCostAmounts(reconciliation, losses, charges);
         if (reconciliation.getFinalPayableAmount() != null) {
-            requireSameAmount(reconciliation.getFinalPayableAmount(), reconciliation.getPayableAmount());
+            requireSameAmount(reconciliation.getEffectivePayableAmount(), reconciliation.getPayableAmount());
             requireSameAmount(BigDecimal.ZERO, amounts.get(COST_ADJUSTMENT));
             amounts.put(COST_SERVICE, reconciliation.getPayableAmount());
         }
@@ -142,7 +142,7 @@ public class ProjectOutsourcingReconciliationLedgerCoordinator {
         for (ExpectedCost value : expected) {
             ProjectCostLedgerDO source = costLedgerMapper.selectByIdForUpdate(value.located.getId());
             validateOriginalCost(source, reconciliation, value.type, value.amount);
-            values.add(new LockedCost(source, value.type, value.amount));
+            values.add(new LockedCost(source, value.type));
         }
         return values;
     }
@@ -158,7 +158,7 @@ public class ProjectOutsourcingReconciliationLedgerCoordinator {
             Long id = costPostingService.post(ProjectCostLedgerPostReqDTO.builder()
                     .idempotencyKey(costKey(reconciliation.getId(), cost.type, true))
                     .projectId(reconciliation.getProjectId()).sourceType(COST_REVERSE_SOURCE)
-                    .sourceId(reconciliation.getId()).costType(cost.type).amount(cost.amount.negate())
+                    .sourceId(reconciliation.getId()).costType(cost.type).amount(cost.source.getAmount().negate())
                     .occurDate(LocalDate.now()).remark(reason).reverseSourceId(cost.source.getId()).build());
             requireGeneratedId(id);
         }
@@ -323,7 +323,6 @@ public class ProjectOutsourcingReconciliationLedgerCoordinator {
     public static final class LockedCost {
         private final ProjectCostLedgerDO source;
         private final String type;
-        private final BigDecimal amount;
     }
 
     @AllArgsConstructor

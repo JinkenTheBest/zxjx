@@ -7,6 +7,7 @@ import BusinessPager from '@/components/BusinessPager.vue'
 import BusinessState from '@/components/BusinessState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { formatDate, formatNumber } from '@/domain/businessDisplay'
+import { formatTaxTotal } from '@/domain/taxAmount'
 import { normalizeLongId } from '@/domain/longId'
 import { navigateTo } from '@/platform/navigation'
 import { requireSession } from '@/platform/pageAccess'
@@ -98,8 +99,8 @@ onLoad((query) => {
       </view>
       <view class="summary-grid">
         <view class="summary-card zx-card"><text>订单数（项目数）</text><text class="data-value">{{ formatNumber(detail.projectCount) }}</text></view>
-        <view class="summary-card zx-card"><text>项目成本合计</text><text class="data-value">{{ formatNumber(detail.totalCostAmount) }} 元</text></view>
-        <view class="summary-card zx-card"><text>项目利润合计</text><text class="data-value">{{ formatNumber(detail.profitAmount) }} 元</text></view>
+        <view class="summary-card zx-card"><text>项目成本合计</text><text class="data-value">{{ formatTaxTotal(detail.totalCostAmount) }} 元</text></view>
+        <view class="summary-card zx-card"><text>项目利润合计</text><text class="data-value">{{ formatTaxTotal(detail.profitAmount) }} 元</text></view>
       </view>
       <text class="section-note">按当前所属项目汇总。项目利润等于项目金额减项目成本。</text>
     </template>
@@ -118,8 +119,8 @@ onLoad((query) => {
           <view class="detail-row"><text>项目类型</text><text>{{ projectTypes[project.projectType] || project.projectType }}</text></view>
           <view class="detail-row"><text>产品名称</text><text>{{ project.productName || '—' }}</text></view>
           <view class="detail-row"><text>数量</text><text>{{ formatNumber(project.productQty) }} {{ project.productUnit || '' }}</text></view>
-          <view class="detail-row"><text>成本</text><text>{{ formatNumber(project.totalCostAmount) }} 元</text></view>
-          <view class="detail-row"><text>项目利润</text><text>{{ formatNumber(project.profitAmount) }} 元</text></view>
+          <view class="detail-row"><text>成本</text><text>{{ formatTaxTotal(project.totalCostAmount) }} 元</text></view>
+          <view class="detail-row"><text>项目利润</text><text>{{ formatTaxTotal(project.profitAmount) }} 元</text></view>
         </view>
         <view class="business-actions"><button @click="openProject(project.id)">查看项目详情</button></view>
       </view></view>

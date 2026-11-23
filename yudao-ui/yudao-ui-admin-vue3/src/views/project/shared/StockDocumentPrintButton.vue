@@ -6,7 +6,7 @@
       <dl class="stock-print-fields"><div v-for="field in fields" :key="field.label"><dt>{{ field.label }}</dt><dd>{{ display(field.value) }}</dd></div></dl>
       <table class="stock-print-table">
         <thead><tr><th class="stock-print-index">序号</th><th>名称</th><th>规格型号</th><th>仓库</th><th>单位</th><th>数量</th><th>{{ priceLabel || '单价（元）' }}</th><th>{{ amountLabel || '金额（元）' }}</th><th>备注</th></tr></thead>
-        <tbody><tr v-for="(item, index) in items" :key="index"><td>{{ index + 1 }}</td><td>{{ display(item.productName || item.materialName) }}</td><td>{{ display(item.specModel) }}</td><td>{{ display(item.warehouseName) }}</td><td>{{ display(item.unit) }}</td><td class="stock-print-number">{{ decimal(item.qty) }}</td><td class="stock-print-number">{{ price(item.unitPrice) }}</td><td class="stock-print-number">{{ item.amount === null ? '未计价' : decimal(item.amount) }}</td><td>{{ display(item.remark) }}</td></tr></tbody>
+        <tbody><tr v-for="(item, index) in items" :key="index"><td>{{ index + 1 }}</td><td>{{ display(item.productName || item.materialName) }}</td><td>{{ display(item.specModel) }}</td><td>{{ display(item.warehouseName) }}</td><td>{{ display(item.unit) }}</td><td class="stock-print-number">{{ decimal(item.qty) }}</td><td class="stock-print-number">{{ price(item.netUnitPrice ?? item.unitPrice) }}</td><td class="stock-print-number">{{ amount(item.netAmount ?? item.amount) }}</td><td>{{ display(item.remark) }}</td></tr></tbody>
       </table>
       <p class="stock-print-remark"><strong>单据备注：</strong>{{ display(remark) }}</p>
       <div class="stock-print-confirm"><span>确认人：{{ display(confirmedBy) }}</span><span>确认时间：{{ display(confirmedAt) }}</span></div>
@@ -26,6 +26,8 @@ export interface StockPrintItem {
   qty?: unknown
   unitPrice?: unknown
   amount?: unknown
+  netUnitPrice?: unknown
+  netAmount?: unknown
   remark?: unknown
 }
 const props = defineProps<{
@@ -53,6 +55,7 @@ const display = (value: unknown) => value === null || value === undefined || val
 // 打印保留接口原始精度；通用两位展示会截掉小数量和八位单价。
 const decimal = display
 const price = (value: unknown) => value === null ? '未定价' : decimal(value)
+const amount = (value: unknown) => value === null ? '未计价' : decimal(value)
 </script>
 
 <style scoped>

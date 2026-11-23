@@ -84,6 +84,7 @@ const emit = defineEmits<{
   'update:modelValue': [value: string | string[]]
   uploaded: [file: UploadedFileMetadata]
   uploading: [value: boolean]
+  'upload-error': [value: string]
 }>()
 
 const props = defineProps({
@@ -114,7 +115,8 @@ const props = defineProps({
   drag: propTypes.bool.def(false), // 拖拽上传
   isShowTip: propTypes.bool.def(true), // 是否显示提示
   disabled: propTypes.bool.def(false), // 是否禁用上传组件 ==> 非必传（默认为 false）
-  directory: propTypes.string.def(undefined) // 上传目录 ==> 非必传（默认为 undefined）
+  directory: propTypes.string.def(undefined), // 上传目录 ==> 非必传（默认为 undefined）
+  preventDuplicateNames: propTypes.bool.def(false)
 })
 
 // ========== 上传相关 ==========
@@ -149,12 +151,20 @@ const beforeUpload: UploadProps['beforeUpload'] = (file: UploadRawFile) => {
     return fileExtension === normalizedType || fileMimeType.includes(normalizedType)
   })
   const isLimit = file.size < props.fileSize * 1024 * 1024
+  if (props.preventDuplicateNames && fileList.value.some(item => item.uid !== file.uid && item.name.toLowerCase() === file.name.toLowerCase())) {
+    const reason = '文件名重复，请先移除同名附件或重命名文件'
+    message.error(reason)
+    emit('upload-error', reason)
+    return false
+  }
   if (!isAllowedType) {
     message.error(`文件格式不正确, 请上传${props.fileType.join('/')}格式!`)
+    emit('upload-error', '文件格式不正确，请重新选择')
     return false
   }
   if (!isLimit) {
     message.error(`上传文件大小不能超过${props.fileSize}MB!`)
+    emit('upload-error', `上传文件大小不能超过${props.fileSize}MB`)
     return false
   }
   if (uploadNumber.value === 0) uploadError.value = ''
@@ -200,14 +210,17 @@ const finishUploadBatch = () => {
 // 文件数超出提示
 const handleExceed: UploadProps['onExceed'] = (): void => {
   message.error(`上传文件数量不能超过${props.limit}个!`)
+  emit('upload-error', `上传文件数量不能超过${props.limit}个`)
 }
 // 上传错误提示
 const handleUploadError: UploadProps['onError'] = (error): void => {
   const reason = getBusinessErrorMessage(error, '文件上传')
   uploadError.value = reason.startsWith('文件上传失败') ? reason : `文件上传失败：${reason}`
+  emit('upload-error', uploadError.value)
   uploadNumber.value = Math.max(0, uploadNumber.value - 1)
   finishUploadBatch()
 }
+defineExpose({ clearUploadError: () => { uploadError.value = '' } })
 // 删除上传文件
 const handleRemove = (file: UploadFile) => {
   if (uploadNumber.value > 0) return

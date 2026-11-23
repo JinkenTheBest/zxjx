@@ -12,8 +12,10 @@ import cn.iocoder.yudao.module.project.service.material.ProjectMaterialRequisiti
 import org.junit.jupiter.api.*;
 import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.*;
 import java.time.LocalDate;
+import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -27,9 +29,43 @@ class ProjectDashboardMaterialCostTest {
     private ProjectMaterialRequisitionOutboundRespVO outbound(long id,long itemId,String qty,String... amounts){
         ProjectMaterialRequisitionOutboundRespVO result=new ProjectMaterialRequisitionOutboundRespVO();result.setRequisitionId(""+id);
         Summary summary=new Summary();summary.setResultStatus("POSTED");result.setSummary(summary);
+        summary.setEffectiveAmount(Arrays.stream(amounts).map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(8, RoundingMode.HALF_UP).toPlainString());
         Item item=new Item();item.setRequisitionItemId(""+itemId);item.setMaterialId("7");item.setQty(qty);
         for(String amount:amounts){Allocation allocation=new Allocation();allocation.setEffectiveAmount(amount);item.getAllocations().add(allocation);}
         Warehouse warehouse=new Warehouse();warehouse.getItems().add(item);result.getWarehouses().add(warehouse);return result;
+    }
+
+    @Test
+    void reportsBookedAmountAtCentBoundaryAndConservesItAcrossMaterialGroups() {
+        List<Long> ids = Collections.singletonList(1L);
+        ProjectMaterialRequisitionOutboundRespVO outbound = outbound(1, 11, "0.5", "0.000000005");
+        outbound.getSummary().setEffectiveAmount("0.00500000");
+        Item secondFact = outbound(1, 12, "0.5", "0.004999990").getWarehouses().get(0).getItems().get(0);
+        secondFact.setMaterialId("8");
+        outbound.getWarehouses().get(0).getItems().add(secondFact);
+        when(query.getOutbounds(ids)).thenReturn(Collections.singletonList(outbound));
+        ProjectMaterialRequisitionItemDO first = row(11, 1, "0.5", null);
+        ProjectMaterialRequisitionItemDO second = row(12, 1, "0.5", null);
+        second.setMaterialId(8L);
+        List<ProjectMaterialRequisitionItemDO> items = Arrays.asList(second, first);
+
+        service.fillAmounts(ids, items);
+
+        ProjectMaterialRequisitionDO requisition = new ProjectMaterialRequisitionDO();
+        requisition.setId(1L);
+        requisition.setProjectId(101L);
+        ProjectDashboardMaterialRespVO result = new ProjectDashboardMaterialAssembler().buildMaterial(
+                Collections.singletonList(requisition), items, Collections.singletonMap(1L, requisition),
+                Collections.emptyMap(), Collections.emptyMap());
+        amount("0.00500000", result.getTotalAmount());
+        assertEquals("0.01", result.getTotalAmount().setScale(2, RoundingMode.HALF_UP).toPlainString());
+        amount("0.00500000", result.getProjectMaterialList().get(0).getAmount());
+        Map<Long, BigDecimal> byMaterial = result.getMaterialList().stream().collect(Collectors.toMap(
+                ProjectDashboardMaterialRespVO.MaterialRespVO::getMaterialId,
+                ProjectDashboardMaterialRespVO.MaterialRespVO::getAmount));
+        amount("0.00000001", byMaterial.get(7L));
+        amount("0.00499999", byMaterial.get(8L));
     }
     @Test void currentBatchCostsReplaceZeroApplicationAmountsAcrossEveryAggregate(){
         List<Long> ids=Arrays.asList(1L,2L);

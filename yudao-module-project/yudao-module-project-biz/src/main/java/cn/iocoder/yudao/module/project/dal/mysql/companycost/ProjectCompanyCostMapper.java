@@ -61,10 +61,12 @@ public interface ProjectCompanyCostMapper extends BaseMapperX<ProjectCompanyCost
         return selectPage(req, filtered(req).orderByDesc("occur_date", "id"));
     }
     default Map<String, Object> selectSummary(ProjectCompanyCostPageReqVO req) {
-        return selectMaps(filtered(req).select("COALESCE(SUM(amount),0) AS totalAmount", "COUNT(*) AS totalCount")).get(0);
+        return selectMaps(filtered(req).select("COALESCE(SUM(COALESCE(net_amount, amount)),0) AS totalAmount",
+                "COUNT(*) AS totalCount")).get(0);
     }
     default List<Map<String, Object>> selectSummaryByType(ProjectCompanyCostPageReqVO req) {
-        return selectMaps(filtered(req).select("cost_type AS costType", "SUM(amount) AS totalAmount", "COUNT(*) AS totalCount")
+        return selectMaps(filtered(req).select("cost_type AS costType", "SUM(COALESCE(net_amount, amount)) AS totalAmount",
+                        "COUNT(*) AS totalCount")
                 .groupBy("cost_type").orderByDesc("totalAmount").orderByAsc("cost_type"));
     }
 }

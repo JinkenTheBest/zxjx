@@ -14,7 +14,7 @@
       </el-form>
     </ContentWrap>
     <ContentWrap class="company-cost-card" :body-style="{ padding: '0' }">
-      <div class="company-cost-list-heading"><div><p class="company-cost-eyebrow">已入账记录</p><h2>公司费用明细</h2></div><div v-if="!loading && !error && summary" class="company-cost-summary"><span>筛选合计 <strong>{{ summary.totalAmount }}</strong> 元</span><span>{{ summary.totalCount }} 笔记录</span></div></div>
+      <div class="company-cost-list-heading"><div><p class="company-cost-eyebrow">已入账记录</p><h2>公司费用明细</h2></div><div v-if="!loading && !error && summary" class="company-cost-summary"><span>筛选合计 <strong>{{ formatTaxMoney(summary.totalAmount, 2, true) }}</strong> 元</span><span>{{ summary.totalCount }} 笔记录</span></div></div>
       <el-alert v-if="sourceError" :title="sourceError" type="error" :closable="false" show-icon />
       <div v-if="error" class="company-cost-error" role="alert"><span>{{ error }}</span><el-button @click="load">重新加载</el-button></div>
       <template v-else>
@@ -22,7 +22,7 @@
           <el-table-column label="记录编号" prop="id" min-width="135" show-overflow-tooltip />
           <el-table-column label="费用日期" min-width="120"><template #default="{ row }">{{ formatDisplayDate(row.occurDate) }}</template></el-table-column>
           <el-table-column label="费用类型" min-width="150" show-overflow-tooltip><template #default="{ row }">{{ companyCostTypeLabel(row) }}</template></el-table-column>
-          <el-table-column label="金额（元）" prop="amount" align="right" min-width="160" show-overflow-tooltip />
+          <el-table-column label="金额（元）" align="right" min-width="160" show-overflow-tooltip><template #default="{ row }">{{ formatTaxMoney(row.netAmount ?? row.amount) }}</template></el-table-column>
           <el-table-column label="费用来源" min-width="135" show-overflow-tooltip><template #default="{ row }">{{ companyCostSourceLabel(row.sourceType) }}</template></el-table-column>
           <el-table-column label="来源单据" min-width="210" show-overflow-tooltip><template #default="{ row }"><span v-if="row.sourceType === 'MANUAL'">手工登记</span><el-button v-else link type="primary" :disabled="!canOpenSource(row)" @click="openSource(row)">{{ companyCostSourceReference(row) }}</el-button></template></el-table-column>
           <el-table-column label="用途" prop="purpose" min-width="220" show-overflow-tooltip />
@@ -40,6 +40,7 @@
 import { CompanyCostApi, companyCostSourceLabel, companyCostSourceReference, companyCostSourcePermission, companyCostTypeLabel, type CompanyCostVO, type CompanyCostSummary } from '@/api/project/companyCost'
 import { formatDisplayDate } from '@/utils/dateDisplay'
 import { checkPermi } from '@/utils/permission'
+import { formatTaxMoney } from '@/views/project/shared/taxMoney'
 import CompanyCostForm from './CompanyCostForm.vue'
 import CompanyCostDetail from './CompanyCostDetail.vue'
 defineOptions({ name: 'ProjectCompanyCost' })

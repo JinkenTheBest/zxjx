@@ -49,6 +49,8 @@ public class ProjectProcessTaskDO extends TenantBaseDO {
     private BigDecimal weightPercent;
 
     private BigDecimal initialLaborAmount;
+    private BigDecimal taxRate;
+    private BigDecimal netInitialLaborAmount;
 
     private BigDecimal targetQty;
 

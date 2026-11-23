@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.project.controller.admin.ledger.vo;
 
+import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -44,7 +46,8 @@ public class ProjectCostLedgerRespVO implements cn.iocoder.yudao.module.project.
     @Schema(description = "Cost type", example = "transport")
     private String costType;
 
-    @Schema(description = "Cost amount", example = "1200.00")
+    @Schema(description = "有效成本金额", example = "1200.00000000")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
     private BigDecimal amount;
 
     @Schema(description = "Labor work hours", example = "4.5000")

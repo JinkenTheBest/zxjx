@@ -44,8 +44,14 @@ public class ProjectPlanApprovalSaveReqVO {
     @Schema(description = "申请金额", example = "1200.00")
     private BigDecimal amount;
 
+    @Schema(description = "外协申请金额税率（百分数）", example = "13")
+    private BigDecimal taxRate;
+
     @Schema(description = "预算金额", example = "1500.00")
     private BigDecimal budget;
+
+    @Schema(description = "预算金额税率（百分数）", example = "6")
+    private BigDecimal budgetTaxRate;
 
     @Schema(description = "计划内容", example = "采购维修材料")
     @Size(max = 2000, message = "计划内容不能超过 2000 个字符")

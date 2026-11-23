@@ -2,6 +2,7 @@ import request from '@/config/axios'
 import { normalizeWarehouseId } from '@/api/project/warehouse'
 import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
 import type { BpmActivityNode } from '@/api/project/approvalTrace'
+import { taxRateError, taxRateText } from '@/views/project/shared/taxMoney'
 
 export type StockCostAdjustmentStatus = 'draft' | 'warehouse_pending' | 'finance_pending' | 'posted' | 'rejected'
 export interface StockCostAdjustmentSource {
@@ -9,15 +10,19 @@ export interface StockCostAdjustmentSource {
   batchId: string; warehouseId: string; warehouseCode: string; warehouseName: string
   materialId: string; materialCode: string | null; materialName: string; specModel: string | null; unit: string | null
   inboundQty: string; originalUnitPrice: string; currentUnitPrice: string; currentRemainingQty: string; currentPriceVersion: number
+  currentGrossUnitPrice?: string | null; currentTaxRate?: string | null; currentNetUnitPrice?: string | null
 }
-export interface StockCostAdjustmentSummary extends Omit<StockCostAdjustmentSource, 'currentUnitPrice' | 'currentRemainingQty' | 'currentPriceVersion'> {
+export interface StockCostAdjustmentSummary extends Omit<StockCostAdjustmentSource, 'currentUnitPrice' | 'currentRemainingQty' | 'currentPriceVersion' | 'currentGrossUnitPrice' | 'currentTaxRate' | 'currentNetUnitPrice'> {
   id: string; adjustmentNo: string; targetUnitPrice: string; reason: string
+  taxRate?: string | null; netTargetUnitPrice?: string | null; effectiveTargetUnitPrice?: string | null
   status: StockCostAdjustmentStatus; statusName: string
   checkedUnitPrice: string | null; checkerUserId: string | null; checkerName: string | null; checkTime: string | null
+  checkedGrossUnitPrice?: string | null; checkedTaxRate?: string | null; checkedNetUnitPrice?: string | null
   applicantUserId: string; applicantName: string | null; submitTime: string | null
   financeUserId: string | null; financeName: string | null; financeTime: string | null; decisionReason: string | null
   processDefinitionKey: string | null; processInstanceId: string | null
   beforeUnitPrice: string | null; beforeAmount: string | null; afterAmount: string | null; differenceAmount: string | null
+  beforeGrossUnitPrice?: string | null; beforeTaxRate?: string | null; beforeNetUnitPrice?: string | null
   remainingQty: string | null; beforeRemainingAmount: string | null; afterRemainingAmount: string | null
   createTime: string; checkRound: number; checkedPriceVersion: number | null
 }
@@ -39,6 +44,7 @@ export type StockCostSnapshotValue = string | boolean | null | StockCostSnapshot
 export interface StockCostAdjustmentVoucher {
   id: string; voucherNo: string; voucherType: 'RED' | 'BLUE'; sourceDocumentId: string; sourceDocumentNo: string
   sourceItemId: string; batchId: string; quantity: string; unitPrice: string; amount: string
+  grossUnitPrice?: string | null; taxRate?: string | null; netUnitPrice?: string | null; netAmount?: string | null
   operatorUserId: string; operatorName: string | null; operateTime: string
 }
 export interface StockCostAdjustmentImpact {
@@ -64,6 +70,7 @@ export interface StockCostImpactPreview {
 }
 export interface StockCostAdjustmentDetail extends StockCostAdjustmentSummary {
   requestKey: string; currentUnitPrice: string; currentRemainingQty: string; currentPriceVersion: number
+  currentGrossUnitPrice?: string | null; currentTaxRate?: string | null; currentNetUnitPrice?: string | null
   canUpdate: boolean; canSubmit: boolean; task: StockCostAdjustmentTask | null; approvalDetail: StockCostAdjustmentApproval | null
   nextApprovalNodes: StockCostAdjustmentActivity[] | null
   vouchers: StockCostAdjustmentVoucher[]; impacts: StockCostAdjustmentImpact[]; logs: StockCostAdjustmentLog[]
@@ -71,6 +78,7 @@ export interface StockCostAdjustmentDetail extends StockCostAdjustmentSummary {
 }
 export interface StockCostAdjustmentSaveRequest {
   id?: string; requestKey: string; sourceDocumentId: string; sourceItemId: string; warehouseId: string; targetUnitPrice: string; reason: string
+  taxRate?: string
 }
 export interface StockCostAdjustmentSubmitRequest { adjustmentId: string; startUserSelectAssignees?: Record<string, string[]> }
 export interface StockCostAdjustmentActionRequest {
@@ -98,6 +106,8 @@ const decimal = (value: unknown, integers: number, scale: number, signed = false
   return new RegExp('^' + (signed ? '-?' : '') + '(?:0|[1-9]\\d{0,' + (integers - 1) + '})(?:\\.\\d{1,' + scale + '})?$').test(value)
 }
 const positive = (value: unknown) => typeof value === 'string' && !value.startsWith('-') && /[1-9]/.test(value)
+const optionalRate = (value: unknown) => value == null || (decimal(value, 3, 8) && !taxRateError(value))
+const optionalPrice = (value: unknown) => value == null || decimal(value, 16, 8)
 const date = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && formatDisplayDate(value, '') === value
 const time = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value) && formatDisplayDateTime(value, '') === value
 const fields = (row: Record<string, unknown>, keys: string[], valid: (value: unknown) => boolean) => requireCost(keys.every(key => valid(row[key])))
@@ -116,8 +126,8 @@ const impactBatches = (impact: Record<string, unknown>, targetBatchId: unknown, 
     requireCost(decimal(row.consumedQty, 14, 4) && positive(row.consumedQty))
     fields(row, ['beforeUnitPrice', 'afterUnitPrice'], value => decimal(value, 16, 8))
     fields(row, ['beforeCalculationAmount', 'afterCalculationAmount'], value => decimal(value, 30, 12))
-    fields(row, ['beforeAmount', 'afterAmount'], value => decimal(value, 30, 2))
-    requireCost(decimal(row.differenceAmount, 30, 2, true))
+    fields(row, ['beforeAmount', 'afterAmount'], value => decimal(value, 30, 8))
+    requireCost(decimal(row.differenceAmount, 30, 8, true))
   }
   requireCost(adjusted === 1)
 }
@@ -128,11 +138,25 @@ const source = (row: Record<string, unknown>) => {
   fields(row, ['materialCode', 'unit'], nullableText)
   requireCost(nullableText(row.specModel) && decimal(row.inboundQty, 14, 4) && positive(row.inboundQty) && decimal(row.originalUnitPrice, 16, 8))
 }
-const current = (row: Record<string, unknown>) => requireCost(decimal(row.currentUnitPrice, 16, 8) && decimal(row.currentRemainingQty, 14, 4) && version(row.currentPriceVersion))
+const current = (row: Record<string, unknown>) => {
+  requireCost(decimal(row.currentUnitPrice, 16, 8) && decimal(row.currentRemainingQty, 14, 4) && version(row.currentPriceVersion))
+  fields(row, ['currentGrossUnitPrice', 'currentNetUnitPrice'], optionalPrice)
+  if (typeof row.currentTaxRate === 'string') {
+    const rate = row.currentTaxRate
+    const scientific = /^(?:0|[1-9]\d*)(?:\.(\d+))?[eE]([+-]?\d{1,2})$/.exec(rate)
+    // 来源查询可能返回 BigDecimal 科学计数法，转成普通小数前校验原始精度。
+    if (scientific && (scientific[1]?.length ?? 0) - Number(scientific[2]) <= 8) {
+      row.currentTaxRate = taxRateText(rate)
+    }
+  }
+  requireCost(optionalRate(row.currentTaxRate))
+}
 const summary = (input: unknown): Record<string, unknown> => {
   const row = record(input); source(row); status(row)
   fields(row, ['id', 'applicantUserId'], id); fields(row, ['adjustmentNo', 'reason'], text)
   requireCost(decimal(row.targetUnitPrice, 16, 8) && positive(row.targetUnitPrice) && time(row.createTime) && version(row.checkRound))
+  fields(row, ['netTargetUnitPrice', 'effectiveTargetUnitPrice', 'checkedGrossUnitPrice', 'checkedNetUnitPrice', 'beforeGrossUnitPrice', 'beforeNetUnitPrice'], optionalPrice)
+  fields(row, ['taxRate', 'checkedTaxRate', 'beforeTaxRate'], optionalRate)
   fields(row, ['checkerUserId', 'financeUserId'], value => value === null || id(value))
   fields(row, ['applicantName', 'checkerName', 'financeName', 'decisionReason', 'processDefinitionKey', 'processInstanceId'], nullableText)
   fields(row, ['checkTime', 'submitTime', 'financeTime'], value => value === null || time(value))
@@ -189,14 +213,16 @@ export const readStockCostAdjustmentDetail = (input: unknown, expectedId?: strin
       requireCost(impact.ownerType === 'project' ? id(impact.projectId) : impact.ownerType === 'company' && impact.projectId === null)
       requireCost(nullableText(impact.projectName) && date(impact.occurDate) && decimal(impact.consumedQty, 14, 4) && positive(impact.consumedQty))
       fields(impact, ['beforeCalculationAmount', 'afterCalculationAmount'], value => decimal(value, 30, 12))
-      fields(impact, ['beforeAmount', 'afterAmount'], value => decimal(value, 30, 2))
-      requireCost(decimal(impact.differenceAmount, 30, 2, true))
+      fields(impact, ['beforeAmount', 'afterAmount'], value => decimal(value, 30, 8))
+      requireCost(decimal(impact.differenceAmount, 30, 8, true))
     }
   } else requireCost(row.impactPreview === null)
   for (const input of row.vouchers as unknown[]) {
     const v = record(input); fields(v, ['id', 'sourceDocumentId', 'sourceItemId', 'batchId'], id)
     fields(v, ['voucherNo', 'sourceDocumentNo'], text); audit(v)
     requireCost(decimal(v.quantity, 14, 4, true) && decimal(v.unitPrice, 16, 8) && decimal(v.amount, 30, 12, true))
+    fields(v, ['grossUnitPrice', 'netUnitPrice'], optionalPrice)
+    requireCost(optionalRate(v.taxRate) && (v.netAmount == null || decimal(v.netAmount, 30, 12, true)))
     requireCost(v.batchId === row.batchId && v.sourceItemId === row.sourceItemId && v.sourceDocumentId === row.sourceDocumentId)
     const red = v.voucherType === 'RED'
     requireCost(red ? (String(v.quantity).startsWith('-') && positive(String(v.quantity).slice(1)) && (!positive(v.amount) || String(v.amount).startsWith('-')))
@@ -209,8 +235,8 @@ export const readStockCostAdjustmentDetail = (input: unknown, expectedId?: strin
     requireCost(impact.ownerType === 'project' ? id(impact.projectId) : impact.ownerType === 'company' && impact.projectId === null)
     requireCost(nullableText(impact.projectName) && date(impact.occurDate) && decimal(impact.consumedQty, 14, 4))
     fields(impact, ['beforeCalculationAmount', 'afterCalculationAmount'], value => decimal(value, 30, 12))
-    fields(impact, ['beforeAmount', 'afterAmount'], value => decimal(value, 30, 2))
-    requireCost(decimal(impact.differenceAmount, 30, 2, true))
+    fields(impact, ['beforeAmount', 'afterAmount'], value => decimal(value, 30, 8))
+    requireCost(decimal(impact.differenceAmount, 30, 8, true))
   }
   for (const input of row.logs as unknown[]) {
     const log = record(input); requireCost(id(log.id) && text(log.actionType) && text(log.actionName) && nullableText(log.reason)); audit(log)
@@ -247,8 +273,10 @@ const save = (input: StockCostAdjustmentSaveRequest, update: boolean) => {
   requireCost(id(input.sourceDocumentId) && id(input.sourceItemId) && id(input.warehouseId), '保存参数无效')
   requireCost(typeof input.requestKey === 'string' && /^[A-Za-z0-9:_-]{1,64}$/.test(input.requestKey), '请求幂等键无效，最多64个字符')
   requireCost(decimal(input.targetUnitPrice, 16, 8) && positive(input.targetUnitPrice), '正式单价必须大于0且最多8位小数')
+  if (input.taxRate !== undefined) requireCost(typeof input.taxRate === 'string' && !taxRateError(input.taxRate), '税率须为 0 至 100，最多保留 8 位小数')
   requireCost(text(input.reason) && input.reason.length <= 500, '调整原因必须为1至500个字符')
-  return pick(input, ['id', 'requestKey', 'sourceDocumentId', 'sourceItemId', 'warehouseId', 'targetUnitPrice', 'reason'])
+  const payload = { ...input, taxRate: input.taxRate === undefined ? undefined : taxRateText(input.taxRate) }
+  return pick(payload, ['id', 'requestKey', 'sourceDocumentId', 'sourceItemId', 'warehouseId', 'targetUnitPrice', 'taxRate', 'reason'])
 }
 const people = (input: unknown) => {
   const value = record(input)

@@ -36,6 +36,7 @@ import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.report.ProjectWorkReportMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectApprovalStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
+import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectProcessStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectWorkReportStatusEnum;
 import cn.iocoder.yudao.module.project.service.approval.ProjectApprovalCenterService;
@@ -101,7 +102,7 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
         when(projectBaseMapper.selectListForDashboardSummary()).thenReturn(Arrays.asList(
                 project(ProjectProcessStatusEnum.IN_PROGRESS.getStatus(), "100.00", "30.00", "40.00",
                         "60.00", "0.6000", "50.0000", today.minusDays(1)),
-                project(ProjectProcessStatusEnum.FINISHED.getStatus(), "200.00", "80.00", "90.00",
+                project(ProjectMainStatusEnum.COMPLETED.getStatus(), "200.00", "80.00", "90.00",
                         "110.00", "0.5500", "100.0000", today.minusDays(2)),
                 project("draft", "0.00", "0.00", "20.00", null, null, null, today.plusDays(3))
         ));
@@ -179,6 +180,21 @@ class ProjectDashboardServiceImplTest extends BaseMockitoUnitTest {
         assertBigDecimal("20.00", result.getTotalCostAmount());
         assertBigDecimal("-20.00", result.getTotalProfitAmount());
         assertNull(result.getAverageProfitRate());
+    }
+
+    @Test
+    void summaryWeightsGrossMarginByEffectiveIncomeAndKeepsEightDigitCosts() {
+        ProjectBaseDO taxed = project("draft", "1130.00", "0.00", "400.00000000", null, null, null, null);
+        taxed.setNetAmount(new BigDecimal("1000.00000000"));
+        ProjectBaseDO legacy = project("draft", "500.00", "0.00", "0.88495575", null, null, null, null);
+        when(projectBaseMapper.selectListForDashboardSummary()).thenReturn(Arrays.asList(taxed, legacy));
+
+        ProjectDashboardSummaryRespVO result = projectDashboardService.getSummary(10L);
+
+        assertBigDecimal("1500.00000000", result.getTotalContractAmount());
+        assertBigDecimal("400.88495575", result.getTotalCostAmount());
+        assertBigDecimal("1099.11504425", result.getTotalProfitAmount());
+        assertBigDecimal("0.7327", result.getAverageProfitRate());
     }
 
     @Test

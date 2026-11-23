@@ -24,6 +24,13 @@ interface PayableInput {
   adjustmentAmount: string
 }
 
+export const effectivePayable = (row: {
+  effectivePayableAmount?: string | null
+  finalNetPayableAmount?: string | null
+  finalPayableAmount: string | null
+  payableAmount: string
+}) => row.effectivePayableAmount ?? row.finalNetPayableAmount ?? row.finalPayableAmount ?? row.payableAmount
+
 const POWERS_OF_TEN = [1n, 10n, 100n, 1000n, 10000n]
 
 const parseScaledDecimal = (value: string, scale: number, field: string, signed = false) => {

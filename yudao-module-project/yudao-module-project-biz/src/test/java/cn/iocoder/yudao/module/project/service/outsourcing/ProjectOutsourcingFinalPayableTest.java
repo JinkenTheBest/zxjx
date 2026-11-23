@@ -57,6 +57,19 @@ class ProjectOutsourcingFinalPayableTest {
     }
 
     @Test
+    void savedFinalTaxRateSurvivesOlderClientsAndRejectsExplicitChanges() {
+        ProjectOutsourcingReconciliationPolicy policy = new ProjectOutsourcingReconciliationPolicy();
+        ProjectOutsourcingReconciliationDO draft = document(FINAL, ZERO, ZERO);
+        BigDecimal savedRate = new BigDecimal("13.12345678");
+        draft.setFinalTaxRate(savedRate);
+
+        assertEquals(savedRate, policy.resolveFinalTaxRate(draft, null));
+        assertEquals(savedRate, policy.resolveFinalTaxRate(draft, new BigDecimal("13.123456780")));
+        assertThrows(ServiceException.class, () -> policy.resolveFinalTaxRate(draft, BigDecimal.ZERO));
+        assertThrows(ServiceException.class, () -> policy.resolveFinalTaxRate(draft, BigDecimal.ONE));
+    }
+
+    @Test
     void draftAmountModeCannotBeSwitchedAndLegacyAdjustmentStillRequiresReason() {
         ProjectOutsourcingReconciliationPolicy policy = new ProjectOutsourcingReconciliationPolicy();
         ProjectOutsourcingReconciliationDO oldDraft = document(null, ZERO, ZERO);
@@ -76,22 +89,26 @@ class ProjectOutsourcingFinalPayableTest {
     }
 
     @Test
-    void manualTotalPostsOnceAndReversesOriginalGrossAmount() {
+    void taxedTotalPostsOnceAndReversesTheOriginalEffectiveAmount() {
         ProjectCostLedgerPostingService posting = mock(ProjectCostLedgerPostingService.class);
         ProjectCostLedgerMapper costMapper = mock(ProjectCostLedgerMapper.class);
         ProjectOutsourcingReconciliationLedgerCoordinator coordinator = coordinator(posting, costMapper);
-        ProjectOutsourcingReconciliationDO document = document(FINAL, FINAL, ZERO);
+        BigDecimal effective = new BigDecimal("247.78761062");
+        ProjectOutsourcingReconciliationDO document = document(FINAL, effective, ZERO);
+        document.setFinalTaxRate(new BigDecimal("13"));
+        document.setFinalNetPayableAmount(effective);
         when(posting.post(any())).thenReturn(91L, 92L);
-        original(costMapper, 91L, "outsourcing_service", FINAL);
+        original(costMapper, 91L, "outsourcing_service", effective);
 
-        coordinator.postRepairCosts(document, summary(ZERO, FINAL), null);
+        coordinator.postRepairCosts(document, summary(ZERO, effective), null);
         coordinator.postReverseCosts(document, coordinator.lockOriginalCosts(document, Collections.emptyList(),
                 Collections.singletonList(charge("SERVICE_FEE", NET))), "冲销");
 
         ArgumentCaptor<ProjectCostLedgerPostReqDTO> captor = ArgumentCaptor.forClass(ProjectCostLedgerPostReqDTO.class);
         verify(posting, times(2)).post(captor.capture());
-        assertEquals(FINAL, captor.getAllValues().get(0).getAmount());
-        assertEquals(FINAL.negate(), captor.getAllValues().get(1).getAmount());
+        assertEquals(FINAL, document.getFinalPayableAmount());
+        assertEquals(effective, captor.getAllValues().get(0).getAmount());
+        assertEquals(effective.negate(), captor.getAllValues().get(1).getAmount());
         assertEquals(Long.valueOf(91L), captor.getAllValues().get(1).getReverseSourceId());
     }
 
@@ -103,6 +120,9 @@ class ProjectOutsourcingFinalPayableTest {
         preview.setPayableAmount(amount);
         ProjectOutsourcingReconciliationRespVO detail = new ProjectOutsourcingReconciliationRespVO();
         detail.setPayableAmount(amount);
+        detail.setFinalPayableAmount(amount);
+        detail.setFinalTaxRate(new BigDecimal("0.00000001"));
+        detail.setFinalNetPayableAmount(new BigDecimal("9999999998999999.99000000"));
         ProjectOutsourcingReconciliationRespVO.CostLedger original = new ProjectOutsourcingReconciliationRespVO.CostLedger();
         original.setAmount(amount);
         ProjectOutsourcingReconciliationRespVO.CostLedger reversal = new ProjectOutsourcingReconciliationRespVO.CostLedger();
@@ -115,6 +135,8 @@ class ProjectOutsourcingFinalPayableTest {
         assertAll(
                 () -> assertEquals(maximum, previewJson.path("payableAmount").textValue()),
                 () -> assertEquals(maximum, detailJson.path("payableAmount").textValue()),
+                () -> assertEquals("0.00000001", detailJson.path("finalTaxRate").textValue()),
+                () -> assertEquals("9999999998999999.99000000", detailJson.path("effectivePayableAmount").textValue()),
                 () -> assertEquals(maximum, detailJson.at("/costLedgers/0/amount").textValue()),
                 () -> assertEquals("-" + maximum, detailJson.at("/costLedgers/1/amount").textValue()));
     }

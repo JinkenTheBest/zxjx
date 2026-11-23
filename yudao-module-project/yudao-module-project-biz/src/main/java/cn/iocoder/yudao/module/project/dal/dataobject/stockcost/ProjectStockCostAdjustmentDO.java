@@ -39,11 +39,16 @@ public class ProjectStockCostAdjustmentDO extends TenantBaseDO {
     private BigDecimal inboundQty;
     private BigDecimal originalUnitPrice;
     private BigDecimal targetUnitPrice;
+    private BigDecimal taxRate;
+    private BigDecimal netTargetUnitPrice;
     private String reason;
     private String status;
     private Integer checkRound;
     private Integer checkedPriceVersion;
     private BigDecimal checkedUnitPrice;
+    private BigDecimal checkedGrossUnitPrice;
+    private BigDecimal checkedTaxRate;
+    private BigDecimal checkedNetUnitPrice;
     private Long checkerUserId;
     private LocalDateTime checkTime;
     private Long applicantUserId;
@@ -54,6 +59,9 @@ public class ProjectStockCostAdjustmentDO extends TenantBaseDO {
     private String processDefinitionKey;
     private String processInstanceId;
     private BigDecimal beforeUnitPrice;
+    private BigDecimal beforeGrossUnitPrice;
+    private BigDecimal beforeTaxRate;
+    private BigDecimal beforeNetUnitPrice;
     private BigDecimal beforeAmount;
     private BigDecimal afterAmount;
     private BigDecimal differenceAmount;

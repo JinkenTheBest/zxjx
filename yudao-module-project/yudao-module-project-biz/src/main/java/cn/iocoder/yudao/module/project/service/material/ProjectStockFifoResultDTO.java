@@ -4,7 +4,7 @@ import lombok.*;
 import java.math.BigDecimal;
 import java.util.List;
 
-/** 全部小计保持完整乘积；仅最终单据入账合计四舍五入为2位。 */
+/** 全部小计保持完整乘积；最终有效入账合计保留八位。 */
 @Data
 @Builder
 @NoArgsConstructor
@@ -35,6 +35,9 @@ public class ProjectStockFifoResultDTO {
         private BigDecimal qty;
         private BigDecimal unitPrice;
         private BigDecimal amount;
+        private BigDecimal taxRate;
+        private BigDecimal netUnitPrice;
+        private BigDecimal netAmount;
         private Integer priceVersion;
     }
 }

@@ -21,8 +21,12 @@
           <el-table-column label="运费单号" prop="id" min-width="150" show-overflow-tooltip />
           <el-table-column label="发生日期" min-width="130"><template #default="{ row }">{{ formatDisplayDate(row.occurDate) }}</template></el-table-column>
           <el-table-column label="方向" width="90"><template #default="{ row }"><el-tag :type="row.direction === 'INBOUND' ? 'success' : 'info'" effect="plain">{{ row.direction === 'INBOUND' ? '回厂' : '出厂' }}</el-tag></template></el-table-column>
-          <el-table-column label="运费总额（元）" prop="totalAmount" min-width="160" align="right" show-overflow-tooltip />
-          <el-table-column label="项目及承担额" min-width="280" show-overflow-tooltip><template #default="{ row }">{{ row.allocations.map((item: FreightAllocation) => item.projectName + '：' + item.allocatedAmount + '元').join('；') }}</template></el-table-column>
+          <el-table-column label="有效运费总额（元）" min-width="170" align="right" show-overflow-tooltip>
+            <template #default="{ row }">{{ formatTaxMoney(row.effectiveTotalAmount ?? row.totalAmount, 2, true) }}</template>
+          </el-table-column>
+          <el-table-column label="项目及有效承担额" min-width="280" show-overflow-tooltip>
+            <template #default="{ row }">{{ describeAllocations(row.allocations) }}</template>
+          </el-table-column>
           <el-table-column label="录入人" min-width="110" show-overflow-tooltip><template #default="{ row }">{{ row.operatorName || row.operatorUserId }}</template></el-table-column>
           <el-table-column label="操作" width="90" :fixed="list.length ? 'right' : false"><template #default="{ row }"><el-button v-hasPermi="['project:freight:query']" link type="primary" @click="detailRef?.open(row.id)">详情</el-button></template></el-table-column>
         </el-table>
@@ -38,6 +42,7 @@ import { FreightApi, type FreightVO, type FreightAllocation } from '@/api/projec
 import { formatDisplayDate } from '@/utils/dateDisplay'
 import { checkPermi } from '@/utils/permission'
 import ProjectSelect from '@/components/ProjectSelect/index.vue'
+import { formatTaxMoney } from '@/views/project/shared/taxMoney'
 import FreightForm from './FreightForm.vue'
 import FreightDetail from './FreightDetail.vue'
 defineOptions({ name: 'ProjectFreight' })
@@ -45,6 +50,9 @@ const route = useRoute()
 const formRef = ref<InstanceType<typeof FreightForm>>(), detailRef = ref<InstanceType<typeof FreightDetail>>()
 const query = reactive({ pageNo: 1, pageSize: 10, projectId: undefined as string | undefined, direction: '' })
 const dates = ref<string[]>([]), list = ref<FreightVO[]>([]), total = ref(0), loading = ref(false), error = ref('')
+const describeAllocations = (allocations: FreightAllocation[]) => allocations.map(item =>
+  `${item.projectName}：${formatTaxMoney(item.effectiveAllocatedAmount ?? item.netAllocatedAmount ?? item.allocatedAmount)} 元`
+).join('；')
 let generation = 0
 const load = async () => {
   const current = ++generation; error.value = ''

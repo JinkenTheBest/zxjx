@@ -9,9 +9,9 @@ export interface DashboardSummary {
   inProgressProcessTaskCount: number
   todoApprovalCount: number
   todayWorkReportCount: number
-  totalContractAmount: number
-  totalCostAmount: number
-  totalProfitAmount: number
+  totalContractAmount: string | number
+  totalCostAmount: string | number
+  totalProfitAmount: string | number
   averageProfitRate: number | string | null
   averageProgressPercent: number
 }
@@ -66,9 +66,9 @@ export interface OverdueResult {
 }
 
 export interface CostStructureResult {
-  totalCostAmount: number
+  totalCostAmount: string | number
   ledgerCount: number
-  costTypeStructureList: Array<{ structureType: string; amount: number; ledgerCount: number }>
+  costTypeStructureList: Array<{ structureType: string; amount: string | number; ledgerCount: number }>
 }
 
 const get = <T>(path: string) => request.get<T>({ url: `/project/dashboard/${path}` })

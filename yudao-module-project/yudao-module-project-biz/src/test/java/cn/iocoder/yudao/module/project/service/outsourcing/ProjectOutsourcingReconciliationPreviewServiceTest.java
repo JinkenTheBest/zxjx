@@ -55,12 +55,16 @@ class ProjectOutsourcingReconciliationPreviewServiceTest extends BaseMockitoUnit
     @Test
     void manualAmountIsReturnedByPreviewWithoutChangingSavedDraft() {
         ProjectOutsourcingReconciliationDO document = arrange("DRAFT", "2", "0");
-        document.setFinalPayableAmount(new BigDecimal("17.50"));
+        document.setFinalPayableAmount(new BigDecimal("280.00"));
+        document.setFinalTaxRate(new BigDecimal("13"));
+        document.setFinalNetPayableAmount(new BigDecimal("247.78761062"));
 
         ProjectOutsourcingRepairSettlementPlanner.Plan plan = service.preview(1L);
 
-        assertEquals(new BigDecimal("17.50"), plan.getFinalPayableAmount());
-        assertEquals(new BigDecimal("17.50"), plan.getSummary().getPayableAmount());
+        assertEquals(new BigDecimal("280.00"), plan.getFinalPayableAmount());
+        assertEquals(new BigDecimal("13"), plan.getFinalTaxRate());
+        assertEquals(new BigDecimal("247.78761062"), plan.getFinalNetPayableAmount());
+        assertEquals(new BigDecimal("247.78761062"), plan.getSummary().getPayableAmount());
         assertEquals(new BigDecimal("19.98"), plan.getSummary().getServiceGrossAmount());
         assertEquals(BigDecimal.ZERO, document.getPayableAmount());
         assertEquals("DRAFT", document.getStatus());

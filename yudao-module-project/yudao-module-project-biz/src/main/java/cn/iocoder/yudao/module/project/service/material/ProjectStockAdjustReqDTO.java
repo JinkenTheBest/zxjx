@@ -28,6 +28,9 @@ public class ProjectStockAdjustReqDTO {
     private BigDecimal unitPrice;
 
     private BigDecimal amount;
+    private BigDecimal taxRate;
+    private BigDecimal netUnitPrice;
+    private BigDecimal netAmount;
 
     private String bizType;
 

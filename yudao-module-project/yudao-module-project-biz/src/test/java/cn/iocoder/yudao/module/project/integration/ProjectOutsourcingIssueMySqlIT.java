@@ -591,7 +591,7 @@ class ProjectOutsourcingIssueMySqlIT extends BaseDbUnitTest {
 
     private ProjectOutsourcingVendorSaveDTO vendor(String code, String name) {
         ProjectOutsourcingVendorSaveDTO dto = new ProjectOutsourcingVendorSaveDTO();
-        dto.setVendorCode(code); dto.setName(name); dto.setDefaultTaxRate(new BigDecimal("0.1300"));
+        dto.setVendorCode(code); dto.setName(name);
         return dto;
     }
 

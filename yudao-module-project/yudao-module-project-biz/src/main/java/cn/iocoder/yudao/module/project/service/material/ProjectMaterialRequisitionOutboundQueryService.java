@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.companycost.ProjectCompany
 import cn.iocoder.yudao.module.project.dal.dataobject.warehouse.ProjectWarehouseDO;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialRequisitionOutboundQueryMapper;
 import cn.iocoder.yudao.module.project.service.project.ProjectResponseNameAssembler;
+import cn.iocoder.yudao.module.project.service.stockcost.ProjectStockCostAdjustmentCalculator;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
 import org.springframework.dao.DataAccessException;
 import lombok.extern.slf4j.Slf4j;
@@ -180,6 +181,9 @@ public class ProjectMaterialRequisitionOutboundQueryService {
                         && batch.getPriceVersion() != null && batch.getPriceVersion() >= allocation.getPriceVersion(), "批次当前价格或版本异常");
                 Allocation value = new Allocation(); value.setBatchId(String.valueOf(allocation.getBatchId())); value.setStockLedgerId(String.valueOf(allocation.getStockLedgerId()));
                 value.setQty(decimal(allocation.getQty())); value.setConsumedUnitPrice(decimal(allocation.getUnitPrice())); value.setConsumedAmount(decimal(allocation.getAmount())); value.setConsumedPriceVersion(allocation.getPriceVersion());
+                value.setTaxRate(allocation.getTaxRate()==null?null:decimal(allocation.getTaxRate()));
+                value.setNetUnitPrice(allocation.getNetUnitPrice()==null?null:decimal(allocation.getNetUnitPrice()));
+                value.setNetAmount(allocation.getNetAmount()==null?null:decimal(allocation.getNetAmount()));
                 value.setEffectiveUnitPrice(decimal(batch.getEffectiveUnitPrice())); value.setEffectivePriceVersion(batch.getPriceVersion());
                 BigDecimal current = allocation.getQty().multiply(batch.getEffectiveUnitPrice()); value.setEffectiveAmount(decimal(current)); effective = effective.add(current);
                 value.setInboundTime(time(batch.getInboundTime())); value.setSourceType(batch.getSourceType()); view.getAllocations().add(value);
@@ -191,7 +195,8 @@ public class ProjectMaterialRequisitionOutboundQueryService {
         LocalDateTime outbound = ledgers.stream().map(ProjectStockLedgerDO::getCreateTime).max(Comparator.naturalOrder()).get();
         BigDecimal cost = currentCost(header, outbound, projectCosts, companyCosts);
         summary.setResultStatus("POSTED"); summary.setOutboundTime(time(outbound)); summary.setCostDate(outbound.toLocalDate().toString());
-        summary.setOriginalBookingAmount(total.setScale(2, RoundingMode.HALF_UP).toPlainString()); summary.setEffectiveAmount(cost.toPlainString());
+        boolean legacy=consumptions.stream().allMatch(row->row.getTaxRate()==null);
+        summary.setOriginalBookingAmount(total.setScale(legacy?2:8,RoundingMode.HALF_UP).toPlainString()); summary.setEffectiveAmount(cost.toPlainString());
         result.setWarehouses(new ArrayList<>(groups.values())); return result;
     }
 
@@ -212,7 +217,8 @@ public class ProjectMaterialRequisitionOutboundQueryService {
                     && "material".equals(cost.getCostType()) && BIZ.equals(cost.getSourceType()) && outbound.toLocalDate().equals(cost.getOccurDate()), "项目成本来源或实际日期异常");
             amount = cost.getAmount();
         }
-        require(amount != null && amount.signum() >= 0 && amount.scale() <= 2, "当前有效成本金额异常"); return amount;
+        require(ProjectStockCostAdjustmentCalculator.fits(amount,24,8) && amount.signum() >= 0, "当前有效成本金额异常");
+        return amount;
     }
 
     private static ProjectMaterialRequisitionOutboundRespVO filter(ProjectMaterialRequisitionOutboundRespVO result, Long warehouseId) {

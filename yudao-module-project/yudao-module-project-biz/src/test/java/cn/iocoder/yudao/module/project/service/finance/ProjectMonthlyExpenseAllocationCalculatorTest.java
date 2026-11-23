@@ -26,8 +26,8 @@ class ProjectMonthlyExpenseAllocationCalculatorTest {
                 money("10000.00"), Arrays.asList(basis(1L, "A", "4000"), basis(2L, "B", "8000")));
 
         Map<String, ProjectMonthlyExpenseAllocationCalculator.ProjectAllocation> rows = byCode(result);
-        assertMoney("3333.33", rows.get("A").getAmount());
-        assertMoney("6666.67", rows.get("B").getAmount());
+        assertMoney("3333.33333333", rows.get("A").getAmount());
+        assertMoney("6666.66666667", rows.get("B").getAmount());
         assertMoney("10000.00", result.getProjectAmount());
         assertMoney("0.00", result.getCompanyAmount());
         assertFalse(result.isCompanyAllocation());
@@ -39,10 +39,10 @@ class ProjectMonthlyExpenseAllocationCalculatorTest {
                 money("100.00"), equalBases());
 
         Map<String, ProjectMonthlyExpenseAllocationCalculator.ProjectAllocation> rows = byCode(result);
-        assertMoney("33.34", rows.get("001").getAmount());
-        assertMoney("0.01", rows.get("001").getTailAdjustment());
-        assertMoney("33.33", rows.get("002").getAmount());
-        assertMoney("33.33", rows.get("003").getAmount());
+        assertMoney("33.33333334", rows.get("001").getAmount());
+        assertMoney("0.00000001", rows.get("001").getTailAdjustment());
+        assertMoney("33.33333333", rows.get("002").getAmount());
+        assertMoney("33.33333333", rows.get("003").getAmount());
         assertEquals("001", result.getTailProjectCode());
     }
 
@@ -52,10 +52,10 @@ class ProjectMonthlyExpenseAllocationCalculatorTest {
                 money("2.00"), equalBases());
 
         Map<String, ProjectMonthlyExpenseAllocationCalculator.ProjectAllocation> rows = byCode(result);
-        assertMoney("0.66", rows.get("001").getAmount());
-        assertMoney("-0.01", rows.get("001").getTailAdjustment());
-        assertMoney("0.67", rows.get("002").getAmount());
-        assertMoney("0.67", rows.get("003").getAmount());
+        assertMoney("0.66666666", rows.get("001").getAmount());
+        assertMoney("-0.00000001", rows.get("001").getTailAdjustment());
+        assertMoney("0.66666667", rows.get("002").getAmount());
+        assertMoney("0.66666667", rows.get("003").getAmount());
         assertMoney("2.00", result.getProjectAmount());
     }
 
@@ -66,10 +66,10 @@ class ProjectMonthlyExpenseAllocationCalculatorTest {
                         basis(3L, "003", "3")));
 
         Map<String, ProjectMonthlyExpenseAllocationCalculator.ProjectAllocation> rows = byCode(result);
-        assertMoney("0.29", rows.get("001").getAmount());
-        assertMoney("0.29", rows.get("002").getAmount());
-        assertMoney("0.42", rows.get("003").getAmount());
-        assertMoney("-0.01", rows.get("003").getTailAdjustment());
+        assertMoney("0.28571429", rows.get("001").getAmount());
+        assertMoney("0.28571429", rows.get("002").getAmount());
+        assertMoney("0.42857142", rows.get("003").getAmount());
+        assertMoney("-0.00000001", rows.get("003").getTailAdjustment());
         assertEquals("003", result.getTailProjectCode());
     }
 
@@ -104,38 +104,38 @@ class ProjectMonthlyExpenseAllocationCalculatorTest {
     @Test
     void shouldDeductExcessTailWithoutMakingEqualProjectsNegative() {
         ProjectMonthlyExpenseAllocationCalculator.AllocationResult result = calculator.calculate(
-                money("0.02"), Arrays.asList(basis(4L, "004", "1"), basis(2L, "002", "1"),
+                money("0.00000002"), Arrays.asList(basis(4L, "004", "1"), basis(2L, "002", "1"),
                         basis(1L, "001", "1"), basis(3L, "003", "1")));
 
         Map<String, ProjectMonthlyExpenseAllocationCalculator.ProjectAllocation> rows = byCode(result);
         for (String code : Arrays.asList("001", "002")) {
             assertMoney("0.00", rows.get(code).getAmount());
-            assertMoney("-0.01", rows.get(code).getTailAdjustment());
+            assertMoney("-0.00000001", rows.get(code).getTailAdjustment());
         }
         for (String code : Arrays.asList("003", "004")) {
-            assertMoney("0.01", rows.get(code).getAmount());
+            assertMoney("0.00000001", rows.get(code).getAmount());
             assertMoney("0.00", rows.get(code).getTailAdjustment());
         }
         assertEquals("001", result.getTailProjectCode());
-        assertAllocationInvariant("0.02", result);
+        assertAllocationInvariant("0.00000002", result);
     }
 
     @Test
-    void shouldDeductOneYuanTailAcrossTwoHundredEqualProjects() {
+    void shouldDeductTailAcrossTwoHundredEqualProjects() {
         List<ProjectMonthlyExpenseAllocationCalculator.ProjectBasis> bases = new ArrayList<>();
         for (int i = 200; i >= 1; i--) {
             bases.add(basis((long) i, String.format("%03d", i), "1"));
         }
-        ProjectMonthlyExpenseAllocationCalculator.AllocationResult result = calculator.calculate(money("1.00"), bases);
+        ProjectMonthlyExpenseAllocationCalculator.AllocationResult result = calculator.calculate(money("0.000001"), bases);
 
         assertEquals(200, result.getAllocations().size());
         for (ProjectMonthlyExpenseAllocationCalculator.ProjectAllocation row : result.getAllocations()) {
-            assertMoney("0.01", row.getRoundedAmount());
-            assertMoney(row.getProjectId() <= 100 ? "0.00" : "0.01", row.getAmount());
-            assertMoney(row.getProjectId() <= 100 ? "-0.01" : "0.00", row.getTailAdjustment());
+            assertMoney("0.00000001", row.getRoundedAmount());
+            assertMoney(row.getProjectId() <= 100 ? "0.00" : "0.00000001", row.getAmount());
+            assertMoney(row.getProjectId() <= 100 ? "-0.00000001" : "0.00", row.getTailAdjustment());
         }
         assertEquals("001", result.getTailProjectCode());
-        assertAllocationInvariant("1.00", result);
+        assertAllocationInvariant("0.000001", result);
     }
 
     @Test
@@ -143,28 +143,29 @@ class ProjectMonthlyExpenseAllocationCalculatorTest {
         List<ProjectMonthlyExpenseAllocationCalculator.ProjectBasis> bases = new ArrayList<>(Arrays.asList(
                 basis(3L, "003", "20"), basis(5L, "005", "30"), basis(4L, "004", "20"),
                 basis(1L, "001", "20"), basis(2L, "002", "20")));
-        ProjectMonthlyExpenseAllocationCalculator.AllocationResult result = calculator.calculate(money("0.03"), bases);
+        String total = "0.00000003";
+        ProjectMonthlyExpenseAllocationCalculator.AllocationResult result = calculator.calculate(money(total), bases);
         Map<String, ProjectMonthlyExpenseAllocationCalculator.ProjectAllocation> rows = byCode(result);
         for (String code : Arrays.asList("005", "001")) {
             assertMoney("0.00", rows.get(code).getAmount());
-            assertMoney("-0.01", rows.get(code).getTailAdjustment());
+            assertMoney("-0.00000001", rows.get(code).getTailAdjustment());
         }
         for (String code : Arrays.asList("002", "003", "004")) {
-            assertMoney("0.01", rows.get(code).getAmount());
+            assertMoney("0.00000001", rows.get(code).getAmount());
             assertMoney("0.00", rows.get(code).getTailAdjustment());
         }
         assertEquals("005", result.getTailProjectCode());
-        assertAllocationInvariant("0.03", result);
+        assertAllocationInvariant(total, result);
 
         Collections.reverse(bases);
-        ProjectMonthlyExpenseAllocationCalculator.AllocationResult reversed = calculator.calculate(money("0.03"), bases);
+        ProjectMonthlyExpenseAllocationCalculator.AllocationResult reversed = calculator.calculate(money(total), bases);
         Map<String, ProjectMonthlyExpenseAllocationCalculator.ProjectAllocation> reversedRows = byCode(reversed);
         for (String code : rows.keySet()) {
             assertEquals(rows.get(code).getAmount(), reversedRows.get(code).getAmount());
             assertEquals(rows.get(code).getTailAdjustment(), reversedRows.get(code).getTailAdjustment());
         }
         assertEquals(result.getTailProjectCode(), reversed.getTailProjectCode());
-        assertAllocationInvariant("0.03", reversed);
+        assertAllocationInvariant(total, reversed);
     }
 
     private void assertAllocationInvariant(String total,
@@ -172,8 +173,8 @@ class ProjectMonthlyExpenseAllocationCalculatorTest {
         BigDecimal sum = money("0.00");
         for (ProjectMonthlyExpenseAllocationCalculator.ProjectAllocation row : result.getAllocations()) {
             assertTrue(row.getAmount().signum() >= 0, row.getProjectCode());
-            assertEquals(2, row.getAmount().scale());
-            assertEquals(2, row.getTailAdjustment().scale());
+            assertEquals(8, row.getAmount().scale());
+            assertEquals(8, row.getTailAdjustment().scale());
             assertEquals(row.getRoundedAmount().add(row.getTailAdjustment()), row.getAmount());
             sum = sum.add(row.getAmount());
         }

@@ -2,11 +2,12 @@
 import { computed, ref } from 'vue'
 import type { ReportFilter, ReportSort } from '@/api/report'
 import ReportProjectPicker from './ReportProjectPicker.vue'
+import ReportFilterPicker from './ReportFilterPicker.vue'
 import BusinessPicker from '@/components/BusinessPicker.vue'
 import BusinessDatePicker from '@/components/BusinessDatePicker.vue'
 import { eventValue } from '@/domain/businessDisplay'
 import { reportGroupFields, type ReportCatalogItem, type ReportField } from '@/domain/reportCatalog'
-const props = defineProps<{ report: ReportCatalogItem; filters: ReportFilter[]; groupBy: string[]; sorts: ReportSort[]; asOfDate: string; projectId?: string }>()
+const props = defineProps<{ report: ReportCatalogItem & { reportCode: string }; filters: ReportFilter[]; groupBy: string[]; sorts: ReportSort[]; asOfDate: string; projectId?: string }>()
 const emit = defineEmits<{ (event:'update:projectId',value:string):void; (event:'update:filters', value:ReportFilter[]):void; (event:'update:groupBy',value:string[]):void; (event:'update:sorts',value:ReportSort[]):void; (event:'update:asOfDate',value:string):void }>()
 const projectFilter = computed(() => ['expense','cost-structure'].includes(props.report.code))
 const advanced = ref(false)
@@ -15,7 +16,7 @@ const fieldOptions = computed(() => props.report.fields.map(field => ({label:fie
 const groupFields = computed(() => reportGroupFields(props.report))
 const typeOf = (fieldCode:string) => props.report.fields.find(field=>field.value===fieldCode)?.type || 'text'
 const operatorOptions = (fieldCode:string) => ['text','enum'].includes(typeOf(fieldCode)) ? [{label:'等于',value:'eq'},{label:'不等于',value:'ne'},{label:'包含',value:'contains'}] : [{label:'等于',value:'eq'},{label:'区间',value:'between'},{label:'大于',value:'gt'},{label:'大于等于',value:'ge'},{label:'小于',value:'lt'},{label:'小于等于',value:'le'}]
-const quickOperator = (field:ReportField) => field.type==='date'?'between':field.type==='enum'?'eq':'contains'
+const quickOperator = (field:ReportField) => field.type==='date'?'between':field.type==='enum'||['project_name','material_code','material_name'].includes(field.value)?'eq':'contains'
 const quickValue = (field:ReportField) => props.filters.find(filter=>filter.fieldCode===field.value&&filter.operator===quickOperator(field))?.value
 const rangePart = (value:unknown,index:number) => String((Array.isArray(value)?value:String(value??'').split(','))[index]??'')
 const setQuick = (field:ReportField,value:unknown) => {
@@ -44,6 +45,7 @@ const updateSort = (index:number,patch:Partial<ReportSort>) => emit('update:sort
           <text>至</text>
           <view class="range-control"><BusinessDatePicker :value="rangePart(quickValue(field),1)" :title="field.label+'结束'" @change="setQuickDate(field,1,$event.detail.value)"><view class="date-field">{{ rangePart(quickValue(field),1)||'结束日期' }}</view></BusinessDatePicker></view>
         </view>
+        <ReportFilterPicker v-else-if="['project_name','material_code','material_name'].includes(field.value)" :report-code="report.reportCode" :as-of-date="report.cutoffDate ? asOfDate : undefined" :field-code="field.value" :label="field.label" :model-value="String(quickValue(field)??'')" @update:model-value="setQuick(field,$event)" />
         <input v-else :value="String(quickValue(field)??'')" :placeholder="'输入'+field.label" @input="setQuick(field,eventValue($event))" />
       </view>
       <view v-if="report.cutoffDate" class="criteria-field"><text>截止日期</text><BusinessDatePicker :value="asOfDate" title="选择经营截止日" @change="emit('update:asOfDate',$event.detail.value)"><view class="date-field">{{ asOfDate||'选择截止日期' }}</view></BusinessDatePicker></view>

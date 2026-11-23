@@ -123,8 +123,8 @@ public class ProjectContractBindingServiceImpl implements ProjectContractBinding
         }
         // 与关联项目列表使用同一租户、删除标记及数据权限范围。
         for (ProjectBaseDO project : projectBaseMapper.selectListByContractIds(amounts.keySet())) {
-            amounts.merge(project.getContractId(), project.getContractAmount() == null
-                    ? BigDecimal.ZERO : project.getContractAmount(), BigDecimal::add);
+            BigDecimal amount = project.getEffectiveContractAmount();
+            amounts.merge(project.getContractId(), amount == null ? BigDecimal.ZERO : amount, BigDecimal::add);
         }
         return amounts;
     }

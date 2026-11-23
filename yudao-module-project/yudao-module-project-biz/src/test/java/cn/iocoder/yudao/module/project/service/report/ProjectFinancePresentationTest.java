@@ -42,7 +42,7 @@ class ProjectFinancePresentationTest {
         QueryWrapper<?> query=capture.getValue();String sql=query.getSqlSegment();
         assertTrue(sql.contains("occur_date >="));assertTrue(sql.contains("occur_date <="));assertTrue(sql.contains("cost_type ="));assertTrue(sql.contains("source_type ="));
         assertTrue(sql.contains("GROUP BY cost_type"));assertFalse(sql.toLowerCase().contains("limit"));
-        assertTrue(query.getParamNameValuePairs().containsValue("MANUAL"));assertTrue(query.getSqlSelect().contains("SUM(amount)"));
+        assertTrue(query.getParamNameValuePairs().containsValue("MANUAL"));assertTrue(query.getSqlSelect().contains("SUM(COALESCE(net_amount, amount))"));
     }
     @Test void emptyCompanyCostsAreExplicitlyZeroWithNoFakeCategory() {
         doReturn(Collections.emptyList()).when(mapper).selectMaps(any());
@@ -55,14 +55,24 @@ class ProjectFinancePresentationTest {
         doReturn(Collections.singletonList(Collections.emptyMap())).when(mapper).selectMaps(any());
         assertTrue(assertThrows(ServiceException.class,()->service.summary(new ProjectCompanyCostPageReqVO())).getMessage().startsWith("公司成本合计查询失败"));
     }
-    @Test void projectProfitShowsFourDistinctAmountsWithoutChangingCalculation() {
-        Map<String,Object> values=new LinkedHashMap<>();values.put("contract_amount","125000");values.put("received_amount","0");values.put("total_cost_amount","5630.97");values.put("profit_amount","-5630.97");values.put("profit_rate","0");
-        ProjectReportExportRowRespVO row=new ProjectReportExportRowRespVO().setDimension("项目").setAttributes(values);
-        ProjectReportQueryRespVO response=new ProjectReportQueryRespVO();new ProjectReportPresentationRegistry().decorate("profit-rank",response,Collections.singletonList(row),false);
-        assertEquals(Arrays.asList("合同金额","已回款","项目成本","回款利润"),response.getSummaryCards().stream().map(ProjectReportQueryRespVO.SummaryCardRespVO::getTitle).collect(Collectors.toList()));
-        assertEquals(0,new BigDecimal(response.getSummaryCards().get(3).getValue().toString()).compareTo(new BigDecimal("-5630.97")));
-        assertTrue(response.getDescription().contains("公司成本不计入"));assertEquals("5630.97",values.get("total_cost_amount"));
-        assertTrue(response.getSections().get(0).getColumns().stream().anyMatch(column->"回款利润率".equals(column.getTitle())));
+    @Test void projectProfitSumsExactEffectiveAmountsBeforeRoundingSummary() {
+        Map<String, Object> first = new LinkedHashMap<>();
+        first.put("contract_amount", "1000");
+        first.put("total_cost_amount", "0.00499999");
+        first.put("profit_amount", "999.99500001");
+        Map<String, Object> second = new LinkedHashMap<>();
+        second.put("contract_amount", "10");
+        second.put("total_cost_amount", "0.00500000");
+        second.put("profit_amount", "9.99500000");
+        ProjectReportQueryRespVO response = new ProjectReportQueryRespVO();
+        new ProjectReportPresentationRegistry().decorate("profit-rank", response, Arrays.asList(
+                new ProjectReportExportRowRespVO().setDimension("项目").setAttributes(first),
+                new ProjectReportExportRowRespVO().setDimension("项目").setAttributes(second)), false);
+        assertEquals(Arrays.asList("项目金额", "项目成本", "项目利润"), response.getSummaryCards().stream()
+                .map(ProjectReportQueryRespVO.SummaryCardRespVO::getTitle).collect(Collectors.toList()));
+        assertEquals(Arrays.asList("1010.00", "0.01", "1009.99"), response.getSummaryCards().stream()
+                .map(ProjectReportQueryRespVO.SummaryCardRespVO::getValue).collect(Collectors.toList()));
+        assertEquals("0.00499999", first.get("total_cost_amount"));
     }
     @Test void typeAndSourceRemainSeparateViewsOfSameProjectCost() {
         Map<String,Object> values=new HashMap<>();values.put("amount","600.00");values.put("ledger_count",1);

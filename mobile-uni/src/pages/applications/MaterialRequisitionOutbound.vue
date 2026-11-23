@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { materialOutboundSummaryLabel, type MaterialRequisitionOutbound } from '@/api/materialRequisitionOutbound'
 import { formatDate } from '@/domain/businessDisplay'
+import { formatTaxDetail } from '@/domain/taxAmount'
 
 defineProps<{ result: MaterialRequisitionOutbound }>()
 const sourceNames: Record<string, string> = { stock_initialization: '初始库存', project_purchase_inbound: '采购入库', product_inbound: '成品入库' }
@@ -42,8 +43,13 @@ const showBatchHelp = () => uni.showModal({
             <text class="outbound-batch__title">领用批次 {{ batchIndex + 1 }} · {{ formatDate(allocation.inboundTime) }} · {{ sourceNames[allocation.sourceType] || '来源类型未识别' }}</text>
             <text v-if="allocation.sourceDocumentNo">来源入库单 {{ allocation.sourceDocumentNo }}</text>
             <text>本次领用 {{ allocation.qty }} {{ item.unit }}</text>
-            <text>原耗用单价 {{ allocation.consumedUnitPrice }} 元 · 版本 {{ allocation.consumedPriceVersion }}</text>
-            <text>原耗用金额 {{ allocation.consumedAmount }} 元</text>
+            <text>原耗用单价 {{ allocation.netUnitPrice ?? allocation.consumedUnitPrice }} 元 · 版本 {{ allocation.consumedPriceVersion }}</text>
+            <text>原耗用金额 {{ allocation.netAmount ?? allocation.consumedAmount }} 元</text>
+            <text>耗用时含税单价 {{ formatTaxDetail(allocation.consumedUnitPrice) }}</text>
+            <text>耗用时税率 {{ formatTaxDetail(allocation.taxRate, '%') }}</text>
+            <text>耗用时税后单价 {{ formatTaxDetail(allocation.netUnitPrice) }}</text>
+            <text>耗用时含税金额 {{ formatTaxDetail(allocation.consumedAmount) }}</text>
+            <text>耗用时税后金额 {{ formatTaxDetail(allocation.netAmount) }}</text>
             <text>现有效单价 {{ allocation.effectiveUnitPrice }} 元 · 版本 {{ allocation.effectivePriceVersion }}</text>
             <text>现有效金额 {{ allocation.effectiveAmount }} 元</text>
             <view v-for="revision in allocation.priceRevisions" :key="revision.revisionId" class="outbound-revision">

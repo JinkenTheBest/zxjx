@@ -110,7 +110,7 @@
         <el-table-column align="right" label="服务含税" prop="serviceGrossAmount" width="120" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
         <el-table-column align="right" label="供应商扣款" prop="vendorLossDeduction" width="120" />
         <el-table-column align="right" label="历史调整金额" width="120" :formatter="(row) => row.finalPayableAmount == null ? formatDecimalDisplay(row.adjustmentAmount) : '—'" />
-        <el-table-column align="right" label="应付金额" width="120" :formatter="(row) => formatDecimalDisplay(row.finalPayableAmount ?? row.payableAmount)" />
+        <el-table-column align="right" label="有效应付金额" min-width="148" show-overflow-tooltip :formatter="(row) => formatTaxMoney(effectivePayable(row), 2, true)" />
         <el-table-column align="center" label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="getStatusMeta(row.status).type" effect="plain">
@@ -188,7 +188,7 @@
     v-model="formVisible"
     class="outsourcing-form-dialog"
     :title="formMode === 'create' ? '新增对账草稿' : '编辑对账草稿'"
-    width="980px"
+    width="min(980px, calc(100vw - 32px))"
     @closed="draftRequestIds.clear()"
   >
     <div v-loading="formLoading">
@@ -199,14 +199,7 @@
         </div>
         <p>{{ formData.finalPayableAmount == null ? '此存量草稿沿用原费用与差额调整。' : '核对订单的已确认收货，录入整单最终含税应付金额。' }}</p>
       </div>
-      <el-alert
-        v-if="formErrorMessage"
-        class="mb-16px"
-        :closable="false"
-        :title="formErrorMessage"
-        show-icon
-        type="error"
-      />
+      <p v-if="formErrorMessage" class="outsourcing-form-error" role="alert">{{ formErrorMessage }}</p>
       <div v-if="formErrorMessage && formMode === 'update' && formEditId" class="mb-16px flex justify-end">
         <el-button plain type="primary" @click="retryForm">重新加载草稿</el-button>
       </div>
@@ -214,7 +207,7 @@
         <section class="outsourcing-form__section">
           <header><span>01</span><div><h3>对账基础信息</h3><p>关联项目和外协订单。</p></div></header>
         <el-row :gutter="16">
-          <el-col :span="12">
+          <el-col :sm="12" :xs="24">
             <el-form-item label="对账单号" prop="reconciliationNo">
               <el-input
                 v-model="formData.reconciliationNo"
@@ -223,7 +216,7 @@
               />
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :sm="12" :xs="24">
             <el-form-item label="项目" prop="projectId">
               <el-input v-if="formMode === 'update'" :model-value="formData.projectName" disabled />
               <ProjectSelect
@@ -234,7 +227,7 @@
               />
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :sm="12" :xs="24">
             <el-form-item label="外协订单" prop="orderId">
               <el-input v-if="formMode === 'update'" :model-value="formData.orderNo" disabled />
               <ReconciliationOrderSelect
@@ -248,17 +241,25 @@
               <el-select v-else class="!w-100%" placeholder="请先选择项目" disabled />
             </el-form-item>
           </el-col>
-          <el-col v-if="formData.finalPayableAmount !== null" :span="12">
-            <el-form-item label="最终含税应付金额（元）" prop="finalPayableAmount">
-              <el-input v-model="formData.finalPayableAmount" inputmode="decimal" placeholder="请输入整单最终含税应付金额" />
-            </el-form-item>
+          <el-col v-if="formData.finalPayableAmount !== null" :span="24">
+            <TaxMoneyFields
+              v-model:tax-rate="formData.finalTaxRate"
+              :amount="formData.finalPayableAmount"
+              :locked="formData.finalTaxRateLocked"
+              :disabled="formLoading || submitLoading"
+              net-label="最终税后应付金额（元）"
+            >
+              <el-form-item label="最终含税应付金额（元）" prop="finalPayableAmount">
+                <el-input v-model="formData.finalPayableAmount" inputmode="decimal" :disabled="formLoading || submitLoading" />
+              </el-form-item>
+            </TaxMoneyFields>
           </el-col>
-          <el-col v-if="formData.finalPayableAmount === null" :span="12">
+          <el-col v-if="formData.finalPayableAmount === null" :sm="12" :xs="24">
             <el-form-item label="调整金额">
               <el-input v-model="formData.adjustmentAmount" placeholder="0.00" />
             </el-form-item>
           </el-col>
-          <el-col v-if="formData.finalPayableAmount === null" :span="12">
+          <el-col v-if="formData.finalPayableAmount === null" :sm="12" :xs="24">
             <el-form-item label="调整原因" prop="adjustmentReason">
               <el-input v-model="formData.adjustmentReason" placeholder="存在非零调整时必填" />
             </el-form-item>
@@ -279,12 +280,12 @@
       <div class="outsourcing-form-footer">
         <span>保存仅更新草稿，不会自动确认或生成结算台账。</span>
         <div><el-button :disabled="submitLoading" @click="formVisible = false">取消</el-button>
-        <el-button :loading="submitLoading" type="primary" @click="submitForm">保存草稿</el-button></div>
+        <el-button :disabled="formLoading || (formMode === 'update' && !formData.id)" :loading="submitLoading" type="primary" @click="submitForm">保存草稿</el-button></div>
       </div>
     </template>
   </Dialog>
 
-  <el-drawer v-model="detailVisible" class="outsourcing-detail-drawer" destroy-on-close size="920px">
+  <el-drawer v-model="detailVisible" class="outsourcing-detail-drawer" destroy-on-close size="min(920px, 100vw)">
     <template #header>
       <div class="outsourcing-drawer-title">
         <span>RECONCILIATION DETAIL</span>
@@ -302,9 +303,17 @@
         <ReconciliationPreview v-if="detailVisible && detail.virtualFlow && detail.status === 'DRAFT'" :key="detail.id" :reconciliation-id="detail.id" />
         <div class="outsourcing-detail__summary">
           <article><span>当前状态</span><strong>{{ getStatusMeta(detail.status).label }}</strong><small>对账业务状态</small></article>
-          <article><span>入账应付金额</span><strong>{{ detail.status === 'DRAFT' ? '待确认入账' : formatDecimalDisplay(detail.finalPayableAmount ?? detail.payableAmount) }}</strong><small>{{ detail.finalPayableAmount == null ? '按原结算规则计费' : '按整单最终含税应付金额结算' }}</small></article>
+          <article><span>入账应付金额</span><strong class="outsourcing-amount">{{ detail.status === 'DRAFT' ? '待确认入账' : formatTaxMoney(effectivePayable(detail), 2, true) }}</strong></article>
           <article><span>服务含税</span><strong>{{ formatDecimalDisplay(detail.serviceGrossAmount) }}</strong></article>
         </div>
+        <section v-if="detail.finalPayableAmount != null" class="outsourcing-detail__section">
+          <header><Icon icon="ep:money" :size="20" /><h3>最终应付价税明细</h3></header>
+          <el-descriptions :column="3" border>
+            <el-descriptions-item label="最终含税应付金额"><span class="outsourcing-amount">{{ formatTaxMoney(detail.finalPayableAmount) }}</span></el-descriptions-item>
+            <el-descriptions-item label="本单税率">{{ detail.finalTaxRate == null || detail.finalTaxRate === '' ? '—' : `${taxRateText(detail.finalTaxRate)}%` }}</el-descriptions-item>
+            <el-descriptions-item label="最终税后应付金额"><span class="outsourcing-amount">{{ formatTaxMoney(detail.finalNetPayableAmount) }}</span></el-descriptions-item>
+          </el-descriptions>
+        </section>
         <section class="outsourcing-detail__section">
           <header><Icon icon="ep:document" :size="20" /><h3>基础与金额信息</h3></header>
         <el-descriptions :column="3" border>
@@ -316,9 +325,9 @@
           <el-descriptions-item label="状态">{{
             getStatusMeta(detail.status).label
           }}</el-descriptions-item>
-          <el-descriptions-item label="服务含税">{{ formatDecimalDisplay(detail.serviceGrossAmount) }}</el-descriptions-item>
-          <el-descriptions-item label="服务未税">{{ formatDecimalDisplay(detail.serviceNetAmount) }}</el-descriptions-item>
-          <el-descriptions-item label="服务税额">{{ formatDecimalDisplay(detail.serviceTaxAmount) }}</el-descriptions-item>
+          <el-descriptions-item label="参考服务含税金额">{{ formatTaxMoney(detail.serviceGrossAmount) }}</el-descriptions-item>
+          <el-descriptions-item label="参考服务税后金额">{{ formatTaxMoney(detail.serviceNetAmount) }}</el-descriptions-item>
+          <el-descriptions-item label="参考服务税额">{{ formatTaxMoney(detail.serviceTaxAmount) }}</el-descriptions-item>
           <el-descriptions-item v-if="!detail.virtualFlow" label="公司损耗成本">{{
             detail.companyLossCost
           }}</el-descriptions-item>
@@ -326,8 +335,7 @@
             detail.vendorLossDeduction
           }}</el-descriptions-item>
           <el-descriptions-item v-if="detail.finalPayableAmount == null" label="调整金额">{{ formatDecimalDisplay(detail.adjustmentAmount) }}</el-descriptions-item>
-          <el-descriptions-item v-else label="最终含税应付金额">{{ formatDecimalDisplay(detail.finalPayableAmount) }}</el-descriptions-item>
-          <el-descriptions-item v-if="detail.finalPayableAmount == null || detail.status !== 'DRAFT'" label="应付金额">{{ formatDecimalDisplay(detail.finalPayableAmount ?? detail.payableAmount) }}</el-descriptions-item>
+          <el-descriptions-item v-if="detail.finalPayableAmount == null || detail.status !== 'DRAFT'" label="有效应付金额"><span class="outsourcing-amount">{{ formatTaxMoney(effectivePayable(detail), 8, detail.finalNetPayableAmount != null) }}</span></el-descriptions-item>
           <el-descriptions-item label="备注">{{ detail.remark || '-' }}</el-descriptions-item>
         </el-descriptions>
         </section>
@@ -387,11 +395,11 @@
           <el-table-column label="费用类型" min-width="150" prop="chargeType" :formatter="(row) => chargeTypeLabel(row.chargeType)" />
           <el-table-column label="结算口径" min-width="150" prop="settlementBasis" :formatter="(row) => settlementBasisLabel(row.settlementBasis)" />
           <el-table-column align="right" label="数量" prop="quantity" width="110" :formatter="(_row, _column, value) => formatQuantityDisplay(value)" />
-          <el-table-column align="right" label="含税单价" prop="taxIncludedUnitPrice" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
-          <el-table-column align="right" label="税率" prop="taxRate" width="90" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
-          <el-table-column align="right" label="含税金额" prop="grossAmount" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
-          <el-table-column align="right" label="未税金额" prop="netAmount" width="110" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
-          <el-table-column align="right" label="税额" prop="taxAmount" width="100" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
+          <el-table-column align="right" label="含税单价" prop="taxIncludedUnitPrice" min-width="150" show-overflow-tooltip :formatter="(_row, _column, value) => formatTaxMoney(value)" />
+          <el-table-column align="right" label="税率" prop="taxRate" min-width="120" show-overflow-tooltip :formatter="(_row, _column, value) => value == null || value === '' ? '—' : `${taxRateText(value)}%`" />
+          <el-table-column align="right" label="含税金额" prop="grossAmount" min-width="150" show-overflow-tooltip :formatter="(_row, _column, value) => formatTaxMoney(value)" />
+          <el-table-column align="right" label="税后金额" prop="netAmount" min-width="150" show-overflow-tooltip :formatter="(_row, _column, value) => formatTaxMoney(value)" />
+          <el-table-column align="right" label="税额" prop="taxAmount" min-width="150" show-overflow-tooltip :formatter="(_row, _column, value) => formatTaxMoney(value)" />
         </el-table>
         </div>
         </section>
@@ -456,7 +464,7 @@
         <el-table :data="detail.costLedgers || []" border empty-text="暂无成本台账" size="small">
           <el-table-column type="index" label="序号" width="70" />
           <el-table-column label="成本类型" prop="costType" min-width="160" :formatter="(row) => costTypeLabel(row.costType)" />
-          <el-table-column align="right" label="金额" prop="amount" width="120" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
+          <el-table-column align="right" label="金额" prop="amount" min-width="150" show-overflow-tooltip :formatter="(_row, _column, value) => formatTaxMoney(value)" />
           <el-table-column align="center" label="记录类型" width="110">
             <template #default="{ row }">{{ row.reverseFlag === true ? '冲销记录' : row.reverseFlag === false ? '原始记录' : '未知类型' }}</template>
           </el-table-column>
@@ -642,7 +650,9 @@
 .outsourcing-empty { display: flex; min-height: 210px; align-items: center; justify-content: center; flex-direction: column; gap: 7px; padding: 28px; text-align: center; } .outsourcing-empty > span { display: inline-flex; width: 52px; height: 52px; align-items: center; justify-content: center; border-radius: 50%; color: var(--ui-blue-600); background: var(--ui-canvas); } .outsourcing-empty p { margin: 0; color: var(--ui-text-secondary); font-size: 12px; }
 .outsourcing-pagination { display: flex; min-height: 68px; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 20px; border-top: 1px solid var(--ui-border); color: var(--ui-text-secondary); font-size: 12px; } .outsourcing-pagination :deep(.pagination-container) { margin: 0; }
 .outsourcing-form-intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 16px; padding: 4px 2px 14px; border-bottom: 1px solid var(--ui-border); } .outsourcing-form-intro strong { display: block; margin-top: 5px; color: var(--ui-navy-950); font-size: 18px; } .outsourcing-form-intro p { max-width: 520px; margin: 0; color: var(--ui-text-secondary); font-size: 12px; text-align: right; }
-.outsourcing-form { display: grid; gap: 16px; } .outsourcing-form__section, .outsourcing-detail__section { padding: 18px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); }
+.outsourcing-form-error { margin: 0 0 16px; color: var(--el-color-danger); overflow-wrap: anywhere; }
+.outsourcing-amount { overflow-wrap: anywhere; }
+.outsourcing-form { display: grid; gap: 16px; } .outsourcing-form__section, .outsourcing-detail__section { min-width: 0; padding: 18px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); }
 .outsourcing-form__section > header, .outsourcing-detail__section > header { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; } .outsourcing-form__section > header > span, .outsourcing-form__section-heading > div > span { display: inline-flex; width: 30px; height: 30px; flex: 0 0 30px; align-items: center; justify-content: center; border-radius: 50%; color: var(--ui-gold-700); background: var(--ui-gold-050); font-family: 'DIN Alternate', sans-serif; font-size: 12px; font-weight: 700; }
 .outsourcing-form__section h3, .outsourcing-detail__section h3 { margin: 0; color: var(--ui-navy-900); font-size: 15px; } .outsourcing-form__section header p, .outsourcing-form__section-heading p { margin: 4px 0 0; color: var(--ui-text-secondary); font-size: 12px; }
 .outsourcing-form__section--table { padding-right: 0; padding-left: 0; } .outsourcing-form__section--table > .outsourcing-form__section-heading { padding: 0 18px; } .outsourcing-form__section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; } .outsourcing-form__section-heading > div { display: flex; align-items: flex-start; gap: 12px; }
@@ -676,10 +686,13 @@ import ReconciliationOrderSelect from './ReconciliationOrderSelect.vue'
 import ReconciliationOrderContext from './ReconciliationOrderContext.vue'
 import ReconciliationPreview from './ReconciliationPreview.vue'
 import ReconciliationReceiptTrace from './ReconciliationReceiptTrace.vue'
+import TaxMoneyFields from '@/views/project/shared/TaxMoneyFields.vue'
+import { formatTaxMoney, isTaxRateLocked, taxRateError, taxRateText } from '@/views/project/shared/taxMoney'
 
 import { normalizeOutsourcingRemark } from '../shared/remark'
 import {
   createRequestIdScope,
+  effectivePayable,
   getReconciliationActions,
   normalizeActionReason,
   validateReconciliationQuantity
@@ -706,6 +719,8 @@ interface ReconciliationFormData {
   orderNo: string
   requestId: string
   finalPayableAmount: string | null
+  finalTaxRate: string
+  finalTaxRateLocked: boolean
   adjustmentAmount: string
   adjustmentReason: string
   losses: ReconciliationLossFormData[]
@@ -826,6 +841,7 @@ const createRequestId = () => {
 const draftRequestIds = createRequestIdScope(createRequestId)
 const actionRequestIds = createRequestIdScope(createRequestId)
 const createFormData = (): ReconciliationFormData => ({
+  id: undefined,
   reconciliationNo: '',
   projectId: '',
   projectName: '',
@@ -833,6 +849,8 @@ const createFormData = (): ReconciliationFormData => ({
   orderNo: '',
   requestId: '',
   finalPayableAmount: '',
+  finalTaxRate: '0',
+  finalTaxRateLocked: false,
   adjustmentAmount: '0.00',
   adjustmentReason: '',
   losses: [],
@@ -926,6 +944,8 @@ const openUpdate = async (row: ProjectOutsourcingReconciliationVO) => {
       orderId: normalizePositiveLong(data.orderId, '外协订单'),
       orderNo: data.orderNo || '单号不可用',
       finalPayableAmount: data.finalPayableAmount == null ? null : String(data.finalPayableAmount),
+      finalTaxRate: taxRateText(data.finalTaxRate),
+      finalTaxRateLocked: isTaxRateLocked(data.finalTaxRate),
       adjustmentAmount: data.adjustmentAmount || '0.00',
       adjustmentReason:
         data.charges?.find((item) => item.chargeType === 'OTHER_ADJUSTMENT')?.remark || '',
@@ -969,6 +989,8 @@ const validateFormData = async () => {
     if (!/^\d{1,16}(?:\.\d{1,2})?$/.test(formData.finalPayableAmount)) {
       throw new Error('最终含税应付金额须为非负数，最多 16 位整数和 2 位小数')
     }
+    const rateError = taxRateError(formData.finalTaxRate)
+    if (rateError) throw new Error(rateError)
   } else {
     formData.adjustmentAmount = formData.adjustmentAmount.trim() || '0.00'
     if (!/^[+-]?\d+(?:\.\d{1,2})?$/.test(formData.adjustmentAmount)) {
@@ -982,6 +1004,7 @@ const validateFormData = async () => {
 }
 
 const submitForm = async () => {
+  if (formLoading.value || submitLoading.value || (formMode.value === 'update' && !formData.id)) return
   formErrorMessage.value = ''
   try {
     await validateFormData()
@@ -997,6 +1020,7 @@ const submitForm = async () => {
       losses: formData.losses.length ? formData.losses : undefined
     }
     const finalPayableAmount = formData.finalPayableAmount
+    const finalTaxRate = formData.finalTaxRate.trim() || '0'
     if (formMode.value === 'create') {
       if (finalPayableAmount == null) throw new Error('请输入最终含税应付金额')
       await ProjectOutsourcingReconciliationApi.createReconciliation({
@@ -1004,6 +1028,7 @@ const submitForm = async () => {
         orderId: formData.orderId,
         remark: formData.remark,
         finalPayableAmount,
+        finalTaxRate,
         ...common
       })
     } else {
@@ -1015,7 +1040,7 @@ const submitForm = async () => {
         ...(finalPayableAmount == null ? {
           adjustmentAmount: formData.adjustmentAmount,
           adjustmentReason: formData.adjustmentReason || undefined
-        } : { finalPayableAmount })
+        } : { finalPayableAmount, finalTaxRate })
       })
     }
     message.success('对账草稿已保存')

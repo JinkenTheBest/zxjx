@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.project.service.material;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.*;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
 import cn.iocoder.yudao.module.project.dal.dataobject.warehouse.ProjectWarehouseDO;
 import java.math.BigDecimal;
@@ -10,7 +11,7 @@ import java.util.function.Function;
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
 
 /** 已记账行的完整性核验，不依据当前剩余数量或已修订价格重新分配。 */
-final class ProjectStockFifoFacts {
+public final class ProjectStockFifoFacts {
     private ProjectStockFifoFacts() { }
 
     static String key(ProjectStockFifoReqDTO request, Long itemId, int index) {
@@ -58,16 +59,19 @@ final class ProjectStockFifoFacts {
             BigDecimal product = unknown ? null : c.getQty().multiply(c.getUnitPrice());
             require(nullableDecimalEquals(product, c.getAmount()) && decimalEquals(c.getQty().negate(), ledger.getChangeQty())
                     && nullableDecimalEquals(c.getUnitPrice(), ledger.getUnitPrice()) && nullableDecimalEquals(product, ledger.getAmount())
+                    && taxMatches(c, ledger)
                     && "out".equals(ledger.getDirection()) && !Boolean.TRUE.equals(ledger.getReverseFlag())
                     && ledger.getReverseSourceId() == null
                     && key(request, line.getBizItemId(), i).equals(ledger.getIdempotencyKey())
                     && ledger.getCreator() != null && ledger.getCreator().matches("[1-9][0-9]*")
                     && ledger.getCreator().equals(c.getCreator()), "耗用与库存流水记录不一致或精度不足");
             qty = qty.add(c.getQty());
-            amount = amount == null || product == null ? null : amount.add(product);
+            BigDecimal effective = c.getNetAmount() == null ? product : c.getNetAmount();
+            amount = amount == null || effective == null ? null : amount.add(effective);
             allocations.add(ProjectStockFifoResultDTO.Allocation.builder().batchId(c.getBatchId())
                     .stockLedgerId(c.getStockLedgerId()).qty(c.getQty()).unitPrice(c.getUnitPrice())
-                    .amount(c.getAmount()).priceVersion(c.getPriceVersion()).build());
+                    .amount(c.getAmount()).taxRate(c.getTaxRate()).netUnitPrice(c.getNetUnitPrice()).netAmount(c.getNetAmount())
+                    .priceVersion(c.getPriceVersion()).build());
         }
         require(decimalEquals(qty, line.getQty()), "重复业务行的数量不一致");
         return ProjectStockFifoResultDTO.Line.builder().bizItemId(line.getBizItemId())
@@ -79,6 +83,13 @@ final class ProjectStockFifoFacts {
                 && ProjectStockBatchDO.SOURCE_STOCK_INITIALIZATION.equals(batch.getSourceType())
                 && batch.getOriginalUnitPrice() == null && batch.getEffectiveUnitPrice() == null
                 && Integer.valueOf(0).equals(batch.getPriceVersion());
+    }
+    public static boolean taxMatches(ProjectStockBatchConsumptionDO use, ProjectStockLedgerDO ledger) {
+        return nullableDecimalEquals(use.getTaxRate(), ledger.getTaxRate())
+                && nullableDecimalEquals(use.getNetUnitPrice(), ledger.getNetUnitPrice())
+                && nullableDecimalEquals(use.getNetUnitPrice(), ProjectTaxMoney.net(use.getUnitPrice(), use.getTaxRate()))
+                && nullableDecimalEquals(use.getNetAmount(), ledger.getNetAmount())
+                && nullableDecimalEquals(use.getNetAmount(), use.getNetUnitPrice() == null ? null : use.getQty().multiply(use.getNetUnitPrice()));
     }
     static boolean nullableDecimalEquals(BigDecimal first, BigDecimal second) {
         return first == null ? second == null : decimalEquals(first, second);

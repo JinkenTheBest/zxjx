@@ -38,6 +38,10 @@ public class ProjectMobileCostApplyCreateReqVO {
     @JsonDeserialize(using = ProjectMobileFixedDecimalDeserializer.class)
     private BigDecimal amount;
 
+    @Schema(description = "费用税率（百分数）", example = "13")
+    @JsonDeserialize(using = ProjectMobileFixedDecimalDeserializer.class)
+    private BigDecimal taxRate;
+
     @Schema(description = "Occurrence date", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "Occurrence date cannot be empty")
     private LocalDate occurDate;

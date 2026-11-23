@@ -62,15 +62,15 @@ class ProjectStockCostImpactPreviewServiceTest {
         when(mapper.affected(166L,7L)).thenReturn(Arrays.asList(a,b,company));when(query.batch(166L,8L)).thenReturn(batch(8L,"10"));
         requisition(14L,20L,"215.83",a,b,other);requisition(15L,null,"39.17",company);
         ImpactPreview p=service.preview(166L,adjustment,target);assertEquals(2,p.getImpacts().size());Impact project=p.getImpacts().get(0),co=p.getImpacts().get(1);
-        assertEquals("5",project.getConsumedQty());assertEquals("215.83",project.getBeforeAmount());assertEquals("240.80",project.getAfterAmount());assertEquals("24.97",project.getDifferenceAmount());assertEquals("2024-12-01",project.getOccurDate());assertEquals("已结束项目",project.getProjectName());
-        assertEquals("company",co.getOwnerType());assertEquals("2025-01-02",co.getOccurDate());assertEquals("44.16",co.getAfterAmount());assertNull(project.getId());assertNull(project.getOperateTime());
+        assertEquals("5",project.getConsumedQty());assertEquals("215.83",project.getBeforeAmount());assertEquals("240.79874485",project.getAfterAmount());assertEquals("24.96874485",project.getDifferenceAmount());assertEquals("2024-12-01",project.getOccurDate());assertEquals("已结束项目",project.getProjectName());
+        assertEquals("company",co.getOwnerType());assertEquals("2025-01-02",co.getOccurDate());assertEquals("44.15974897",co.getAfterAmount());assertNull(project.getId());assertNull(project.getOperateTime());
         verify(costs).readMaterialRequisition(166L,14L);verify(companies).readMaterialRequisition(166L,15L);verifyNoMoreInteractions(costs,companies);
         verify(fifo,times(2)).readDocumentConsumptions(eq(166L),eq("material_requisition"),anyLong());verify(fifo,times(2)).readDocumentLedgers(eq(166L),eq("material_requisition"),anyLong());verifyNoMoreInteractions(fifo);
     }
     @Test void roundsOnlyAfterSummingWholeDocumentAndSupportsDecrease(){
         target.setEffectiveUnitPrice(new BigDecimal("0.33333333"));adjustment.setTargetUnitPrice(new BigDecimal("0.11111111"));
         ProjectStockBatchConsumptionDO a=allocation(1L,14L,7L,"1"),b=allocation(2L,14L,7L,"1"),c=allocation(3L,14L,7L,"1");when(mapper.affected(166L,7L)).thenReturn(Arrays.asList(a,b,c));requisition(14L,null,"1.00",a,b,c);
-        Impact row=service.preview(166L,adjustment,target).getImpacts().get(0);assertEquals("0.99999999",row.getBeforeCalculationAmount());assertEquals("0.33",row.getAfterAmount());assertEquals("-0.67",row.getDifferenceAmount());
+        Impact row=service.preview(166L,adjustment,target).getImpacts().get(0);assertEquals("0.99999999",row.getBeforeCalculationAmount());assertEquals("0.33333333",row.getAfterAmount());assertEquals("-0.66666667",row.getDifferenceAmount());
     }
     @Test void completeThreeBatchBreakdownHighlightsOnlyAdjustedBatchAndMatchesQuantity(){
         target.setEffectiveUnitPrice(new BigDecimal("89.15647982"));adjustment.setTargetUnitPrice(new BigDecimal("30.12345678"));
@@ -78,14 +78,14 @@ class ProjectStockCostImpactPreviewServiceTest {
         when(mapper.affected(166L,7L)).thenReturn(Collections.singletonList(changed));when(query.batch(166L,8L)).thenReturn(batch(8L,"100"));when(query.batch(166L,9L)).thenReturn(batch(9L,"20.8"));
         requisition(14L,20L,"488.27",first,changed,last);
         Impact value=service.preview(166L,adjustment,target).getImpacts().get(0);
-        assertEquals("488.27",value.getBeforeAmount());assertEquals("311.17",value.getAfterAmount());assertEquals(3,value.getBatches().size());
-        ImpactBatch row=value.getBatches().get(1);assertTrue(row.isAdjusted());assertEquals("3",row.getConsumedQty());assertEquals("267.47",row.getBeforeAmount());assertEquals("90.37",row.getAfterAmount());assertEquals("-177.10",row.getDifferenceAmount());
-        for(int index:new int[]{0,2}){row=value.getBatches().get(index);assertFalse(row.isAdjusted());assertEquals(row.getBeforeUnitPrice(),row.getAfterUnitPrice());assertEquals(row.getBeforeAmount(),row.getAfterAmount());assertEquals("0.00",row.getDifferenceAmount());}
+        assertEquals("488.27",value.getBeforeAmount());assertEquals("311.17037034",value.getAfterAmount());assertEquals(3,value.getBatches().size());
+        ImpactBatch row=value.getBatches().get(1);assertTrue(row.isAdjusted());assertEquals("3",row.getConsumedQty());assertEquals("267.46943946",row.getBeforeAmount());assertEquals("90.37037034",row.getAfterAmount());assertEquals("-177.09906912",row.getDifferenceAmount());
+        for(int index:new int[]{0,2}){row=value.getBatches().get(index);assertFalse(row.isAdjusted());assertEquals(row.getBeforeUnitPrice(),row.getAfterUnitPrice());assertEquals(row.getBeforeAmount(),row.getAfterAmount());assertEquals("0.00000000",row.getDifferenceAmount());}
     }
     @Test void repeatedConsumptionOfSameBatchIsGroupedWithoutLosingAmount(){
         allProjectAndCompanyDocumentsIncludeHistoricalDatesAndLeaveOtherBatchesUnchanged();
         Impact value=service.preview(166L,adjustment,target).getImpacts().get(0);
-        assertEquals(2,value.getBatches().size());assertEquals("5",value.getBatches().get(0).getConsumedQty());assertEquals("195.83",value.getBatches().get(0).getBeforeAmount());
+        assertEquals(2,value.getBatches().size());assertEquals("5",value.getBatches().get(0).getConsumedQty());assertEquals("195.82749240",value.getBatches().get(0).getBeforeAmount());
     }
     @Test void postedBreakdownUsesHistoricalPricesNotLaterChangesAndKeepsSavedTotals(){
         ProjectStockBatchConsumptionDO changed=allocation(1L,14L,7L,"5"),other=allocation(2L,14L,8L,"2");
@@ -93,14 +93,14 @@ class ProjectStockCostImpactPreviewServiceTest {
         requisition(14L,20L,"215.83",changed,other);Impact value=service.preview(166L,adjustment,target).getImpacts().get(0);
         adjustment.setFinanceTime(java.time.LocalDateTime.of(2026,11,6,13,0));adjustment.setBeforeUnitPrice(target.getEffectiveUnitPrice());
         target.setOriginalUnitPrice(target.getEffectiveUnitPrice());target.setEffectiveUnitPrice(adjustment.getTargetUnitPrice());target.setPriceVersion(1);
-        ProjectStockBatchPriceRevisionDO own=ProjectStockBatchPriceRevisionDO.builder().batchId(7L).version(1).beforeUnitPrice(adjustment.getBeforeUnitPrice()).afterUnitPrice(adjustment.getTargetUnitPrice()).costAdjustmentId(adjustment.getId()).build();own.setCreateTime(adjustment.getFinanceTime());
+        ProjectStockBatchPriceRevisionDO own=ProjectStockBatchPriceRevisionDO.builder().id(2L).batchId(7L).version(1).beforeUnitPrice(adjustment.getBeforeUnitPrice()).afterUnitPrice(adjustment.getTargetUnitPrice()).costAdjustmentId(adjustment.getId()).build();own.setCreateTime(adjustment.getFinanceTime());
         when(revisions.selectByBatchId(166L,7L)).thenReturn(Collections.singletonList(own));
         second.setOriginalUnitPrice(new BigDecimal("5"));second.setEffectiveUnitPrice(new BigDecimal("99"));second.setPriceVersion(2);
-        ProjectStockBatchPriceRevisionDO earlier=ProjectStockBatchPriceRevisionDO.builder().batchId(8L).version(1).beforeUnitPrice(new BigDecimal("5")).afterUnitPrice(new BigDecimal("10")).build();earlier.setCreateTime(adjustment.getFinanceTime().minusDays(1));
-        ProjectStockBatchPriceRevisionDO later=ProjectStockBatchPriceRevisionDO.builder().batchId(8L).version(2).beforeUnitPrice(new BigDecimal("10")).afterUnitPrice(new BigDecimal("99")).build();later.setCreateTime(adjustment.getFinanceTime().plusDays(1));
+        ProjectStockBatchPriceRevisionDO earlier=ProjectStockBatchPriceRevisionDO.builder().id(1L).batchId(8L).version(1).beforeUnitPrice(new BigDecimal("5")).afterUnitPrice(new BigDecimal("10")).build();earlier.setCreateTime(adjustment.getFinanceTime().minusDays(1));
+        ProjectStockBatchPriceRevisionDO later=ProjectStockBatchPriceRevisionDO.builder().id(3L).batchId(8L).version(2).beforeUnitPrice(new BigDecimal("10")).afterUnitPrice(new BigDecimal("99")).build();later.setCreateTime(adjustment.getFinanceTime().plusDays(1));
         when(revisions.selectByBatchId(166L,8L)).thenReturn(Arrays.asList(earlier,later));when(query.batch(166L,7L)).thenReturn(target);
         batchQuery.posted(166L,adjustment,value);assertNull(value.getBatchDetailsError());assertEquals("10",value.getBatches().get(1).getBeforeUnitPrice());assertEquals("215.83",value.getBeforeAmount());assertEquals("39.16549848",value.getBatches().get(0).getBeforeUnitPrice());assertEquals("44.15974897",value.getBatches().get(0).getAfterUnitPrice());
-        later.setCreateTime(adjustment.getFinanceTime());batchQuery.posted(166L,adjustment,value);assertTrue(value.getBatchDetailsError().contains("同秒"));assertTrue(value.getBatches().isEmpty());assertEquals("215.83",value.getBeforeAmount());
+        later.setCreateTime(adjustment.getFinanceTime());batchQuery.posted(166L,adjustment,value);assertNull(value.getBatchDetailsError());assertEquals("10",value.getBatches().get(1).getBeforeUnitPrice());assertEquals("215.83",value.getBeforeAmount());
         later.setCreateTime(adjustment.getFinanceTime().plusDays(1));second.setPriceVersion(3);batchQuery.posted(166L,adjustment,value);assertTrue(value.getBatchDetailsError().contains("版本"));
     }
     void single(){ProjectStockBatchConsumptionDO a=allocation(1L,14L,7L,"5");when(mapper.affected(166L,7L)).thenReturn(Collections.singletonList(a));requisition(14L,20L,"195.83",a);}

@@ -164,7 +164,7 @@ public interface ErrorCodeConstants {
     ErrorCode PLAN_APPROVAL_REASON_REQUIRED = new ErrorCode(1_050_400_704, "计划审批操作原因不能为空");
     ErrorCode PLAN_APPROVAL_REASON_TOO_LONG = new ErrorCode(1_050_400_705, "计划审批操作原因不能超过 500 个字符");
     ErrorCode PLAN_APPROVAL_NODE_ALREADY_PROCESSED = new ErrorCode(1_050_400_706, "计划审批已经过审批节点，不能撤回或取消");
-    ErrorCode PLAN_APPROVAL_TYPE_INVALID = new ErrorCode(1_050_400_707, "计划类型必须为费用、领料或外协");
+    ErrorCode PLAN_APPROVAL_TYPE_INVALID = new ErrorCode(1_050_400_707, "计划审批创建失败：普通计划仅支持新增外协计划");
     ErrorCode ATTACHMENT_RECORD_NOT_EXISTS = new ErrorCode(1_050_400_800, "附件记录不存在");
     ErrorCode ATTACHMENT_OBJECT_INVALID = new ErrorCode(1_050_400_801, "附件关联对象不正确");
     ErrorCode ATTACHMENT_BIZ_RECORD_NOT_EXISTS = new ErrorCode(1_050_400_802, "附件关联业务记录不存在");

@@ -126,7 +126,7 @@ final class ProjectDashboardReworkAssembler {
 
     private BigDecimal sumReworkCost(List<ProjectReworkRecordDO> reworks) {
         return reworks.stream()
-                .map(ProjectReworkRecordDO::getCostAmount)
+                .map(ProjectReworkRecordDO::getEffectiveCostAmount)
                 .map(ProjectDashboardCommon::defaultDecimal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
@@ -194,7 +194,7 @@ final class ProjectDashboardReworkAssembler {
         }
         Map<String, StatusAggregate> aggregateMap = new HashMap<>();
         reworks.forEach(rework -> aggregateMap.computeIfAbsent(rework.getStatus(), ignored -> new StatusAggregate())
-                .add(ProjectDashboardCommon.defaultDecimal(rework.getCostAmount())));
+                .add(ProjectDashboardCommon.defaultDecimal(rework.getEffectiveCostAmount())));
         List<Map.Entry<String, StatusAggregate>> entries = new ArrayList<>(aggregateMap.entrySet());
         entries.sort(Comparator.<Map.Entry<String, StatusAggregate>>comparingInt(
                         entry -> STATUS_RANKS.getOrDefault(entry.getKey(), Integer.MAX_VALUE))
@@ -224,7 +224,7 @@ final class ProjectDashboardReworkAssembler {
         void addRework(ProjectReworkRecordDO rework) {
             reworkRecordCount++;
             maxRoundNo = Math.max(maxRoundNo, rework.getRoundNo() == null ? 0 : rework.getRoundNo());
-            reworkCostAmount = reworkCostAmount.add(ProjectDashboardCommon.defaultDecimal(rework.getCostAmount()));
+            reworkCostAmount = reworkCostAmount.add(ProjectDashboardCommon.defaultDecimal(rework.getEffectiveCostAmount()));
             if (latestRework == null || compareSequence(rework, latestRework) > 0) {
                 latestRework = rework;
             }

@@ -84,12 +84,39 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
         List<ProjectListColumnDefDO> outputColumns = groupBy.isEmpty() || detailReport ? visibleColumns
                 : resolveGroupedColumns(visibleColumns, groupBy);
 
-        ProjectReportExportResult exportResult = projectReportExportService.exportReport(
-                new ProjectReportExportReqVO().setReportCode(reqVO.getReportCode()).setAsOfDate(reqVO.getAsOfDate())
-                        .setProjectId(reqVO.getProjectId())
-                        .setStartMonth(reqVO.getStartMonth()).setEndMonth(reqVO.getEndMonth()));
+        String reportCode = ProjectReportReceiptClosure.normalizeCode(reqVO.getReportCode());
+        List<ProjectReportQueryReqVO.FilterReqVO> filters = emptyIfNull(reqVO.getFilters());
+        ProjectReportExportReqVO exportReq = new ProjectReportExportReqVO().setReportCode(reqVO.getReportCode())
+                .setAsOfDate(reqVO.getAsOfDate()).setProjectId(reqVO.getProjectId())
+                .setStartMonth(reqVO.getStartMonth()).setEndMonth(reqVO.getEndMonth());
+        List<ProjectReportQueryReqVO.FilterReqVO> materialFilters = "material".equals(reportCode)
+                ? filters.stream().filter(filter -> isMaterialDetailFilter(filter.getFieldCode())).collect(Collectors.toList())
+                : Collections.emptyList();
+        ProjectReportExportResult exportResult;
+        if (materialFilters.isEmpty()) {
+            exportResult = projectReportExportService.exportReport(exportReq);
+        } else {
+            exportResult = projectReportExportService.exportMaterialReport(exportReq, (project, material) -> {
+                Map<String, Object> attributes = new HashMap<>();
+                attributes.put("material_code", material == null ? null : material.getMaterialCode());
+                attributes.put("material_name", material == null ? null : material.getMaterialName());
+                ProjectReportExportRowRespVO row = new ProjectReportExportRowRespVO()
+                        .setProjectCode(project == null ? null : project.getProjectCode())
+                        .setProjectName(project == null ? null : project.getProjectName())
+                        .setAttributes(attributes);
+                return materialFilters.stream().allMatch(filter -> value(row, filter.getFieldCode()) != null
+                        && matches(row, filter));
+            });
+            filters = filters.stream().filter(filter -> !isMaterialDetailFilter(filter.getFieldCode()))
+                    .collect(Collectors.toList());
+        }
         List<ProjectReportExportRowRespVO> rows = new ArrayList<>(emptyIfNull(exportResult.getRows()));
-        rows = applyFilters(rows, reqVO.getFilters());
+        if ("expense".equals(reportCode) && filters.stream()
+                .anyMatch(filter -> "cost_type".equals(canonicalField(filter.getFieldCode())))) {
+            // 按项目聚合的行没有费用类型，不能参与费用类型的等值或不等值比较。
+            rows.removeIf(row -> !"费用类型".equals(row.getDimension()));
+        }
+        rows = applyFilters(rows, filters);
 
         boolean includeItemDimensions = "cost_structure".equals(reqVO.getReportCode().trim()
                 .toLowerCase(Locale.ROOT).replace('-', '_'));
@@ -119,13 +146,24 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
                 .setColumns(outputColumns.stream().map(column -> toColumnRespVO(column, reqVO.getReportCode())).collect(Collectors.toList()))
                 .setRows(projectedRows)
                 .setTotal((long) projectedRows.size());
-        projectReportPresentationRegistry.decorate(reqVO.getReportCode(), response, rows, !groupBy.isEmpty());
+        List<ProjectReportExportRowRespVO> presentationRows = rows;
+        if ("project_progress".equals(reportCode) && filters.stream().anyMatch(filter ->
+                ProjectReportProgressDistribution.DETAIL_FIELDS.contains(canonicalField(filter.getFieldCode())))) {
+            presentationRows = ProjectReportProgressDistribution.rebuild(rows);
+        }
+        projectReportPresentationRegistry.decorate(reqVO.getReportCode(), response, presentationRows, !groupBy.isEmpty());
         return response;
     }
 
     private boolean isDetailReport(String reportCode) {
         String code = reportCode.trim().toLowerCase(Locale.ROOT).replace('-', '_');
         return "work_hours".equals(code) || "capacity_stats".equals(code) || "monthly_cutoff".equals(code);
+    }
+
+    private boolean isMaterialDetailFilter(String fieldCode) {
+        String field = canonicalField(fieldCode);
+        return "project_code".equals(field) || "project_name".equals(field)
+                || "material_code".equals(field) || "material_name".equals(field);
     }
 
     private ProjectListViewDefDO validateReportDef(String reportCode) {
@@ -413,7 +451,7 @@ public class ProjectReportQueryServiceImpl implements ProjectReportQueryService 
         }
     }
 
-    private List<ProjectReportExportRowRespVO> emptyIfNull(List<ProjectReportExportRowRespVO> rows) {
+    private <T> List<T> emptyIfNull(List<T> rows) {
         return rows == null ? Collections.emptyList() : rows;
     }
 

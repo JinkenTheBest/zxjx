@@ -40,6 +40,8 @@ public class ProjectOutsourcingReconciliationUpdateReqVO {
     @Digits(integer = 16, fraction = 2, message = "外协对账：最终含税应付最多两位小数，整数最多16位")
     private BigDecimal finalPayableAmount;
 
+    private BigDecimal finalTaxRate;
+
     @JsonIgnore
     @AssertTrue(message = "Remark cannot exceed 500 code points")
     public boolean isRemarkCodePointLengthValid() {

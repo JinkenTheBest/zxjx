@@ -7,6 +7,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ProjectCostLedgerVO } from '@/api/project/costLedger'
+import { normalizePositiveLong } from '@/api/project/productOutbound'
 import { checkPermi } from '@/utils/permission'
 import { formatDisplayDate } from '@/utils/dateDisplay'
 import { formatBusinessName } from '@/views/project/shared/businessDisplay'
@@ -20,6 +21,10 @@ const label = computed(() => {
   return formatBusinessName(props.row.sourceNo || props.row.sourceDescription, props.row.sourceId)
 })
 const destination = computed(() => {
+  if (props.row.sourceType === 'cost_apply' && checkPermi(['project:cost-apply:query'])) {
+    const id = normalizePositiveLong(props.row.sourceDocumentId ?? props.row.sourceId)
+    return id ? { path: '/project/cost-apply', query: { sourceCostApplyId: id } } : undefined
+  }
   if (props.row.sourceType === 'repair_labor' && props.row.projectId && checkPermi(['project:repair-labor:create']))
     return { path: '/project/repair-labor', query: { sourceProjectId: String(props.row.projectId) } }
   const id = props.row.sourceDocumentId

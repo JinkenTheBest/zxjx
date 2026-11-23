@@ -223,7 +223,9 @@ const expandedRowKeys = ref<number[]>([])
 const getList = async () => {
   loading.value = true
   try {
-    const data = filterBusinessMenuRecords(await MenuApi.getMenuList({}))
+    const data = filterBusinessMenuRecords(await MenuApi.getMenuList({}), {
+      includeEmptyBusinessRoots: true
+    })
     const filteredData = filterBusinessMenuRecordsByQuery(data, queryParams)
     list.value = handleTree(filteredData)
   } finally {

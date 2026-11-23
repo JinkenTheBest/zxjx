@@ -9,6 +9,7 @@ import BusinessState from '@/components/BusinessState.vue'
 import FloatingAction from '@/components/FloatingAction.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { eventValue, formatDate, formatNumber } from '@/domain/businessDisplay'
+import { effectiveAmount, formatTaxTotal } from '@/domain/taxAmount'
 import { navigateTo } from '@/platform/navigation'
 import { requireSession } from '@/platform/pageAccess'
 import { decidePermission } from '@/platform/permissions'
@@ -65,8 +66,8 @@ onUnload(() => { disposed = true; generation++ })
     <view v-else class="record-list">
       <view v-for="item in rows" :key="item.id" class="business-card zx-card">
         <view class="business-card__head"><view class="business-card__copy"><text class="business-card__title">{{ formatMonthlyMonth(item.expenseMonth) }} · {{ monthlyExpenseTypeLabel(item.expenseType) }}</text></view><text class="business-status">{{ monthlyExpenseStatusLabel(item.status) }}</text></view>
-        <view class="amount-row"><text>本笔金额（元）</text><text class="data-value" data-field="totalAmount">{{ formatNumber(item.totalAmount) }}</text></view>
-        <view class="monthly-total"><text>同月同类型已确认合计</text><text>{{ formatNumber(item.monthlyTotalAmount) }} 元</text></view>
+        <view class="amount-row"><text>本笔金额（元）</text><text class="data-value" data-field="totalAmount">{{ formatNumber(effectiveAmount(item.totalAmount, item.netTotalAmount)) }}</text></view>
+        <view class="monthly-total"><text>同月同类型已确认合计</text><text>{{ formatTaxTotal(item.monthlyTotalAmount) }} 元</text></view>
         <view class="record-meta"><text>录入人 · {{ item.creatorName || '—' }}</text><text>{{ formatDate(item.createTime, true) }}</text></view>
         <view class="business-actions"><button data-action="detail" @click="open(item.id)">查看详情</button></view>
       </view>

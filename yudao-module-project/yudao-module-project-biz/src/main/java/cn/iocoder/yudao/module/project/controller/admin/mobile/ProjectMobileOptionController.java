@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.project.controller.admin.mobile;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.project.controller.admin.mobile.vo.ProjectMobileOptionRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.project.vo.ProjectBasePageReqVO;
@@ -37,6 +38,8 @@ public class ProjectMobileOptionController {
 
     @Resource
     private ProjectMyWorkReportProjectQuery myWorkReportProjectQuery;
+    @Resource
+    private PermissionCommonApi permissionApi;
 
     @GetMapping("/my-report-page")
     @Operation(summary = "获得本人可见报工关联的项目选择项")
@@ -50,7 +53,12 @@ public class ProjectMobileOptionController {
     @Operation(summary = "获得本人可见工序关联的项目选择项")
     public CommonResult<PageResult<ProjectMobileOptionRespVO>> getMyProcessProjectOptionPage(
             @Valid ProjectBasePageReqVO pageReqVO) {
-        PageResult<ProjectBaseDO> pageResult = myProcessProjectQuery.getProjectPage(getLoginUserId(), pageReqVO);
+        Long userId = getLoginUserId();
+        PageResult<ProjectBaseDO> pageResult =
+                permissionApi.hasAnyRoles(userId, "tenant_admin", "super_admin")
+                        && permissionApi.hasAnyPermissions(userId, "project:work-report:query")
+                        ? projectOptionQuery.getProjectPage(userId, pageReqVO)
+                        : myProcessProjectQuery.getProjectPage(userId, pageReqVO);
         return success(BeanUtils.toBean(pageResult, ProjectMobileOptionRespVO.class));
     }
 

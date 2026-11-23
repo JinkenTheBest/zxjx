@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.project.controller.admin.mobile;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.project.controller.admin.cost.vo.ProjectCostApplyRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.mobile.vo.ProjectMobileCostApplyCreateReqVO;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -27,13 +28,30 @@ class ProjectMobileCostApplyRequestContractTest {
     void jsonStringsBindExactLongAndBigDecimalValues() throws Exception {
         ProjectMobileCostApplyCreateReqVO request = OBJECT_MAPPER.readValue(
                 "{\"applyNo\":\"FE-P2-001\",\"projectId\":\"9007199254740993\","
-                        + "\"costType\":\"transport\",\"amount\":\"0.10\","
+                        + "\"costType\":\"transport\",\"amount\":\"0.10\",\"taxRate\":\"0.00000001\","
                         + "\"occurDate\":\"2026-08-13\"}", ProjectMobileCostApplyCreateReqVO.class);
 
         assertEquals(9007199254740993L, request.getProjectId());
         assertEquals(new BigDecimal("0.10"), request.getAmount());
+        assertEquals(new BigDecimal("0.00000001"), request.getTaxRate());
         assertEquals(2, request.getAmount().scale());
         assertFalse(VALIDATOR.validate(request).stream().anyMatch(this::isProjectOrAmountViolation));
+    }
+
+    @Test
+    void responseWritesAnEffectiveZeroAsAPlainDecimalAndPreservesGrossAmount() throws Exception {
+        ProjectCostApplyRespVO response = new ProjectCostApplyRespVO();
+        response.setAmount(new BigDecimal("0.01"));
+        response.setTaxRate(new BigDecimal("13"));
+        response.setNetAmount(new BigDecimal("0.00000000"));
+
+        com.fasterxml.jackson.databind.JsonNode tree = OBJECT_MAPPER.readTree(
+                OBJECT_MAPPER.writeValueAsString(response));
+
+        assertEquals("0.01", tree.get("amount").textValue());
+        assertEquals("13", tree.get("taxRate").textValue());
+        assertEquals("0.00000000", tree.get("netAmount").textValue());
+        assertEquals("0.00000000", tree.get("effectiveAmount").textValue());
     }
 
     @Test

@@ -97,6 +97,12 @@ public class ProjectProductInboundSaveReqVO {
         @Digits(integer = 16, fraction = 8, message = "验收入库单价最多16位整数和8位小数")
         private BigDecimal unitPrice;
 
+        @Schema(description = "税率，百分数")
+        private BigDecimal taxRate;
+
+        @Schema(description = "本次选择物料档案参考价税，服务端读取来源快照")
+        private Boolean referencePriceSelected;
+
         @Schema(description = "Remark")
         private String remark;
 

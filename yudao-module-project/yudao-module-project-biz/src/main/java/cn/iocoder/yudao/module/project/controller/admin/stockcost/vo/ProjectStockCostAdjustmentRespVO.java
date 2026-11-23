@@ -34,10 +34,16 @@ public final class ProjectStockCostAdjustmentRespVO {
         private String inboundQty;
         private String originalUnitPrice;
         private String targetUnitPrice;
+        private String taxRate;
+        private String netTargetUnitPrice;
+        private String effectiveTargetUnitPrice;
         private String reason;
         private String status;
         private String statusName;
         private String checkedUnitPrice;
+        private String checkedGrossUnitPrice;
+        private String checkedTaxRate;
+        private String checkedNetUnitPrice;
         private String checkerUserId;
         private String checkerName;
         private String checkTime;
@@ -51,6 +57,9 @@ public final class ProjectStockCostAdjustmentRespVO {
         private String processDefinitionKey;
         private String processInstanceId;
         private String beforeUnitPrice;
+        private String beforeGrossUnitPrice;
+        private String beforeTaxRate;
+        private String beforeNetUnitPrice;
         private String beforeAmount;
         private String afterAmount;
         private String differenceAmount;
@@ -66,6 +75,9 @@ public final class ProjectStockCostAdjustmentRespVO {
     public static class Detail extends Summary {
         private String requestKey;
         private String currentUnitPrice;
+        private String currentGrossUnitPrice;
+        private String currentTaxRate;
+        private String currentNetUnitPrice;
         private String currentRemainingQty;
         private Integer currentPriceVersion;
         private boolean canUpdate;
@@ -106,6 +118,9 @@ public final class ProjectStockCostAdjustmentRespVO {
         private String inboundQty;
         private String originalUnitPrice;
         private String currentUnitPrice;
+        private String currentGrossUnitPrice;
+        private String currentTaxRate;
+        private String currentNetUnitPrice;
         private String currentRemainingQty;
         private Integer currentPriceVersion;
     }
@@ -121,6 +136,10 @@ public final class ProjectStockCostAdjustmentRespVO {
         private String quantity;
         private String unitPrice;
         private String amount;
+        private String grossUnitPrice;
+        private String taxRate;
+        private String netUnitPrice;
+        private String netAmount;
         private String operatorUserId;
         private String operatorName;
         private String operateTime;

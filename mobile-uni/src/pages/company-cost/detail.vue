@@ -6,6 +6,7 @@ import { companyCostSourceLabel, companyCostSourceTarget, companyCostSourceTitle
 import BusinessState from '@/components/BusinessState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { formatDate, formatNumber } from '@/domain/businessDisplay'
+import { effectiveAmount, formatTaxDetail } from '@/domain/taxAmount'
 import { normalizeLongId } from '@/domain/longId'
 import { navigateTo } from '@/platform/navigation'
 import { requireSession } from '@/platform/pageAccess'
@@ -80,7 +81,10 @@ onUnload(() => { disposed = true; generation++; detail.value = undefined })
         <view class="detail-row"><text>记录编号</text><text>{{ detail.id }}</text></view>
         <view class="detail-row"><text>费用日期</text><text>{{ formatDate(detail.occurDate) }}</text></view>
         <view class="detail-row"><text>费用类型</text><text>{{ companyCostTypeLabel(detail) }}</text></view>
-        <view class="detail-row amount-row"><text>金额（元）</text><text>{{ formatNumber(detail.amount) }}</text></view>
+        <view class="detail-row amount-row"><text>有效金额（元）</text><text>{{ formatNumber(effectiveAmount(detail.amount, detail.netAmount)) }}</text></view>
+        <view class="detail-row tax-value"><text>含税原值</text><text>{{ formatTaxDetail(detail.sourceType === 'MANUAL' ? detail.amount : undefined) }}</text></view>
+        <view class="detail-row tax-value"><text>税率</text><text>{{ formatTaxDetail(detail.taxRate, '%') }}</text></view>
+        <view class="detail-row tax-value"><text>税后金额</text><text>{{ formatTaxDetail(detail.netAmount) }}</text></view>
         <view class="detail-row"><text>费用来源</text><text>{{ companyCostSourceLabel(detail.sourceType) }}</text></view>
         <view class="detail-row"><text>来源单据</text><text>{{ companyCostSourceTitle(detail) }}</text></view>
         <view class="detail-row"><text>录入人</text><text>{{ detail.operatorName || detail.operatorUserId || '—' }}</text></view>
@@ -98,4 +102,5 @@ onUnload(() => { disposed = true; generation++; detail.value = undefined })
 
 <style scoped lang="scss">
 .company-cost-detail-page{padding-bottom:60rpx}.detail-hero{display:flex;flex-direction:column;gap:8rpx;margin-top:18rpx;padding:28rpx;background:linear-gradient(135deg,#fff8e8 0%,#edf9f5 100%)}.detail-hero text:first-child{color:var(--zx-color-warning);font-size:18rpx;font-weight:850;letter-spacing:2rpx}.detail-hero .data-value{overflow:hidden;color:var(--zx-color-title);font-size:34rpx;text-overflow:ellipsis;white-space:nowrap}.detail-hero text:last-child{color:var(--zx-color-muted);font-size:21rpx}.detail-card{margin-top:18rpx;padding:8rpx 24rpx}.detail-row{padding:20rpx 0}.detail-row text:first-child{flex-basis:142rpx}.detail-row text:last-child{overflow:hidden;min-width:0;text-align:right;text-overflow:ellipsis;white-space:nowrap}.amount-row text:last-child{color:var(--zx-color-primary-dark);font-size:28rpx;font-weight:900}.text-card{display:flex;flex-direction:column;gap:10rpx;margin-top:16rpx;padding:24rpx}.text-card text:first-child{color:var(--zx-color-muted);font-size:21rpx}.text-card text:last-child{color:var(--zx-color-title);font-size:24rpx;line-height:1.65;word-break:break-all}.readonly-note{margin-top:18rpx;padding:18rpx 22rpx;border-radius:16rpx;background:#edf9f5;color:var(--zx-color-primary-dark);font-size:21rpx;line-height:1.55}
+.detail-row.tax-value text:last-child,.detail-row.amount-row text:last-child{white-space:normal;overflow-wrap:anywhere}
 </style>

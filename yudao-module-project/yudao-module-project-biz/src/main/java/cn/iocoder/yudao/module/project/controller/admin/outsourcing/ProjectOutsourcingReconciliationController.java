@@ -103,6 +103,9 @@ public class ProjectOutsourcingReconciliationController {
                 plan.getSummary(), ProjectOutsourcingReconciliationPreviewRespVO.class);
         response.setReconciliationId(id);
         response.setFinalPayableAmount(plan.getFinalPayableAmount());
+        response.setFinalTaxRate(plan.getFinalTaxRate());
+        response.setFinalNetPayableAmount(plan.getFinalNetPayableAmount());
+        response.setEffectivePayableAmount(plan.getSummary().getPayableAmount());
         response.setCharges(BeanUtils.toBean(plan.getCharges(), ProjectOutsourcingReconciliationRespVO.Charge.class));
         return success(response);
     }

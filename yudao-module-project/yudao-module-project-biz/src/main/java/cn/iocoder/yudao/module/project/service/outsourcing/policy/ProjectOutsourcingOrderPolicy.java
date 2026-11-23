@@ -240,8 +240,8 @@ public class ProjectOutsourcingOrderPolicy {
     }
 
     private boolean validTaxRate(BigDecimal value) {
-        return value != null && value.signum() >= 0 && value.compareTo(new BigDecimal("100")) <= 0
-                && value.scale() <= 4;
+        return value == null || value.signum() >= 0 && value.compareTo(new BigDecimal("100")) <= 0
+                && value.stripTrailingZeros().scale() <= 8;
     }
 
     private boolean isInput(ProjectOutsourcingOrderItemDTO item) {

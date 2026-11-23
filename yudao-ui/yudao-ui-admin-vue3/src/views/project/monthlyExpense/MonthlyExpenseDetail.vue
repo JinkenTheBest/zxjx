@@ -7,7 +7,10 @@
           <span class="monthly-expense-eyebrow">本笔录入记录</span>
           <h3>{{ detail.record.expenseMonth }} · {{ monthlyExpenseTypeLabel(detail.record.expenseType) }}</h3>
           <dl class="monthly-expense-info-grid">
-            <div><dt>本笔金额</dt><dd>{{ detail.record.totalAmount }} 元</dd></div>
+            <div><dt>含税金额（元）</dt><dd>{{ formatTaxMoney(detail.record.totalAmount) }}</dd></div>
+            <div><dt>税率</dt><dd>{{ detail.record.taxRate == null ? '—' : `${formatTaxMoney(detail.record.taxRate)}%` }}</dd></div>
+            <div><dt>税后金额（元）</dt><dd>{{ formatTaxMoney(detail.record.netTotalAmount) }}</dd></div>
+            <div><dt>本笔有效金额（元）</dt><dd>{{ snapshotAmount(detail.record) }}</dd></div>
             <div><dt>确认状态</dt><dd>{{ monthlyExpenseStatusLabel(detail.record.status) }}</dd></div>
             <div><dt>录入人</dt><dd>{{ detail.record.creatorName || '未提供' }}</dd></div>
             <div><dt>录入时间</dt><dd>{{ formatDisplayDateTime(detail.record.createTime) }}</dd></div>
@@ -31,8 +34,8 @@
               <el-table-column label="操作" min-width="150" show-overflow-tooltip><template #default="{ row }">{{ historyActionLabel(row.actionType) }}</template></el-table-column>
               <el-table-column label="操作人" min-width="110" show-overflow-tooltip><template #default="{ row }">{{ row.operatorName || '未提供' }}</template></el-table-column>
               <el-table-column label="操作时间" min-width="175" show-overflow-tooltip><template #default="{ row }">{{ formatDisplayDateTime(row.operateTime) }}</template></el-table-column>
-              <el-table-column label="修改前本笔金额（元）" min-width="175" align="right" show-overflow-tooltip><template #default="{ row }">{{ row.beforeSnapshot.record?.totalAmount ?? '—' }}</template></el-table-column>
-              <el-table-column label="修改后本笔金额（元）" min-width="175" align="right" show-overflow-tooltip><template #default="{ row }">{{ row.afterSnapshot.record?.totalAmount ?? '—' }}</template></el-table-column>
+              <el-table-column label="操作前有效金额（元）" min-width="175" align="right" show-overflow-tooltip><template #default="{ row }">{{ snapshotAmount(row.beforeSnapshot.record) }}</template></el-table-column>
+              <el-table-column label="操作后有效金额（元）" min-width="175" align="right" show-overflow-tooltip><template #default="{ row }">{{ snapshotAmount(row.afterSnapshot.record) }}</template></el-table-column>
               <el-table-column label="说明" prop="reason" min-width="180" show-overflow-tooltip />
               <el-table-column label="查看" width="100"><template #default="{ row }"><el-button data-test="monthly-expense-history-select" link type="primary" @click="selected = row">查看变更</el-button></template></el-table-column>
             </el-table>
@@ -43,16 +46,22 @@
         <section v-for="panel in panels" :key="panel.key" :data-test="`monthly-expense-snapshot-${panel.key}`" class="monthly-expense-snapshot" :class="{ 'monthly-expense-snapshot-history': tab === 'history' }">
           <div class="monthly-expense-section-heading"><h3>{{ panel.title }}</h3><span v-if="panel.snapshot.monthly">分摊版本 {{ panel.snapshot.monthly.version }}</span></div>
           <template v-if="tab === 'history'">
-            <p v-if="panel.snapshot.record" class="monthly-expense-note">本笔金额：{{ panel.snapshot.record.totalAmount }} 元；状态：{{ monthlyExpenseStatusLabel(panel.snapshot.record.status) }}。</p>
+            <dl v-if="panel.snapshot.record" class="monthly-expense-info-grid">
+              <div><dt>含税金额（元）</dt><dd>{{ formatTaxMoney(panel.snapshot.record.totalAmount) }}</dd></div>
+              <div><dt>税率</dt><dd>{{ panel.snapshot.record.taxRate == null ? '—' : `${formatTaxMoney(panel.snapshot.record.taxRate)}%` }}</dd></div>
+              <div><dt>税后金额（元）</dt><dd>{{ formatTaxMoney(panel.snapshot.record.netTotalAmount) }}</dd></div>
+              <div><dt>本笔有效金额（元）</dt><dd>{{ snapshotAmount(panel.snapshot.record) }}</dd></div>
+              <div><dt>确认状态</dt><dd>{{ monthlyExpenseStatusLabel(panel.snapshot.record.status) }}</dd></div>
+            </dl>
             <p v-else class="monthly-expense-note">该快照无单笔费用记录。</p>
           </template>
           <template v-if="panel.snapshot.monthly">
             <dl class="monthly-expense-allocation-summary">
-              <div><dt>当月已确认总额</dt><dd data-field="confirmedTotalAmount">{{ panel.snapshot.monthly.confirmedTotalAmount }} 元</dd></div>
-              <div><dt>当月工费总基数</dt><dd data-field="totalBasis">{{ panel.snapshot.monthly.totalBasis }} 元</dd></div>
-              <div><dt>项目分摊合计</dt><dd data-field="projectAmount">{{ panel.snapshot.monthly.projectAmount }} 元</dd></div>
-              <div><dt>公司成本转入</dt><dd data-field="companyAmount">{{ panel.snapshot.monthly.companyAmount }} 元</dd></div>
-              <div><dt>分摊合计</dt><dd data-field="allocatedTotal">{{ panel.snapshot.monthly.allocatedTotal }} 元</dd></div>
+              <div><dt>当月已确认总额</dt><dd data-field="confirmedTotalAmount">{{ formatTaxMoney(panel.snapshot.monthly.confirmedTotalAmount, 2, true) }} 元</dd></div>
+              <div><dt>当月工费总基数</dt><dd data-field="totalBasis">{{ formatTaxMoney(panel.snapshot.monthly.totalBasis, 2, true) }} 元</dd></div>
+              <div><dt>项目分摊合计</dt><dd data-field="projectAmount">{{ formatTaxMoney(panel.snapshot.monthly.projectAmount, 2, true) }} 元</dd></div>
+              <div><dt>公司成本转入</dt><dd data-field="companyAmount">{{ formatTaxMoney(panel.snapshot.monthly.companyAmount, 2, true) }} 元</dd></div>
+              <div><dt>分摊合计</dt><dd data-field="allocatedTotal">{{ formatTaxMoney(panel.snapshot.monthly.allocatedTotal, 2, true) }} 元</dd></div>
             </dl>
             <p v-if="!panel.snapshot.monthly.allocations.length" class="monthly-expense-destination">当月无符合条件项目，费用归入公司成本。</p>
             <template v-else>
@@ -60,12 +69,12 @@
               <el-table :data="panel.snapshot.monthly.allocations" row-key="projectId" class="monthly-expense-table">
                 <el-table-column label="项目编号" prop="projectCode" min-width="135" show-overflow-tooltip />
                 <el-table-column label="项目名称" prop="projectName" min-width="180" show-overflow-tooltip />
-                <el-table-column label="当月工费基数（元）" prop="basis" min-width="170" align="right" show-overflow-tooltip />
+                <el-table-column label="当月工费基数（元）" min-width="170" align="right" show-overflow-tooltip><template #default="{ row }">{{ formatTaxMoney(row.basis) }}</template></el-table-column>
                 <el-table-column label="分摊比例" min-width="110" align="right"><template #default="{ row }">{{ formatDecimalDisplay(row.ratio, '—', 2) }}%</template></el-table-column>
                 <el-table-column label="舍入前金额（元）" prop="unroundedAmount" min-width="180" align="right" show-overflow-tooltip />
-                <el-table-column label="四舍五入金额（元）" prop="roundedAmount" min-width="180" align="right" show-overflow-tooltip />
-                <el-table-column label="实际尾差调整（元）" prop="tailAdjustment" min-width="180" align="right" show-overflow-tooltip />
-                <el-table-column label="最终分摊金额（元）" prop="amount" min-width="180" align="right" show-overflow-tooltip />
+                <el-table-column label="四舍五入金额（元）" min-width="180" align="right" show-overflow-tooltip><template #default="{ row }">{{ formatTaxMoney(row.roundedAmount) }}</template></el-table-column>
+                <el-table-column label="实际尾差调整（元）" min-width="180" align="right" show-overflow-tooltip><template #default="{ row }">{{ formatTaxMoney(row.tailAdjustment) }}</template></el-table-column>
+                <el-table-column label="最终分摊金额（元）" min-width="180" align="right" show-overflow-tooltip><template #default="{ row }">{{ formatTaxMoney(row.amount) }}</template></el-table-column>
               </el-table>
             </template>
           </template>
@@ -85,10 +94,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import MonthlyExpensePreview from './MonthlyExpensePreview.vue'
-import { assertMonthlyPreview, MonthlyExpenseApi, monthlyExpenseTypeLabel, monthlyExpenseStatusLabel, type MonthlyExpenseDetail, type MonthlyExpenseHistory, type MonthlyExpenseMonthly, type MonthlyExpenseRecord, type MonthlyExpenseSnapshot } from '@/api/project/monthlyExpense'
+import { assertMonthlyPreview, MonthlyExpenseApi, monthlyExpenseEffectiveAmount, monthlyExpenseTypeLabel, monthlyExpenseStatusLabel, type MonthlyExpenseDetail, type MonthlyExpenseHistory, type MonthlyExpenseMonthly, type MonthlyExpenseRecord, type MonthlyExpenseSnapshot } from '@/api/project/monthlyExpense'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
 import { checkPermi } from '@/utils/permission'
+import { formatTaxMoney } from '@/views/project/shared/taxMoney'
+
+const snapshotAmount = (record?: MonthlyExpenseRecord | null) =>
+  formatTaxMoney(record ? monthlyExpenseEffectiveAmount(record) : null)
 
 const emit = defineEmits<{ edit: [id: string]; confirm: [id: string] }>()
 const visible = ref(false), loading = ref(false), error = ref(''), tab = ref<'current' | 'history'>('current')

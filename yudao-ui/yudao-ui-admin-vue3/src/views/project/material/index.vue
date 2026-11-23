@@ -60,9 +60,17 @@
           <div class="material-detail__summary">
             <article><span>当前库存</span><strong>{{ formatDecimalDisplay(detail.currentStock, '-') }}</strong><small>{{ detail.unit }}</small></article>
             <article><span>可用库存</span><strong>{{ formatDecimalDisplay(detail.availableStock, '-') }}</strong><small>安全库存 {{ formatDecimalDisplay(detail.safeStock, '-') }}</small></article>
-            <article><span>参考单价</span><strong>{{ formatDecimalDisplay(detail.referencePrice, '-') }}</strong><small>元</small></article>
+            <article><span>有效参考单价</span><strong>{{ formatTaxMoney(detail.netReferencePrice ?? detail.referencePrice) }}</strong><small>元</small></article>
           </div>
           <section class="material-detail__section"><header><Icon icon="ep:document" /><h3>物料基础信息</h3></header><dl class="material-detail-grid"><div><dt>物料编码</dt><dd>{{ detail.materialCode }}</dd></div><div><dt>物料名称</dt><dd>{{ detail.materialName }}</dd></div><div><dt>规格型号</dt><dd>{{ detail.specModel || '-' }}</dd></div><div><dt>计量单位</dt><dd>{{ detail.unit }}</dd></div><div><dt>档案状态</dt><dd>{{ getMaterialStatusLabel(detail.status) }}</dd></div><div><dt>最大库存</dt><dd>{{ formatDecimalDisplay(detail.maxStock, '-') }}</dd></div><div><dt>预警等级</dt><dd>{{ getWarningMeta(detail.warningLevel).label }}</dd></div></dl></section>
+          <section class="material-detail__section">
+            <header><Icon icon="ep:coin" /><h3>参考价税</h3></header>
+            <dl class="material-detail-grid">
+              <div><dt>含税参考单价（元）</dt><dd>{{ formatTaxMoney(detail.referencePrice) }}</dd></div>
+              <div><dt>税率</dt><dd>{{ detail.taxRate == null ? '—' : `${formatTaxMoney(detail.taxRate)}%` }}</dd></div>
+              <div><dt>去税参考单价（元）</dt><dd>{{ formatTaxMoney(detail.netReferencePrice) }}</dd></div>
+            </dl>
+          </section>
           <section class="material-detail__section"><header><Icon icon="ep:collection-tag" /><h3>自定义字段</h3></header><CustomFieldsEditor :model-value="detail.customData || {}" readonly /></section>
         </template>
       </div>
@@ -104,6 +112,7 @@
 
 <script lang="ts" setup>
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import { formatTaxMoney } from '@/views/project/shared/taxMoney'
 import type { FormInstance } from 'element-plus'
 import { ProjectMaterialApi, type ProjectMaterialPageReqVO, type ProjectMaterialVO } from '@/api/project/material'
 import { createLatestRequest } from '@/views/project/foundation/latestRequest.mjs'

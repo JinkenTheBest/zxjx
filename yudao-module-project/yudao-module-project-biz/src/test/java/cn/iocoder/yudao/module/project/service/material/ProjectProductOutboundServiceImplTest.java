@@ -271,6 +271,56 @@ class ProjectProductOutboundServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void testUpdateProductOutbound_omittedTaxRetainsStoredRateOnSameLine() {
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
+                ProjectProductOutboundDO.class);
+        ProjectProductOutboundSaveReqVO request = outboundTaxEdit();
+        when(projectProductOutboundMapper.update(any(ProjectProductOutboundDO.class), any())).thenReturn(1);
+        when(projectProductOutboundItemMapper.updateById(any(ProjectProductOutboundItemDO.class))).thenReturn(1);
+
+        projectProductOutboundService.updateProductOutbound(request);
+
+        ArgumentCaptor<ProjectProductOutboundItemDO> capture = ArgumentCaptor.forClass(ProjectProductOutboundItemDO.class);
+        verify(projectProductOutboundItemMapper).updateById(capture.capture());
+        ProjectProductOutboundItemDO saved = capture.getValue();
+        assertEquals(300L, saved.getId());
+        assertEquals(0, new BigDecimal("13").compareTo(saved.getTaxRate()));
+        assertEquals(new BigDecimal("100.00000000"), saved.getNetUnitPrice());
+        assertEquals(new BigDecimal("200.00000000"), saved.getNetAmount());
+        verify(projectProductOutboundItemMapper, never()).deleteByOutboundId(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "5"})
+    void testUpdateProductOutbound_rejectsDifferentTaxOnSameLine(String rate) {
+        ProjectProductOutboundSaveReqVO request = outboundTaxEdit();
+        request.getItems().get(0).setTaxRate(new BigDecimal(rate));
+
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> projectProductOutboundService.updateProductOutbound(request));
+
+        verify(projectProductOutboundItemMapper, never()).updateById(any(ProjectProductOutboundItemDO.class));
+        verify(projectProductOutboundItemMapper, never()).deleteByOutboundId(any());
+    }
+
+    private ProjectProductOutboundSaveReqVO outboundTaxEdit() {
+        long documentId = 100L;
+        ProjectProductOutboundSaveReqVO request = saveReqVO("CK-TAX");
+        request.setId(documentId);
+        ProjectProductOutboundSaveReqVO.Item item = request.getItems().get(0);
+        item.setId(300L);
+        item.setUnitPrice(new BigDecimal("113.00"));
+        when(projectProductOutboundMapper.selectByIdForUpdate(documentId)).thenReturn(ProjectProductOutboundDO.builder()
+                .id(documentId).outboundNo("CK-TAX").status(ProjectOutboundStatusEnum.DRAFT.getStatus()).build());
+        when(projectProductOutboundItemMapper.selectListByOutboundId(documentId)).thenReturn(Collections.singletonList(
+                ProjectProductOutboundItemDO.builder().id(300L).outboundId(documentId).warehouseId(11L)
+                        .taxRate(new BigDecimal("13")).build()));
+        when(projectMaterialMapper.selectById(10L)).thenReturn(material(10L, "10.00"));
+        return request;
+    }
+
+    @Test
     void testUpdateProductOutbound_projectNotExistsStopsBeforeWrites() {
         Long id = 100L;
         ProjectProductOutboundSaveReqVO updateReqVO = saveReqVO("CK-PROJECT-MISSING");
@@ -1016,6 +1066,9 @@ class ProjectProductOutboundServiceImplTest extends BaseMockitoUnitTest {
         snapshot.put("qty", item.getQty());
         snapshot.put("unitPrice", item.getUnitPrice());
         snapshot.put("amount", item.getAmount());
+        snapshot.put("taxRate", item.getTaxRate());
+        snapshot.put("netUnitPrice", item.getNetUnitPrice());
+        snapshot.put("netAmount", item.getNetAmount());
         snapshot.put("remark", item.getRemark());
         return snapshot;
     }

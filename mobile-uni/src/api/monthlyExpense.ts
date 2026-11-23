@@ -1,4 +1,5 @@
 import { request } from '@/platform/request'
+import { effectiveAmount, sumTaxAmounts } from '@/domain/taxAmount'
 
 export type MonthlyExpenseType = 'manufacturing' | 'social_insurance'
 export type MonthlyExpenseStatus = 'pending' | 'confirmed'
@@ -9,6 +10,8 @@ export interface MonthlyExpenseRecord {
   expenseMonth: string
   expenseType: MonthlyExpenseType
   totalAmount: string
+  taxRate?: string | null
+  netTotalAmount?: string | null
   status: MonthlyExpenseStatus
   creatorName?: string
   createTime: string
@@ -53,7 +56,12 @@ export interface MonthlyExpensePreview {
 }
 export const assertMonthlyPreview = (value: MonthlyExpensePreview | null | undefined, record: MonthlyExpenseRecord): void => {
   const decimal = (input: unknown, signed = false) => typeof input === 'string' && (signed ? /^-?\d+(\.\d+)?$/ : /^\d+(\.\d+)?$/).test(input)
-  if (!value || value.recordAmount !== record.totalAmount || value.confirmedAmount !== record.monthlyTotalAmount
+  const sameAmount = (left: string, right: string | number | null | undefined) => {
+    const normalized = sumTaxAmounts([left])
+    return normalized !== undefined && normalized === sumTaxAmounts([right])
+  }
+  if (!value || !sameAmount(value.recordAmount, effectiveAmount(record.totalAmount, record.netTotalAmount))
+      || !sameAmount(value.confirmedAmount, record.monthlyTotalAmount)
       || !['recordAmount', 'confirmedAmount', 'totalAmount', 'totalBasis', 'projectAmount', 'companyAmount'].every(key => decimal(value[key as keyof MonthlyExpensePreview]))
       || !Array.isArray(value.allocations) || !value.allocations.every(row => row && typeof row.projectId === 'string' && /^[1-9]\d*$/.test(row.projectId)
         && typeof row.projectCode === 'string' && typeof row.projectName === 'string'
@@ -75,9 +83,9 @@ export interface MonthlyExpenseHistory {
   afterSnapshot: MonthlyExpenseSnapshot
 }
 export interface MonthlyExpenseQuery { pageNo: number; pageSize: number; expenseMonth?: string; expenseType?: MonthlyExpenseType | ''; status?: MonthlyExpenseStatus | '' }
-export interface MonthlyExpenseCreate { expenseMonth: string; expenseType: MonthlyExpenseType; totalAmount: string; requestId: string }
-export interface MonthlyExpenseConfirm { id: string; expectedTotalAmount: string; requestId: string }
-export interface MonthlyExpenseUpdate extends MonthlyExpenseConfirm { totalAmount: string }
+export interface MonthlyExpenseCreate { expenseMonth: string; expenseType: MonthlyExpenseType; totalAmount: string; taxRate: string; requestId: string }
+export interface MonthlyExpenseConfirm { id: string; expectedTotalAmount: string; expectedTaxRate: string; expectedAllocationVersion: string; requestId: string }
+export interface MonthlyExpenseUpdate extends MonthlyExpenseConfirm { totalAmount: string; taxRate: string }
 export const MonthlyExpenseApi = {
   page: (query: MonthlyExpenseQuery) => request<{ list: MonthlyExpenseRecord[]; total: number }>({ url: '/project/monthly-expense/page', query: { ...query }, businessNode: '月度费用列表读取' }),
   get: (id: string) => request<MonthlyExpenseDetail>({ url: '/project/monthly-expense/get', query: { id }, businessNode: '月度费用详情读取' }),

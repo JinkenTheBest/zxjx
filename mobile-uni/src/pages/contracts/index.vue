@@ -10,6 +10,7 @@ import CustomFieldsEditor, { type CustomFieldEntry } from '@/components/CustomFi
 import PageHeader from '@/components/PageHeader.vue'
 import { createContract, getContract, getContractPage, updateContract, type Contract, type ContractLongId } from '@/api/contracts'
 import { getCustomerOptions } from '@/api/customers'
+import { formatTaxTotal } from '@/domain/taxAmount'
 import { navigateTo } from '@/platform/navigation'
 import { requireSession } from '@/platform/pageAccess'
 import { decidePermission } from '@/platform/permissions'
@@ -136,7 +137,12 @@ onShow(() => { void load(true); void loadCustomerOptions() })
     <view v-else class="contract-list">
       <view class="record-list" v-if="contracts.length"><view v-for="item in contracts" :key="item.id" class="contract-card zx-card">
         <view class="contract-card__head"><view><text class="contract-card__eyebrow">合同档案</text><text class="contract-card__no">{{ item.contractNo }}</text></view><text class="contract-status" :class="`contract-status--${item.status}`">{{ statusText(item.status) }}</text></view>
-        <view class="contract-card__meta"><text>客户：{{ item.customerName || '未选择' }}</text><text>关联项目 {{ item.projectIds.length }} 个</text><text>附件 {{ item.attachmentUrls?.length || 0 }} 个</text></view>
+        <view class="contract-card__meta">
+          <text>客户：{{ item.customerName || '未选择' }}</text>
+          <text>合同金额（元）：{{ formatTaxTotal(item.contractAmount) }}</text>
+          <text>关联项目 {{ item.projectIds.length }} 个</text>
+          <text>附件 {{ item.attachmentUrls?.length || 0 }} 个</text>
+        </view>
         <text v-if="item.remark" class="contract-card__remark">{{ item.remark }}</text>
         <view class="contract-card__actions"><button @click="openDetail(item.id)">查看详情</button><button v-if="canUpdate && item.status === 'active'" @click="startEdit(item.id)">编辑</button></view>
       </view></view>
@@ -153,7 +159,7 @@ onShow(() => { void load(true); void loadCustomerOptions() })
           <view class="form-field"><text>客户（选填）</text><BusinessPicker v-model="form.customerId" :options="[{ label: '不选择客户', value: '' }, ...customerChoices]" title="选择客户" placeholder="请选择客户（选填）" :disabled="customerLoading" /></view>
           <view v-if="customerError" class="form-error">{{ customerError }}<button @click="loadCustomerOptions">重新加载客户</button></view>
           <view class="form-field"><text>备注</text><textarea v-model="form.remark" maxlength="500" placeholder="请输入合同备注（选填）"></textarea></view>
-          <view class="form-field"><text>附件</text><AttachmentEditor ref="attachmentEditor" v-model="form.attachmentUrls" /></view>
+          <view class="form-field"><text>附件</text><AttachmentEditor ref="attachmentEditor" v-model="form.attachmentUrls" utf8-text-preview allow-download /></view>
           <view class="form-field"><text>补充字段</text><CustomFieldsEditor v-model="form.customFields" /></view>
           <view v-if="formError" class="form-error">{{ formError }}</view>
           <button class="save-button zx-pressable" :loading="saving" @click="save">{{ saving ? '保存中…' : '保存合同' }}</button>

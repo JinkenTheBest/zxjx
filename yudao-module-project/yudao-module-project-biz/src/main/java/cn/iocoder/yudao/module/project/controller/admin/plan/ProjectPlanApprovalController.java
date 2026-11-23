@@ -6,6 +6,8 @@ import cn.iocoder.yudao.module.project.controller.admin.plan.vo.ProjectPurchaseP
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
 import cn.iocoder.yudao.module.project.controller.admin.approval.vo.ProjectApplicationSubmitReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.plan.vo.ProjectPlanApprovalPageReqVO;
 import cn.iocoder.yudao.module.project.controller.admin.plan.vo.ProjectPlanApprovalRespVO;
@@ -42,6 +44,9 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 @RequestMapping("/project/plan-approval")
 @Validated
 public class ProjectPlanApprovalController {
+
+    @Resource
+    private PermissionCommonApi permissionApi;
 
     @Resource
     private ProjectApplicationResponseAssembler applicationResponseAssembler;
@@ -119,10 +124,23 @@ public class ProjectPlanApprovalController {
     @Operation(summary = "获得计划审批明细")
     @Parameter(name = "id", description = "计划审批 ID", required = true, example = "1024")
     public CommonResult<ProjectPlanApprovalRespVO> getPlanApproval(@RequestParam("id") Long id) {
-        ProjectPlanApprovalDO planApproval = projectPlanApprovalService.validatePlanApproval(id);
+        return readPlanApproval(projectPlanApprovalService.validatePlanApproval(id));
+    }
+
+    @GetMapping("/my-get")
+    @Operation(summary = "获得本人计划或采购申请明细")
+    public CommonResult<ProjectPlanApprovalRespVO> getMyPlanApproval(@RequestParam("id") Long id) {
+        if (isAdministrator()) {
+            return DataPermissionUtils.executeIgnore(
+                    () -> readPlanApproval(projectPlanApprovalService.validatePlanApproval(id)));
+        }
+        return readPlanApproval(projectPlanApprovalService.validateMyPlanApproval(getLoginUserId(), id));
+    }
+
+    private CommonResult<ProjectPlanApprovalRespVO> readPlanApproval(ProjectPlanApprovalDO planApproval) {
         ProjectPlanApprovalRespVO response = applicationResponseAssembler.fillPlans(
                 BeanUtils.toBean(planApproval, ProjectPlanApprovalRespVO.class));
-        response.setPurchaseItems(purchaseItemService.getItems(id));
+        response.setPurchaseItems(purchaseItemService.getItems(planApproval.getId()));
         return success(applicationActionAssembler.fillPlan(getLoginUserId(), response));
     }
 
@@ -130,12 +148,27 @@ public class ProjectPlanApprovalController {
     @Operation(summary = "获得本人计划申请分页")
     public CommonResult<PageResult<ProjectPlanApprovalRespVO>> getMyPlanApprovalPage(
             @Valid ProjectPlanApprovalPageReqVO pageReqVO) {
-        PageResult<ProjectPlanApprovalDO> pageResult = projectPlanApprovalService.getMyPlanApprovalPage(pageReqVO);
+        if (isAdministrator()) {
+            return DataPermissionUtils.executeIgnore(() -> readApplicationPage(pageReqVO, true));
+        }
+        return readApplicationPage(pageReqVO, false);
+    }
+
+    private CommonResult<PageResult<ProjectPlanApprovalRespVO>> readApplicationPage(
+            ProjectPlanApprovalPageReqVO pageReqVO, boolean administrator) {
+        PageResult<ProjectPlanApprovalDO> pageResult = administrator
+                ? projectPlanApprovalService.getPlanApprovalPage(pageReqVO)
+                : projectPlanApprovalService.getMyPlanApprovalPage(pageReqVO);
         PageResult<ProjectPlanApprovalRespVO> response = applicationResponseAssembler.fillPlans(
                 BeanUtils.toBean(pageResult, ProjectPlanApprovalRespVO.class));
         purchaseItemService.fillOwnershipLabels(response.getList());
         applicationActionAssembler.fillPlans(getLoginUserId(), response.getList());
         return success(response);
+    }
+
+    private boolean isAdministrator() {
+        Long userId = getLoginUserId();
+        return userId != null && permissionApi.hasAnyRoles(userId, "tenant_admin", "super_admin");
     }
 
     @GetMapping("/page")

@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.project.service.cost;
 
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.core.util.ObjectUtil;
+import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
@@ -13,6 +14,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostApplyDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostApplyMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.enums.ProjectApprovalStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
 import cn.iocoder.yudao.module.project.service.ai.ProjectApplicationSubmittedEvent;
@@ -23,6 +25,7 @@ import cn.iocoder.yudao.module.project.service.config.ProjectCustomIndexService;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import cn.iocoder.yudao.module.project.service.plan.ProjectPlanApprovalGateService;
+import cn.iocoder.yudao.module.project.service.project.ProjectStatsService;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +43,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -76,6 +80,8 @@ public class ProjectCostApplyServiceImpl implements ProjectCostApplyService {
     private ProjectApplicationActionPolicy applicationActionPolicy;
     @Resource
     private ProjectApplicationApprovalProgressService approvalProgressService;
+    @Resource
+    private ProjectStatsService projectStatsService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -100,6 +106,7 @@ public class ProjectCostApplyServiceImpl implements ProjectCostApplyService {
         validateProjectExistsForWrite(createReqVO.getProjectId());
         validateApplyNoUnique(null, createReqVO.getApplyNo());
         ProjectCostApplyDO costApply = BeanUtils.toBean(createReqVO, ProjectCostApplyDO.class);
+        applyTax(costApply, null, createReqVO.getTaxRate(), "费用申请新增失败");
         costApply.setApprovalStatus(ProjectApprovalStatusEnum.DRAFT.getStatus());
         costApply.setVersionNo(1);
         costApply.setLatestFlag(true);
@@ -123,6 +130,7 @@ public class ProjectCostApplyServiceImpl implements ProjectCostApplyService {
         validateApplyNoUnique(updateReqVO.getId(), updateReqVO.getApplyNo());
         validateAmount(updateReqVO.getAmount());
         ProjectCostApplyDO updateObj = BeanUtils.toBean(updateReqVO, ProjectCostApplyDO.class);
+        applyTax(updateObj, dbCostApply.getTaxRate(), updateReqVO.getTaxRate(), "费用申请修改失败");
         updateObj.setApplicantUserId(dbCostApply.getApplicantUserId());
         updateObj.setApplicantDeptId(dbCostApply.getApplicantDeptId());
         requireSingleRowWrite("updateCostApply.update", projectCostApplyMapper.updateById(updateObj));
@@ -234,12 +242,20 @@ public class ProjectCostApplyServiceImpl implements ProjectCostApplyService {
         if (StrUtil.isBlank(changeReqVO.getApplyNo())) {
             changeReqVO.setApplyNo(generateApplyNo());
         }
-        ProjectCostApplyDO oldCostApply = validateCostApplyExistsForUpdate(changeReqVO.getId());
+        ProjectCostApplyDO source = validateCostApplyExists(changeReqVO.getId());
+        applicationActionPolicy.assertOwner(userId, source.getCreator());
+        validateProjectExistsForWrite(source.getProjectId());
+        ProjectCostApplyDO oldCostApply = validateCostApplyExistsForUpdate(source.getId());
+        if (!Objects.equals(source.getProjectId(), oldCostApply.getProjectId())) {
+            throw exception(COST_APPLY_STATUS_INVALID);
+        }
         applicationActionPolicy.assertOwner(userId, oldCostApply.getCreator());
         validateLatest(oldCostApply);
         validateApprovedForChange(oldCostApply);
         validateApplyNoUnique(null, changeReqVO.getApplyNo());
 
+        ProjectCostApplyDO newCostApply = BeanUtils.toBean(changeReqVO, ProjectCostApplyDO.class);
+        applyTax(newCostApply, oldCostApply.getTaxRate(), changeReqVO.getTaxRate(), "费用申请变更重提失败");
         requireSingleRowWrite("changeCostApply.supersedeSource",
                 projectCostApplyMapper.updateById(ProjectCostApplyDO.builder()
                 .id(oldCostApply.getId())
@@ -247,7 +263,6 @@ public class ProjectCostApplyServiceImpl implements ProjectCostApplyService {
                 .processInstanceId(oldCostApply.getProcessInstanceId())
                 .latestFlag(false)
                 .build()));
-        ProjectCostApplyDO newCostApply = BeanUtils.toBean(changeReqVO, ProjectCostApplyDO.class);
         newCostApply.setId(null);
         newCostApply.setProjectId(oldCostApply.getProjectId());
         newCostApply.setApplicantUserId(oldCostApply.getApplicantUserId());
@@ -261,6 +276,9 @@ public class ProjectCostApplyServiceImpl implements ProjectCostApplyService {
         requireSingleRowWrite("changeCostApply.insertSuccessor", projectCostApplyMapper.insert(newCostApply));
         String newProcessInstanceId = createProcessAndMarkProcessing(userId, newCostApply,
                 changeReqVO.getStartUserSelectAssignees(), "changeCostApply.markSuccessorProcessing");
+        if (ProjectApprovalStatusEnum.CONFIRMED.getStatus().equals(oldCostApply.getApprovalStatus())) {
+            DataPermissionUtils.executeIgnore(() -> projectStatsService.recalculateProjectCost(oldCostApply.getProjectId()));
+        }
         projectCustomIndexService.refreshIndex(PROCESS_KEY, newCostApply.getId(), changeReqVO.getCustomData());
         publishSubmittedEvent(newCostApply);
         createChangeOperationLog(userId, oldCostApply, newCostApply, newProcessInstanceId);
@@ -348,6 +366,9 @@ public class ProjectCostApplyServiceImpl implements ProjectCostApplyService {
         snapshot.put(snapshotKey(prefix, "applicantDeptId"), costApply.getApplicantDeptId());
         snapshot.put(snapshotKey(prefix, "costType"), costApply.getCostType());
         snapshot.put(snapshotKey(prefix, "amount"), costApply.getAmount());
+        snapshot.put(snapshotKey(prefix, "taxRate"), costApply.getTaxRate());
+        snapshot.put(snapshotKey(prefix, "netAmount"), costApply.getNetAmount());
+        snapshot.put(snapshotKey(prefix, "effectiveAmount"), costApply.getEffectiveAmount());
         snapshot.put(snapshotKey(prefix, "occurDate"), costApply.getOccurDate());
         snapshot.put(snapshotKey(prefix, "description"), costApply.getDescription());
         snapshot.put(snapshotKey(prefix, "processInstanceId"), processInstanceId);
@@ -550,6 +571,12 @@ public class ProjectCostApplyServiceImpl implements ProjectCostApplyService {
         if (amount.compareTo(BigDecimal.ZERO) <= 0 || amount.scale() > 2 || integerDigits > 16) {
             throw new IllegalArgumentException("费用金额必须为正数且最多两位小数");
         }
+    }
+
+    private void applyTax(ProjectCostApplyDO costApply, BigDecimal storedRate, BigDecimal requestedRate, String node) {
+        BigDecimal rate = ProjectTaxMoney.resolveRate(storedRate, requestedRate, node);
+        costApply.setTaxRate(rate);
+        costApply.setNetAmount(ProjectTaxMoney.net(costApply.getAmount(), rate));
     }
 
     private ProjectBaseDO validateProjectExistsForWrite(Long projectId) {

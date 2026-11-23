@@ -60,6 +60,8 @@ public class ProjectOutsourcingOrderItemDO extends TenantBaseDO {
 
     private BigDecimal taxRate;
 
+    private BigDecimal netUnitPrice;
+
     private String remark;
 
 }

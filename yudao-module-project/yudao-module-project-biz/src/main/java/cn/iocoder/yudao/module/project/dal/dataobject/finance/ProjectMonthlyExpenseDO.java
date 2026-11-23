@@ -18,6 +18,8 @@ public class ProjectMonthlyExpenseDO extends TenantBaseDO {
     private String expenseMonth;
     private String expenseType;
     private BigDecimal totalAmount;
+    private BigDecimal taxRate;
+    private BigDecimal netTotalAmount;
     private String status;
     private Long operatorUserId;
     private Long confirmUserId;

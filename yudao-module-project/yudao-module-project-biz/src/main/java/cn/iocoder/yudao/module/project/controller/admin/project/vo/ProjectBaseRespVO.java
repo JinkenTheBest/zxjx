@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.project.controller.admin.project.vo;
 
 import cn.iocoder.yudao.module.project.controller.admin.ai.vo.ProjectAiResultRespVO;
+import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -69,10 +72,29 @@ public class ProjectBaseRespVO {
     @Schema(description = "合同金额", example = "120000.00")
     private BigDecimal contractAmount;
 
+    @Schema(description = "项目金额税率（百分数）", example = "13")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal taxRate;
+
+    @Schema(description = "项目税后金额", example = "1000.00000000")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal netAmount;
+
+    public String getContractAmountText() {
+        return contractAmount == null ? null : contractAmount.toPlainString();
+    }
+
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    public BigDecimal getEffectiveContractAmount() {
+        return ProjectTaxMoney.effective(contractAmount, netAmount);
+    }
+
     @Schema(description = "总成本", example = "65000.00")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
     private BigDecimal totalCostAmount;
 
     @Schema(description = "利润", example = "55000.00")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
     private BigDecimal profitAmount;
 
     @Schema(description = "利润率", example = "0.4583")

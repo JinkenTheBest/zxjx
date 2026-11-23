@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.tenant.config.TenantProperties;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.tenant.core.db.TenantDatabaseInterceptor;
+import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectStockLedgerDO;
 import cn.iocoder.yudao.module.project.dal.mysql.warehouse.ProjectWarehouseMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
@@ -51,7 +52,11 @@ class ProjectStockBatchTraceMapperTest {
         jdbc.execute("CREATE TABLE project_stock_batch_consumption(id BIGINT PRIMARY KEY,batch_id BIGINT,stock_ledger_id BIGINT,biz_type VARCHAR(64),biz_id BIGINT,biz_item_id BIGINT,qty DECIMAL(18,4),unit_price DECIMAL(24,8),amount DECIMAL(42,12),price_version INT" + createAudit + ",UNIQUE(tenant_id,stock_ledger_id,batch_id))");
         jdbc.execute("CREATE TABLE project_stock_batch_price_revision(id BIGINT PRIMARY KEY,batch_id BIGINT,version INT,cost_adjustment_id BIGINT,before_unit_price DECIMAL(24,8),after_unit_price DECIMAL(24,8),reason VARCHAR(500)" + createAudit + ",UNIQUE(tenant_id,batch_id,version),UNIQUE(tenant_id,batch_id,cost_adjustment_id))");
         jdbc.execute("CREATE TABLE project_stock_ledger(id BIGINT PRIMARY KEY,material_id BIGINT,project_id BIGINT,biz_type VARCHAR(64),biz_no VARCHAR(64),biz_id BIGINT,biz_item_id BIGINT,direction VARCHAR(16),warehouse_code VARCHAR(64),warehouse_name VARCHAR(200),change_qty DECIMAL(18,4),before_qty DECIMAL(18,4),after_qty DECIMAL(18,4),before_available_qty DECIMAL(18,4),after_available_qty DECIMAL(18,4),quantity_scope VARCHAR(20),total_before_qty DECIMAL(18,4),total_after_qty DECIMAL(18,4),total_before_available_qty DECIMAL(18,4),total_after_available_qty DECIMAL(18,4),scope_changes VARCHAR(2000),unit_price DECIMAL(18,2),amount DECIMAL(18,2),idempotency_key VARCHAR(200),reverse_flag BIT,reverse_source_id BIGINT" + createAudit + ")");
+        jdbc.execute("ALTER TABLE project_stock_ledger ADD tax_rate DECIMAL(11,8)");
+        jdbc.execute("ALTER TABLE project_stock_ledger ADD net_unit_price DECIMAL(24,8)");
+        jdbc.execute("ALTER TABLE project_stock_ledger ADD net_amount DECIMAL(42,12)");
         MybatisConfiguration config = new MybatisConfiguration();
+        config.setMapUnderscoreToCamelCase(true);
         for (String suffix : Arrays.asList("", "Consumption", "PriceRevision")) {
             config.addMapper(Class.forName(ROOT + "dal.mysql.material.ProjectStockBatch" + suffix + "Mapper"));
         }
@@ -80,6 +85,19 @@ class ProjectStockBatchTraceMapperTest {
     @AfterEach void tearDown() {
         TenantContextHolder.clear();
         if (jdbc != null) jdbc.execute("DROP ALL OBJECTS");
+    }
+
+    @Test void factsLedgerRetainsTheOriginalTaxSnapshot() {
+        ProjectStockBatchFactsMapper facts = session.getMapper(ProjectStockBatchFactsMapper.class);
+        assertNull(facts.selectLedger(1L, 801L).getTaxRate());
+        jdbc.update("UPDATE project_stock_ledger SET tax_rate=0 WHERE id=801");
+        decimal("0", facts.selectLedger(1L, 801L).getTaxRate());
+        jdbc.update("UPDATE project_stock_ledger SET tax_rate=13, net_unit_price=0.88495575, net_amount=26.5486725 WHERE id=801");
+        ProjectStockLedgerDO row = facts.selectLedger(1L, 801L);
+        decimal("13", row.getTaxRate());
+        decimal("0.88495575", row.getNetUnitPrice());
+        decimal("26.5486725", row.getNetAmount());
+        assertNull(facts.selectLedger(2L, 801L));
     }
 
     @Test void oneLineRetainsTwentyPlusTenAndExistingCostSource() throws Exception {

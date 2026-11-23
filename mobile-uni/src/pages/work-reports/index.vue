@@ -3,6 +3,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { computed, reactive, ref, watch } from 'vue'
 
 import { getMyProcessProjectOptions, getWorkReportPage, type WorkReport } from '@/api/production'
+import { getUserProfile } from '@/api/auth'
 import AttachmentEditor from '@/components/AttachmentEditor.vue'
 import BottomNav from '@/components/BottomNav.vue'
 import BusinessPager from '@/components/BusinessPager.vue'
@@ -13,6 +14,7 @@ import { formatDate, formatNumber } from '@/domain/businessDisplay'
 import { normalizeLongId } from '@/domain/longId'
 import { navigateTo } from '@/platform/navigation'
 import { decidePermission } from '@/platform/permissions'
+import { authState } from '@/stores/auth'
 
 const PAGE_SIZE = 10
 
@@ -26,6 +28,9 @@ const total = ref(0)
 const loading = ref(false)
 const error = ref('')
 const optionError = ref('')
+const identityError = ref('')
+const loginUserId = ref('')
+const identityToken = ref('')
 const projectOptions = ref<PickerOption[]>([])
 const expandedIds = ref<string[]>([])
 const canUpdate = computed(() => decidePermission('project:work-report:update') === 'allowed')
@@ -38,6 +43,24 @@ const loadOptions = async () => {
   } catch (reason) {
     projectOptions.value = []
     optionError.value = reason instanceof Error ? reason.message : '报工筛选：项目选项读取失败'
+  }
+}
+
+const loadIdentity = async () => {
+  identityError.value = ''
+  loginUserId.value = ''
+  identityToken.value = ''
+  const token = authState.token
+  try {
+    const profile = await getUserProfile()
+    if (token !== authState.token) return
+    const id = normalizeLongId(profile.id)
+    if (!id) throw new Error('报工身份读取：用户编号无效')
+    loginUserId.value = id
+    identityToken.value = token
+  } catch (reason) {
+    if (token !== authState.token) return
+    identityError.value = reason instanceof Error ? reason.message : '报工身份读取：加载失败，请重试'
   }
 }
 
@@ -74,7 +97,7 @@ const changeProject = () => {
   else pageNo.value = 1
 }
 const edit = (report: WorkReport) => navigateTo(`/pages/work-reports/form?taskId=${report.processTaskId}&reportId=${report.id}`)
-const editable = (report: WorkReport) => canUpdate.value && report.status === 'normal' && report.processStatus === 'in_progress'
+const editable = (report: WorkReport) => canUpdate.value && !!loginUserId.value && !!identityToken.value && identityToken.value === authState.token && report.reportUserId === loginUserId.value && report.status === 'normal' && report.processStatus === 'in_progress'
 const toggle = (reportId: string) => {
   expandedIds.value = expandedIds.value.includes(reportId) ? expandedIds.value.filter((id) => id !== reportId) : [...expandedIds.value, reportId]
 }
@@ -89,7 +112,7 @@ onLoad((query) => {
   filters.processTaskId = String(query?.processTaskId || '')
   void loadOptions()
 })
-onShow(() => void load())
+onShow(() => { void loadIdentity(); void load() })
 </script>
 
 <template>
@@ -100,6 +123,8 @@ onShow(() => void load())
       <text class="form-card__title">筛选记录</text>
       <label class="form-field"><text>项目</text><BusinessPicker v-model="filters.projectId" :options="[{ label: '全部项目', value: '' }, ...projectOptions]" title="选择项目" @update:model-value="changeProject" /></label>
       <text v-if="optionError" class="form-error">{{ optionError }}</text>
+      <text v-if="identityError" class="form-error">{{ identityError }}</text>
+      <button v-if="identityError" @click="loadIdentity">重新读取身份</button>
     </view>
 
     <view class="report-results">

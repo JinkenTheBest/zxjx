@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.project.controller.admin.companycost.vo.*;
 import cn.iocoder.yudao.module.project.dal.dataobject.companycost.ProjectCompanyCostDO;
 import cn.iocoder.yudao.module.project.dal.mysql.companycost.ProjectCompanyCostMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import javax.annotation.Resource;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.*;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -37,6 +39,10 @@ public class ProjectCompanyCostServiceImpl implements ProjectCompanyCostService 
             ProjectCompanyCostPolicy.validate(req);
             if (userId == null || userId <= 0) throw invalidParamException("公司成本提交失败：当前操作人无效");
             ProjectCompanyCostDO record = BeanUtils.toBean(req, ProjectCompanyCostDO.class);
+            BigDecimal taxRate = ProjectTaxMoney.rate(req.getTaxRate(), "公司成本提交失败");
+            BigDecimal netAmount = ProjectTaxMoney.net(record.getAmount(), taxRate);
+            record.setTaxRate(taxRate);
+            record.setNetAmount(netAmount);
             record.setSourceType("MANUAL"); record.setOperatorUserId(userId);
             try {
                 if (mapper.insert(record) != 1 || record.getId() == null)
@@ -44,13 +50,15 @@ public class ProjectCompanyCostServiceImpl implements ProjectCompanyCostService 
             } catch (DuplicateKeyException duplicate) {
                 ProjectCompanyCostDO existing = mapper.selectRequestCurrent(userId, req.getRequestId());
                 if (existing == null) throw duplicate;
-                requireSame(existing, req);
+                requireSame(existing, req, taxRate);
                 log.info("公司成本提交重试成功：记录编号={}，未重复入账", existing.getId());
                 return existing.getId();
             }
             Map<String, Object> after = new LinkedHashMap<>();
             after.put("occurDate", req.getOccurDate().toString()); after.put("costType", req.getCostType());
             after.put("amount", req.getAmount().toPlainString()); after.put("purpose", req.getPurpose());
+            after.put("taxRate", taxRate.toPlainString());
+            after.put("netAmount", netAmount == null ? null : netAmount.toPlainString());
             after.put("remark", req.getRemark()); after.put("sourceType", "MANUAL");
             Long auditId = operationLogService.createOperationLog(ProjectOperationLogCreateReqDTO.builder()
                     .objectCode("project_company_cost").bizId(record.getId())
@@ -58,7 +66,8 @@ public class ProjectCompanyCostServiceImpl implements ProjectCompanyCostService 
                     .operatorUserId(userId).operatorDeptId(deptId)
                     .beforeSnapshot(Collections.emptyMap()).afterSnapshot(after).build());
             if (auditId == null) throw invalidParamException("公司成本提交失败：操作记录保存未完成");
-            log.info("公司成本提交完成：记录编号={}，来源=手工登记，金额={}，未计入项目成本", record.getId(), record.getAmount());
+            log.info("公司成本提交完成：记录编号={}，来源=手工登记，有效金额={}，未计入项目成本",
+                    record.getId(), ProjectTaxMoney.effective(record.getAmount(), netAmount));
             return record.getId();
         });
     }
@@ -93,27 +102,33 @@ public class ProjectCompanyCostServiceImpl implements ProjectCompanyCostService 
             // 分类和总额取同一次授权查询，避免分页汇总或并发读取产生不一致。
             List<Map<String, Object>> categories = mapper.selectSummaryByType(req);
             ProjectCompanyCostSummaryRespVO result = new ProjectCompanyCostSummaryRespVO();
-            result.setTotalAmount(BigDecimal.ZERO.setScale(2));result.setTotalCount(0L);
+            BigDecimal totalAmount = BigDecimal.ZERO;
+            result.setTotalCount(0L);
             List<ProjectCompanyCostSummaryRespVO.Category> values = new ArrayList<>();
             for (Map<String, Object> row : categories) {
                 if (!(row.get("costType") instanceof String) || !(row.get("totalAmount") instanceof BigDecimal)
                         || !(row.get("totalCount") instanceof Number))
                     throw invalidParamException("公司成本合计查询失败：费用分类数据不完整");
+                BigDecimal categoryAmount = (BigDecimal) row.get("totalAmount");
                 ProjectCompanyCostSummaryRespVO.Category value = new ProjectCompanyCostSummaryRespVO.Category();
-                value.setCostType((String) row.get("costType"));value.setTotalAmount((BigDecimal) row.get("totalAmount"));
+                value.setCostType((String) row.get("costType"));
+                value.setTotalAmount(categoryAmount.setScale(2, RoundingMode.HALF_UP));
                 value.setTotalCount(((Number) row.get("totalCount")).longValue());values.add(value);
-                result.setTotalAmount(result.getTotalAmount().add(value.getTotalAmount()));
+                totalAmount = totalAmount.add(categoryAmount);
                 result.setTotalCount(Math.addExact(result.getTotalCount(), value.getTotalCount()));
             }
+            result.setTotalAmount(totalAmount.setScale(2, RoundingMode.HALF_UP));
             result.setCategories(values);
             return result;
         });
     }
 
-    private void requireSame(ProjectCompanyCostDO existing, ProjectCompanyCostCreateReqVO req) {
+    private void requireSame(ProjectCompanyCostDO existing, ProjectCompanyCostCreateReqVO req, BigDecimal taxRate) {
+        BigDecimal storedRate = existing.getTaxRate() == null ? BigDecimal.ZERO : existing.getTaxRate();
         if (!"MANUAL".equals(existing.getSourceType()) || !Objects.equals(existing.getOccurDate(), req.getOccurDate())
                 || !Objects.equals(existing.getCostType(), req.getCostType())
                 || existing.getAmount().compareTo(req.getAmount()) != 0
+                || storedRate.compareTo(taxRate) != 0
                 || !Objects.equals(existing.getPurpose(), req.getPurpose()) || !Objects.equals(existing.getRemark(), req.getRemark()))
             throw invalidParamException("公司成本提交失败：同一提交标识的内容与原记录不一致，手工记录不可修改");
     }
@@ -132,6 +147,7 @@ public class ProjectCompanyCostServiceImpl implements ProjectCompanyCostService 
                 .map(ProjectCompanyCostDO::getOperatorUserId).collect(Collectors.toSet()));
         List<ProjectCompanyCostRespVO> rows = records.stream().map(record -> {
             ProjectCompanyCostRespVO result = BeanUtils.toBean(record, ProjectCompanyCostRespVO.class);
+            result.setEffectiveAmount(ProjectTaxMoney.effective(record.getAmount(), record.getNetAmount()));
             AdminUserRespDTO user = users.get(record.getOperatorUserId());
             if (user != null) result.setOperatorName(user.getNickname());
             return result;

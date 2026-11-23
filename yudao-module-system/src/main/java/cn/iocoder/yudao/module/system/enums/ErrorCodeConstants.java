@@ -26,6 +26,8 @@ public interface ErrorCodeConstants {
     ErrorCode MENU_EXISTS_CHILDREN = new ErrorCode(1_002_001_004, "存在子菜单，无法删除");
     ErrorCode MENU_PARENT_NOT_DIR_OR_MENU = new ErrorCode(1_002_001_005, "父菜单的类型必须是目录或者菜单");
     ErrorCode MENU_COMPONENT_NAME_DUPLICATE = new ErrorCode(1_002_001_006, "已经存在该组件名的菜单");
+    ErrorCode MENU_ROOT_OUTSIDE_BUSINESS_SCOPE = new ErrorCode(1_002_001_007,
+            "新增菜单失败：顶级菜单须属于现有业务范围，请选择业务分类下的上级菜单");
 
     // ========== 角色模块 1-002-002-000 ==========
     ErrorCode ROLE_NOT_EXISTS = new ErrorCode(1_002_002_000, "角色不存在");

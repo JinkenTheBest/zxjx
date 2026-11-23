@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.project.controller.admin.finance.monthlyexpense.v
 import cn.iocoder.yudao.module.project.controller.admin.finance.monthlyexpense.vo.ProjectMonthlyExpenseRespVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.finance.*;
 import cn.iocoder.yudao.module.project.dal.mysql.finance.ProjectMonthlyExpenseAllocationMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -18,6 +19,7 @@ import java.math.RoundingMode;
 import java.util.*;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import static cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseService.*;
+import static cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpensePolicy.effectiveTotal;
 
 /** 月费当前结果及审计快照的只读组装；项目名称取分摊事实，不扩大普通项目查询范围。 */
 @Service
@@ -74,6 +76,9 @@ public class ProjectMonthlyExpenseResultService {
         ProjectMonthlyExpenseRespVO result=new ProjectMonthlyExpenseRespVO();result.setId(record.getId().toString());
         result.setGroupId(record.getGroupId().toString());result.setExpenseMonth(record.getExpenseMonth());
         result.setExpenseType(record.getExpenseType());result.setTotalAmount(money(record.getTotalAmount()));
+        result.setTaxRate(ProjectTaxMoney.rate(record.getTaxRate(),NODE).toPlainString());
+        result.setNetTotalAmount(record.getNetTotalAmount()==null?null:record.getNetTotalAmount().toPlainString());
+        result.setEffectiveTotalAmount(money(effectiveTotal(record,NODE)));
         result.setStatus(record.getStatus());result.setCreateTime(record.getCreateTime());result.setConfirmTime(record.getConfirmTime());
         result.setMonthlyTotalAmount(money(group.getConfirmedTotalAmount()));result.setAllocationVersion(group.getVersion().toString());
         AdminUserRespDTO creator=users.get(record.getOperatorUserId());if(creator!=null)result.setCreatorName(creator.getNickname());
@@ -91,6 +96,8 @@ public class ProjectMonthlyExpenseResultService {
             Map<String,Object> values=new LinkedHashMap<>();values.put("id",record.getId());values.put("groupId",record.getGroupId());
             values.put("expenseMonth",record.getExpenseMonth());values.put("expenseType",record.getExpenseType());
             values.put("totalAmount",record.getTotalAmount());values.put("status",record.getStatus());
+            values.put("taxRate",record.getTaxRate());values.put("netTotalAmount",record.getNetTotalAmount());
+            values.put("effectiveTotalAmount",record.getEffectiveTotalAmount());
             values.put("operatorUserId",optionalRecord.getOperatorUserId().toString());values.put("creatorName",record.getCreatorName());
             values.put("createTime",record.getCreateTime());values.put("confirmUserName",record.getConfirmUserName());
             values.put("confirmTime",record.getConfirmTime());values.put("monthlyTotalAmount",record.getMonthlyTotalAmount());
@@ -125,8 +132,14 @@ public class ProjectMonthlyExpenseResultService {
         return new BigDecimal(value);
     }
     private String money(BigDecimal value) {
-        if(value==null)throw invalidParamException(NODE+"失败：金额字段缺失");
-        try{return value.setScale(2,RoundingMode.UNNECESSARY).toPlainString();}
-        catch(ArithmeticException failure){throw invalidParamException(NODE+"失败：金额字段不能精确保留两位小数");}
+        return money(value,NODE);
+    }
+    static String money(BigDecimal value,String node) {
+        if(value==null)throw invalidParamException(node+"失败：金额字段缺失");
+        try{
+            BigDecimal exact=value.setScale(ProjectTaxMoney.DETAIL_SCALE,RoundingMode.UNNECESSARY).stripTrailingZeros();
+            return exact.setScale(Math.max(2,exact.scale())).toPlainString();
+        }
+        catch(ArithmeticException failure){throw invalidParamException(node+"失败：金额字段精度超过8位小数");}
     }
 }

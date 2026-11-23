@@ -49,14 +49,16 @@
           <el-form-item label="费用类型" prop="costType">
             <el-input v-model="formData.costType" data-field="costType" maxlength="64" placeholder="例如：运输费、材料费" />
           </el-form-item>
-          <el-form-item label="费用金额" prop="amount">
-            <el-input v-model="formData.amount" data-field="amount" inputmode="decimal" maxlength="19" placeholder="0.00">
-              <template #prepend>¥</template>
-            </el-input>
-          </el-form-item>
           <el-form-item label="发生日期" prop="occurDate">
             <el-date-picker v-model="formData.occurDate" data-field="occurDate" placeholder="请选择发生日期" type="date" value-format="YYYY-MM-DD" />
           </el-form-item>
+          <TaxMoneyFields v-model:tax-rate="formData.taxRate" :amount="formData.amount" :locked="taxRateLocked" :disabled="formLoading || submitState.submitting" net-label="税后费用金额">
+            <el-form-item label="含税费用金额" prop="amount">
+              <el-input v-model="formData.amount" data-field="amount" inputmode="decimal" maxlength="19" placeholder="0.00">
+                <template #prepend>¥</template>
+              </el-input>
+            </el-form-item>
+          </TaxMoneyFields>
         </div>
       </section>
 
@@ -93,6 +95,8 @@ import {
   type ProjectCostApplyVO
 } from '@/api/project/costApply'
 import ApplicantDeptFields from '@/components/ApplicantDeptFields/index.vue'
+import TaxMoneyFields from '../shared/TaxMoneyFields.vue'
+import { isTaxRateLocked, taxRateError, taxRateText } from '../shared/taxMoney'
 import { useUserStore } from '@/store/modules/user'
 import {
   isValidCostAmount,
@@ -108,6 +112,7 @@ type CostApplyFormData = Omit<Partial<ProjectCostApplySaveReqVO>, 'id' | 'projec
   applicantUserId?: string
   applicantDeptId?: string
   amount?: string
+  taxRate: string
   customData: Record<string, unknown>
 }
 
@@ -135,7 +140,8 @@ const currentId = ref<string>()
 const loadErrorMessage = ref('')
 const submitErrorMessage = ref('')
 const formRef = ref<FormInstance>()
-const formData = ref<CostApplyFormData>({ customData: {} })
+const formData = ref<CostApplyFormData>({ customData: {}, taxRate: '0' })
+const taxRateLocked = ref(false)
 const customFieldsValid = ref(true)
 const customDataError = computed(() => customFieldsValid.value ? '' : '请先修正自定义字段中的空名称或重复名称')
 let loadSessionId = 0
@@ -201,6 +207,7 @@ const resetForm = () => {
     applicantDeptId: String(userStore.getUser.deptId || ''),
     costType: undefined,
     amount: undefined,
+    taxRate: '0',
     occurDate: undefined,
     description: undefined,
     aiRiskLevel: undefined,
@@ -235,6 +242,7 @@ const toSavePayload = (): ProjectCostApplySaveReqVO => ({
   applicantDeptId: normalizePositiveLong(formData.value.applicantDeptId)!,
   costType: formData.value.costType?.trim() ?? '',
   amount: formData.value.amount?.trim() ?? '',
+  taxRate: formData.value.taxRate.trim() || '0',
   occurDate: formData.value.occurDate!,
   description: formData.value.description?.trim(),
   aiRiskLevel: formData.value.aiRiskLevel,
@@ -257,11 +265,13 @@ const loadCostApply = async (id: string, sessionId: number) => {
       applicantDeptId: String(detail.applicantDeptId),
       costType: detail.costType,
       amount: String(detail.amount ?? ''),
+      taxRate: taxRateText(detail.taxRate),
       occurDate: detail.occurDate,
       description: detail.description,
       aiRiskLevel: detail.aiRiskLevel,
       customData: detail.customData ? { ...detail.customData } : {}
     }
+    taxRateLocked.value = isTaxRateLocked(detail.taxRate)
   } catch {
     if (isCurrentLoadSession(sessionId)) loadErrorMessage.value = '费用申请加载失败，请重试'
   } finally {
@@ -274,6 +284,7 @@ const open = async (mode: FormMode, id?: string) => {
   formMode.value = mode
   currentId.value = id
   formLoading.value = false
+  taxRateLocked.value = false
   resetForm()
   dialogVisible.value = true
   if (currentId.value !== undefined) await loadCostApply(currentId.value, sessionId)
@@ -300,6 +311,10 @@ const submitForm = async () => {
     try {
       const valid = await formRef.value?.validate()
       if (!valid || !customFieldsValid.value) return
+      if (taxRateError(formData.value.taxRate)) {
+        formRef.value?.scrollToField('amount')
+        return
+      }
 
       const payload = toSavePayload()
       if (formMode.value === 'create') {

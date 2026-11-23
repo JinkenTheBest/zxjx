@@ -13,7 +13,6 @@ export interface ProjectOutsourcingVendorSaveReqVO {
   contactName?: string
   contactPhone?: string
   taxNumber?: string
-  defaultTaxRate?: string
   remark?: string
 }
 
@@ -25,7 +24,6 @@ export interface ProjectOutsourcingVendorVO {
   contactName?: string
   contactPhone?: string
   taxNumber?: string
-  defaultTaxRate?: string
   remark?: string
   createTime: string
   updateTime: string
@@ -47,13 +45,15 @@ export const ProjectOutsourcingVendorApi = {
   createVendor: async (data: ProjectOutsourcingVendorSaveReqVO) =>
     request.post<string>({
       url: '/project/outsourcing/vendor/create',
-      data
+      data,
+      suppressBusinessError: true
     }),
 
   updateVendor: async (data: ProjectOutsourcingVendorSaveReqVO) =>
     request.put<boolean>({
       url: '/project/outsourcing/vendor/update',
-      data
+      data,
+      suppressBusinessError: true
     }),
 
   disableVendor: async (id: string, reason: string, requestId: string) =>

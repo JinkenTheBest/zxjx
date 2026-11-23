@@ -28,6 +28,9 @@ class ProjectStockCostWarehouseQueryTest {
         source(7,166,4,"confirmed","project_purchase_inbound",0);source(8,166,5,"confirmed","project_purchase_inbound",0);
         source(9,167,4,"confirmed","project_purchase_inbound",0);source(10,166,4,"draft","project_purchase_inbound",0);
         source(12,166,4,"confirmed","stock_initialization",0);source(13,166,4,"confirmed","project_purchase_inbound",1);source(14,166,4,"confirmed","project_purchase_inbound",0);
+        execute("ALTER TABLE project_stock_batch ADD effective_gross_unit_price DECIMAL(24,8)");
+        execute("ALTER TABLE project_stock_batch ADD effective_tax_rate DECIMAL(11,8)");
+        execute("ALTER TABLE project_stock_batch ADD effective_net_unit_price DECIMAL(24,8)");
         execute("CREATE TABLE project_stock_cost_adjustment(id BIGINT,tenant_id BIGINT,deleted INT,warehouse_id BIGINT,batch_id BIGINT,adjustment_no VARCHAR(40),source_document_no VARCHAR(40),material_name VARCHAR(40),status VARCHAR(40))");
         execute("INSERT INTO project_stock_cost_adjustment VALUES(1,166,0,4,7,'调价1','入库7','轴承','draft'),(2,166,0,4,7,'调价2','入库7','轴承','posted'),(3,166,0,5,8,'调价3','入库8','轴承','posted'),(4,167,0,4,7,'调价4','入库7','轴承','posted'),(5,166,1,4,7,'调价5','入库7','轴承','posted')");
     }

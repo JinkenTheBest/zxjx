@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.service.outsourcing;
 
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.project.service.outsourcing.policy.ProjectOutsourcingVirtualFlowPolicy;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingCommandDedupDO;
@@ -37,10 +38,12 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.OUTSOURCING_IDEMPOTENCY_CONFLICT;
@@ -101,7 +104,7 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
             if (order.getId() == null) {
                 throw exception(OUTSOURCING_PERSISTENCE_FAILED);
             }
-            newItems = replaceItems(order.getId(), Collections.emptyList(), request.getItems(), order.getProductUnitSnapshot());
+            newItems = saveItems(order.getId(), Collections.emptyList(), request.getItems(), order.getProductUnitSnapshot());
         } catch (DuplicateKeyException ex) {
             throw exception(OUTSOURCING_ORDER_NO_DUPLICATE);
         }
@@ -129,7 +132,7 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
         List<ProjectOutsourcingOrderItemDO> newItems;
         try {
             requireSingleRow(orderMapper.updateById(locked));
-            newItems = replaceItems(locked.getId(), oldItems, request.getItems(), locked.getProductUnitSnapshot());
+            newItems = saveItems(locked.getId(), oldItems, request.getItems(), locked.getProductUnitSnapshot());
         } catch (DuplicateKeyException ex) {
             throw exception(OUTSOURCING_ORDER_NO_DUPLICATE);
         }
@@ -284,24 +287,45 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
         order.setRemark(request.getRemark());
     }
 
-    private List<ProjectOutsourcingOrderItemDO> replaceItems(Long orderId,
+    private List<ProjectOutsourcingOrderItemDO> saveItems(Long orderId,
                                                               List<ProjectOutsourcingOrderItemDO> oldItems,
                                                               List<ProjectOutsourcingOrderItemDTO> requests,
                                                               String productUnit) {
-        if (!oldItems.isEmpty()) {
-            requireExactRows(itemMapper.deleteByOrderId(orderId), oldItems.size());
+        Map<Long, ProjectOutsourcingOrderItemDO> existing = new HashMap<>();
+        for (ProjectOutsourcingOrderItemDO item : oldItems) {
+            existing.put(item.getId(), item);
+        }
+        Set<Long> retainedIds = new HashSet<>();
+        for (ProjectOutsourcingOrderItemDTO request : requests) {
+            ProjectOutsourcingOrderItemDO saved = existing.get(request.getId());
+            if (saved != null && (!saved.getItemRole().equals(request.getItemRole()) || !retainedIds.add(saved.getId()))) {
+                throw exception(OUTSOURCING_ORDER_ITEM_INVALID);
+            }
+            request.setTaxRate(ProjectTaxMoney.resolveRate(saved == null ? null : saved.getTaxRate(),
+                    request.getTaxRate(), "外协维修订单参考税率"));
+        }
+        if (retainedIds.isEmpty()) {
+            if (!oldItems.isEmpty()) {
+                requireExactRows(itemMapper.deleteByOrderId(orderId), oldItems.size());
+            }
+        } else {
+            for (ProjectOutsourcingOrderItemDO item : oldItems) {
+                if (!retainedIds.contains(item.getId())) {
+                    requireSingleRow(itemMapper.deleteById(item.getId()));
+                }
+            }
         }
         Map<Long, Long> persistedInputIds = new HashMap<>();
         List<ProjectOutsourcingOrderItemDO> newItems = new ArrayList<>();
-        insertItemRole(orderId, requests, productUnit, persistedInputIds, newItems,
+        saveItemRole(orderId, requests, productUnit, persistedInputIds, retainedIds, newItems,
                 ProjectOutsourcingOrderItemRoleEnum.INPUT.getRole());
-        insertItemRole(orderId, requests, productUnit, persistedInputIds, newItems,
+        saveItemRole(orderId, requests, productUnit, persistedInputIds, retainedIds, newItems,
                 ProjectOutsourcingOrderItemRoleEnum.OUTPUT.getRole());
         return newItems;
     }
 
-    private void insertItemRole(Long orderId, List<ProjectOutsourcingOrderItemDTO> requests,
-                                String productUnit, Map<Long, Long> persistedInputIds,
+    private void saveItemRole(Long orderId, List<ProjectOutsourcingOrderItemDTO> requests,
+                                String productUnit, Map<Long, Long> persistedInputIds, Set<Long> retainedIds,
                                 List<ProjectOutsourcingOrderItemDO> newItems, String role) {
         for (ProjectOutsourcingOrderItemDTO request : requests) {
             if (!role.equals(request.getItemRole())) {
@@ -312,7 +336,9 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
             if (request.getReturnOfItemId() != null && returnOfItemId == null) {
                 throw exception(OUTSOURCING_ORDER_ITEM_INVALID);
             }
+            BigDecimal taxRate = request.getTaxRate();
             ProjectOutsourcingOrderItemDO item = ProjectOutsourcingOrderItemDO.builder()
+                    .id(retainedIds.contains(request.getId()) ? request.getId() : null)
                     .orderId(orderId)
                     .itemRole(request.getItemRole())
                     .returnOfItemId(returnOfItemId)
@@ -322,9 +348,10 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
                     .settlementBasis(request.getSettlementBasis())
                     .settlementQuantity(ZERO_QUANTITY)
                     .taxIncludedUnitPrice(request.getTaxIncludedUnitPrice())
-                    .taxRate(request.getTaxRate())
+                    .taxRate(taxRate)
+                    .netUnitPrice(ProjectTaxMoney.net(request.getTaxIncludedUnitPrice(), taxRate))
                     .build();
-            requireSingleRow(itemMapper.insert(item));
+            requireSingleRow(item.getId() == null ? itemMapper.insert(item) : itemMapper.updateById(item));
             if (item.getId() == null) {
                 throw exception(OUTSOURCING_PERSISTENCE_FAILED);
             }
@@ -551,6 +578,7 @@ public class ProjectOutsourcingOrderServiceImpl implements ProjectOutsourcingOrd
         value.put("settlementQuantity", item.getSettlementQuantity());
         value.put("taxIncludedUnitPrice", item.getTaxIncludedUnitPrice());
         value.put("taxRate", item.getTaxRate());
+        value.put("netUnitPrice", item.getNetUnitPrice());
         value.put("remark", item.getRemark());
         return value;
     }

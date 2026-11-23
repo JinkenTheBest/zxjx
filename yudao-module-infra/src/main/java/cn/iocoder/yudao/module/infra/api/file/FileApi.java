@@ -61,6 +61,17 @@ public interface FileApi {
                                        Long size);
 
     /**
+     * 查询当前用户已有上传记录的真实元数据。
+     *
+     * @param url 文件访问地址，允许携带临时签名参数
+     * @param name 文件名称
+     * @param userId 经服务端认证的当前用户编号
+     * @return 最新匹配记录的元数据；未匹配返回 {@code null}
+     */
+    FileValidationRespDTO findUploadedFile(@NotEmpty(message = "URL 不能为空") String url,
+                                           @NotEmpty(message = "文件名称不能为空") String name, Long userId);
+
+    /**
      * 生成文件预签名地址，用于读取
      *
      * @param url 完整的文件访问地址

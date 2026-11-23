@@ -60,6 +60,9 @@ public class ProjectMaterialRequisitionOutboundRespVO {
         private String qty;
         private String consumedUnitPrice;
         private String consumedAmount;
+        private String taxRate;
+        private String netUnitPrice;
+        private String netAmount;
         private Integer consumedPriceVersion;
         private String effectiveUnitPrice;
         private String effectiveAmount;
@@ -80,6 +83,12 @@ public class ProjectMaterialRequisitionOutboundRespVO {
         private String costAdjustmentId;
         private String beforeUnitPrice;
         private String afterUnitPrice;
+        private String beforeGrossUnitPrice;
+        private String beforeTaxRate;
+        private String beforeNetUnitPrice;
+        private String afterGrossUnitPrice;
+        private String afterTaxRate;
+        private String afterNetUnitPrice;
         private String reason;
         private String operatorUserId;
         private String operatorName;

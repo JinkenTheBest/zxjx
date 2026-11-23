@@ -7,11 +7,13 @@ import cn.iocoder.yudao.module.project.controller.admin.quality.vo.*;
 import cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectReworkLaborDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.quality.ProjectReworkRecordDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostRevisionDO;
 import cn.iocoder.yudao.module.project.dal.mysql.labor.ProjectReworkLaborMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectReworkRecordMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostLedgerMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostRevisionMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.enums.ProjectReworkStatusEnum;
 import cn.iocoder.yudao.module.project.service.cost.*;
 import cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseAllocationService;
@@ -33,6 +35,8 @@ import java.util.*;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
+import static cn.iocoder.yudao.module.project.service.labor.ProjectReworkLaborPrice.validateEffectiveAmount;
+import static cn.iocoder.yudao.module.project.service.labor.ProjectReworkLaborPrice.validateGrossAmount;
 
 /** 逐月实际返工工费；完成流转与旧单笔更正分别保留原入口。 */
 @Service
@@ -40,7 +44,6 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 public class ProjectReworkLaborService {
     private static final String CREATE="返工工费上报", REVISE="返工工费更正", QUERY="返工工费查询";
     private static final String SOURCE="rework_labor";
-    private static final BigDecimal MAX_AMOUNT=new BigDecimal("9999999999999999.99");
     @Resource private ProjectBaseMapper projectMapper;
     @Resource private ProjectReworkRecordMapper reworkMapper;
     @Resource private ProjectReworkLaborMapper laborMapper;
@@ -59,7 +62,8 @@ public class ProjectReworkLaborService {
         return atNode(CREATE, () -> {
             validateIdentity(id,operatorUserId,CREATE);
             if(request==null) throw invalidParamException(CREATE+"失败：上报参数不能为空");
-            validateAmount(request.getCostAmount(),CREATE);
+            validateGrossAmount(request.getCostAmount(),CREATE);
+            ProjectReworkLaborPrice price=ProjectReworkLaborPrice.create(request.getCostAmount(),request.getTaxRate(),CREATE);
             validateRequest(request.getRequestId(),CREATE);
             if(request.getFeeDate()==null || request.getRemark()!=null && request.getRemark().length()>500)
                 throw invalidParamException(CREATE+"失败：费用日期不能为空，备注不能超过500个字符");
@@ -70,10 +74,11 @@ public class ProjectReworkLaborService {
             ProjectReworkLaborDO existing=laborMapper.selectByRequestForUpdate(id,operatorUserId,request.getRequestId());
             if(existing!=null) {
                 if(!Objects.equals(rework.getProjectId(),existing.getProjectId())
-                        || existing.getAmount().compareTo(request.getCostAmount())!=0
+                        || existing.getAmount().compareTo(price.getOriginalAmount())!=0
+                        || ProjectTaxMoney.rate(existing.getTaxRate(),CREATE).compareTo(price.getTaxRate())!=0
                         || !Objects.equals(existing.getFeeDate(),request.getFeeDate())
                         || !Objects.equals(existing.getRemark(),request.getRemark()))
-                    throw invalidParamException(CREATE+"失败：同一提交标识对应的金额、日期或备注不一致");
+                    throw invalidParamException(CREATE+"失败：同一提交标识对应的金额、税率、日期或备注不一致");
                 effective(existing,true,CREATE);
                 log.info("返工工费上报重试成功：返工编号={}，明细编号={}，未重复入账",id,existing.getId());
                 return existing.getId();
@@ -83,20 +88,21 @@ public class ProjectReworkLaborService {
                 throw invalidParamException(CREATE+"失败：返工已完成，只能更正已有工费，不能新增");
             validateNewDate(request.getFeeDate(),today,CREATE);
             ProjectReworkLaborDO fact=ProjectReworkLaborDO.builder().projectId(rework.getProjectId()).reworkId(id)
-                    .amount(request.getCostAmount()).feeDate(request.getFeeDate()).operatorUserId(operatorUserId)
+                    .amount(price.getOriginalAmount()).taxRate(price.getTaxRate()).netAmount(price.getNetAmount())
+                    .feeDate(request.getFeeDate()).operatorUserId(operatorUserId)
                     .requestId(request.getRequestId()).remark(request.getRemark()).build();
             fact.setTenantId(TenantContextHolder.getRequiredTenantId());
             if(laborMapper.insert(fact)!=1 || fact.getId()==null) throw invalidParamException(CREATE+"失败：上报事实未保存");
             Long ledgerId=postingService.post(ProjectCostLedgerPostReqDTO.builder().idempotencyKey(SOURCE+":"+fact.getId())
                     .projectId(fact.getProjectId()).sourceType(SOURCE).sourceId(fact.getId()).sourceDocumentId(id)
-                    .costType("labor").amount(fact.getAmount()).occurDate(fact.getFeeDate()).remark(fact.getRemark()).build());
+                    .costType("labor").amount(price.effectiveAmount()).occurDate(fact.getFeeDate()).remark(fact.getRemark()).build());
             if(ledgerId==null) throw invalidParamException(CREATE+"失败：实际成本入账未完成");
             refreshTotal(rework,CREATE);
             audit(fact,operatorUserId,"rework_labor_create","逐月上报返工工费",null,Collections.emptyMap(),
-                    snapshot(fact,fact.getAmount(),fact.getFeeDate(),ledgerId),CREATE);
+                    snapshot(fact,price,fact.getFeeDate(),ledgerId),CREATE);
             monthlyExpenseAllocationService.recalculateMonths(scope,operatorUserId,null,"新增返工逐月工费后重算月度费用");
             log.info("返工工费上报成功：项目编号={}，返工编号={}，明细编号={}，金额={}，费用日期={}，操作人={}",
-                    fact.getProjectId(),id,fact.getId(),fact.getAmount(),fact.getFeeDate(),operatorUserId);
+                    fact.getProjectId(),id,fact.getId(),price.effectiveAmount(),fact.getFeeDate(),operatorUserId);
             return fact.getId();
         });
     }
@@ -107,7 +113,8 @@ public class ProjectReworkLaborService {
         atNode(REVISE,()->{
             validateIdentity(id,operatorUserId,REVISE);
             if(request==null) throw invalidParamException(REVISE+"失败：更正参数不能为空");
-            validateAmount(request.getCostAmount(),REVISE); validateAmount(request.getExpectedAmount(),REVISE);
+            validateGrossAmount(request.getCostAmount(),REVISE);
+            validateEffectiveAmount(request.getExpectedAmount(),REVISE);
             validateRequest(request.getRequestId(),REVISE);
             if(request.getFeeDate()==null || request.getExpectedFeeDate()==null
                     || request.getReason()==null || request.getReason().trim().isEmpty() || request.getReason().length()>500)
@@ -129,11 +136,9 @@ public class ProjectReworkLaborService {
                 throw invalidParamException(REVISE+"失败：工费归属已变化，请刷新后重试");
             ProjectCostLedgerDO ledger=effective(fact,true,REVISE);
             String key="rwl:"+id+":"+request.getRequestId();
-            ProjectCostRevisionReqDTO revision=ProjectCostRevisionReqDTO.builder().projectId(fact.getProjectId())
-                    .ledgerId(ledger.getId()).revisionKey(key).expectedAmount(request.getExpectedAmount())
-                    .amount(request.getCostAmount()).expectedOccurDate(request.getExpectedFeeDate())
-                    .occurDate(request.getFeeDate()).reason(request.getReason()).build();
-            if(revisionMapper.selectByRevisionKey(key)!=null) {
+            ProjectCostRevisionDO saved=revisionMapper.selectByRevisionKey(key);
+            if(saved!=null) {
+                ProjectCostRevisionReqDTO revision=ProjectReworkLaborPrice.retry(ledger,key,request,saved,REVISE);
                 if(revisionService.revise(revision)==null) throw invalidParamException(REVISE+"失败：成本修订未保存");
                 log.info("返工工费更正重试成功：明细编号={}，未恢复旧有效值",id);
                 return null;
@@ -146,19 +151,23 @@ public class ProjectReworkLaborService {
             if(ledger.getAmount().compareTo(request.getExpectedAmount())!=0
                     || !Objects.equals(ledger.getOccurDate(),request.getExpectedFeeDate()))
                 throw invalidParamException(REVISE+"失败：金额或日期已被更正，请刷新后重试");
-            if(revisionService.revise(revision)==null) throw invalidParamException(REVISE+"失败：成本修订未保存");
+            ProjectReworkLaborPrice before=currentPrice(fact,ledger,REVISE);
+            ProjectReworkLaborPrice after=ProjectReworkLaborPrice.revise(
+                    request.getCostAmount(),before.getTaxRate(),request.getTaxRate(),REVISE);
+            if(revisionService.revise(before.revision(ledger,key,request,after))==null)
+                throw invalidParamException(REVISE+"失败：成本修订未保存");
             refreshTotal(rework,REVISE);
             audit(fact,operatorUserId,"rework_labor_revision","更正返工逐月工费",request.getReason(),
-                    snapshot(fact,ledger.getAmount(),ledger.getOccurDate(),ledger.getId()),
-                    snapshot(fact,request.getCostAmount(),request.getFeeDate(),ledger.getId()),REVISE);
+                    snapshot(fact,before,ledger.getOccurDate(),ledger.getId()),
+                    snapshot(fact,after,request.getFeeDate(),ledger.getId()),REVISE);
             monthlyExpenseAllocationService.recalculateMonths(scope,operatorUserId,null,"更正返工逐月工费后重算原新月份费用");
             log.info("返工工费更正成功：明细编号={}，原金额={}，新金额={}，原日期={}，新日期={}，操作人={}",
-                    id,ledger.getAmount(),request.getCostAmount(),ledger.getOccurDate(),request.getFeeDate(),operatorUserId);
+                    id,ledger.getAmount(),after.effectiveAmount(),ledger.getOccurDate(),request.getFeeDate(),operatorUserId);
             return null;
         });
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResult<ProjectReworkLaborRespVO> getPage(ProjectReworkLaborPageReqVO request) {
         return atNode(QUERY,()->{
             if(request==null || request.getId()==null || request.getId()<=0) throw invalidParamException(QUERY+"失败：返工编号必须大于零");
@@ -169,9 +178,13 @@ public class ProjectReworkLaborService {
             List<ProjectReworkLaborRespVO> rows=new ArrayList<>();
             for(ProjectReworkLaborDO fact:page.getList()) {
                 ProjectCostLedgerDO ledger=effective(fact,false,QUERY);
+                ProjectReworkLaborPrice price=currentPrice(fact,ledger,QUERY);
                 ProjectReworkLaborRespVO row=new ProjectReworkLaborRespVO();
                 row.setId(fact.getId());row.setReworkId(fact.getReworkId());row.setProjectId(fact.getProjectId());
                 row.setCostAmount(ledger.getAmount());row.setFeeDate(ledger.getOccurDate());
+                row.setOriginalCostAmount(price.getOriginalAmount());
+                row.setTaxRate(price.getTaxRate());
+                row.setNetCostAmount(price.getNetAmount());
                 row.setLaborMonth(YearMonth.from(ledger.getOccurDate()).toString());row.setRemark(fact.getRemark());
                 row.setCreateTime(fact.getCreateTime());
                 AdminUserRespDTO user=users.get(fact.getOperatorUserId());if(user!=null) row.setCreatorName(user.getNickname());
@@ -201,7 +214,7 @@ public class ProjectReworkLaborService {
         facts.sort(Comparator.comparing(ProjectReworkLaborDO::getId));
         BigDecimal total=BigDecimal.ZERO;
         for(ProjectReworkLaborDO fact:facts) total=total.add(effective(fact,true,node).getAmount());
-        validateAmount(total,node);
+        validateEffectiveAmount(total,node);
         if(reworkMapper.updateById(ProjectReworkRecordDO.builder().id(rework.getId()).costAmount(total).build())!=1)
             throw invalidParamException(node+"失败：返工有效工费累计未保存");
     }
@@ -210,10 +223,24 @@ public class ProjectReworkLaborService {
         ProjectCostLedgerDO ledger=current?ledgerMapper.selectBySourceForUpdate(SOURCE,fact.getId()):ledgerMapper.selectBySource(SOURCE,fact.getId());
         if(ledger==null || !Objects.equals(TenantContextHolder.getRequiredTenantId(),ledger.getTenantId())
                 || !Objects.equals(fact.getProjectId(),ledger.getProjectId()) || !Objects.equals(fact.getReworkId(),ledger.getSourceDocumentId())
-                || Boolean.TRUE.equals(ledger.getReverseFlag()) || !"labor".equals(ledger.getCostType()) || ledger.getOccurDate()==null)
+                || Boolean.TRUE.equals(ledger.getReverseFlag()) || !"labor".equals(ledger.getCostType())
+                || ledger.getId()==null || ledger.getOccurDate()==null)
             throw invalidParamException(node+"失败：上报事实与有效人工费用不一致，请核对");
-        validateAmount(ledger.getAmount(),node);
+        validateEffectiveAmount(ledger.getAmount(),node);
         return ledger;
+    }
+    private ProjectReworkLaborPrice currentPrice(ProjectReworkLaborDO fact,ProjectCostLedgerDO ledger,String node) {
+        ProjectCostRevisionDO latest=revisionMapper.selectLatestByLedgerId(ledger.getId());
+        ProjectReworkLaborPrice price=latest==null
+                ? new ProjectReworkLaborPrice(fact.getAmount(),fact.getTaxRate(),fact.getNetAmount())
+                : ProjectReworkLaborPrice.afterRevision(latest);
+        LocalDate date=latest==null ? fact.getFeeDate() : latest.getAfterOccurDate();
+        if(price.effectiveAmount()==null || price.effectiveAmount().compareTo(ledger.getAmount())!=0
+                || !Objects.equals(date,ledger.getOccurDate())
+                || latest!=null && (latest.getAfterAmount()==null || latest.getAfterAmount().compareTo(ledger.getAmount())!=0)) {
+            throw invalidParamException(node+"失败：返工工费计价与有效人工费用不一致，请核对");
+        }
+        return price;
     }
     private void requireFact(ProjectReworkLaborDO fact,String node) {
         if(fact==null || !Objects.equals(TenantContextHolder.getRequiredTenantId(),fact.getTenantId()))
@@ -226,18 +253,14 @@ public class ProjectReworkLaborService {
     private void validateIdentity(Long id,Long operator,String node) {
         if(id==null || id<=0 || operator==null || operator<=0) throw invalidParamException(node+"失败：记录编号及当前操作人必须完整有效");
     }
-    private void validateAmount(BigDecimal amount,String node) {
-        if(amount==null || amount.signum()<0 || amount.scale()>2 || amount.compareTo(MAX_AMOUNT)>0)
-            throw invalidParamException(node+"失败：金额必须非负且最多16位整数和2位小数，累计不得超出保存范围");
-    }
     private void validateRequest(String id,String node) {
         if(id==null || id.trim().isEmpty() || id.length()>64) throw invalidParamException(node+"失败：提交标识不能为空且不能超过64个字符");
     }
     private void validateNewDate(LocalDate date,LocalDate today,String node) {
         if(date.isBefore(today)) throw invalidParamException(node+"失败：费用日期只能为今天及以后");
     }
-    private Map<String,Object> snapshot(ProjectReworkLaborDO fact,BigDecimal amount,LocalDate date,Long ledgerId) {
-        Map<String,Object> values=new LinkedHashMap<>();values.put("laborId",fact.getId());values.put("costAmount",amount.toPlainString());
+    private Map<String,Object> snapshot(ProjectReworkLaborDO fact,ProjectReworkLaborPrice price,LocalDate date,Long ledgerId) {
+        Map<String,Object> values=new LinkedHashMap<>();values.put("laborId",fact.getId());price.fillSnapshot(values);
         values.put("feeDate",date.toString());values.put("laborMonth",YearMonth.from(date).toString());
         values.put("costLedgerId",ledgerId);values.put("requestId",fact.getRequestId());return values;
     }

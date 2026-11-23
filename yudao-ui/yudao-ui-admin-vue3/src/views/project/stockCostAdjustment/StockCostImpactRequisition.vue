@@ -13,9 +13,9 @@
       <el-table-column label="领用数量" min-width="90" align="right"><template #default="{ row }">{{ formatCostQuantity(row.consumedQty) }} {{ row.unit }}</template></el-table-column>
       <el-table-column label="调整前单价 / 元" min-width="140" align="right"><template #default="{ row }"><span :class="{ 'price-before': row.adjusted }">{{ formatCostPrice(row.beforeUnitPrice) }}</span></template></el-table-column>
       <el-table-column label="调整后单价 / 元" min-width="140" align="right"><template #default="{ row }"><span :class="{ 'price-after': row.adjusted }">{{ formatCostPrice(row.afterUnitPrice) }}</span></template></el-table-column>
-      <el-table-column label="本批原金额 / 元" min-width="120" align="right"><template #default="{ row }"><span :class="{ 'price-before': row.adjusted }" :title="row.beforeCalculationAmount">{{ formatCostAmount(row.beforeAmount) }}</span></template></el-table-column>
-      <el-table-column :label="estimated ? '本批预计金额 / 元' : '本批新金额 / 元'" min-width="125" align="right"><template #default="{ row }"><span :class="{ 'price-after': row.adjusted }" :title="row.afterCalculationAmount">{{ formatCostAmount(row.afterAmount) }}</span></template></el-table-column>
-      <el-table-column label="本批差额 / 元" min-width="110" align="right"><template #default="{ row }"><strong v-if="row.adjusted" class="price-after">{{ formatCostAmount(row.differenceAmount) }}</strong><span v-else>无变动</span></template></el-table-column>
+      <el-table-column label="本批原金额 / 元" min-width="120" align="right"><template #default="{ row }"><span :class="{ 'price-before': row.adjusted }" :title="row.beforeCalculationAmount">{{ formatTaxMoney(row.beforeAmount) }}</span></template></el-table-column>
+      <el-table-column :label="estimated ? '本批预计金额 / 元' : '本批新金额 / 元'" min-width="125" align="right"><template #default="{ row }"><span :class="{ 'price-after': row.adjusted }" :title="row.afterCalculationAmount">{{ formatTaxMoney(row.afterAmount) }}</span></template></el-table-column>
+      <el-table-column label="本批差额 / 元" min-width="110" align="right"><template #default="{ row }"><strong v-if="row.adjusted" class="price-after">{{ formatTaxMoney(row.differenceAmount) }}</strong><span v-else>无变动</span></template></el-table-column>
     </el-table>
     <footer class="impact-requisition__total">
       <strong>领料单合计</strong>
@@ -23,7 +23,7 @@
       <span>{{ estimated ? '预计调整后' : '调整后' }} <b class="price-after">{{ formatCostAmount(impact.afterAmount) }}</b> 元</span>
       <span>整单差额 <b>{{ formatCostAmount(impact.differenceAmount) }}</b> 元</span>
     </footer>
-    <p class="impact-requisition__note">每批金额＝本批领用数量×单价；整单合计按精确金额汇总后取两位，可能与逐行显示金额相差 0.01 元。</p>
+    <p class="impact-requisition__note">每批金额按本批领用数量与有效单价计算，整单金额汇总后显示两位小数。</p>
     <p v-if="!estimated" class="impact-requisition__note">入账：{{ impact.operatorName || '人员未记录' }} · {{ formatDisplayDateTime(impact.operateTime, '时间未记录') }}</p>
   </article>
 </template>
@@ -31,6 +31,7 @@
 <script setup lang="ts">
 import type { StockCostAdjustmentImpact, StockCostImpactBatch } from '@/api/project/stockCostAdjustment'
 import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
+import { formatTaxMoney } from '@/views/project/shared/taxMoney'
 import { formatCostQuantity, formatCostPrice, formatCostAmount } from './stockCostAdjustmentDisplay'
 type Impact = Omit<StockCostAdjustmentImpact, 'id' | 'operatorUserId' | 'operatorName' | 'operateTime'> & Partial<Pick<StockCostAdjustmentImpact, 'operatorName' | 'operateTime'>>
 defineProps<{ impact: Impact; estimated: boolean }>()

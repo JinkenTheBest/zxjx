@@ -3,13 +3,9 @@ package cn.iocoder.yudao.module.project.controller.admin.outsourcing.vo;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
-import javax.validation.constraints.DecimalMax;
-import javax.validation.constraints.DecimalMin;
-import javax.validation.constraints.Digits;
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Positive;
 import javax.validation.constraints.Size;
-import java.math.BigDecimal;
 
 @Schema(description = "Admin - project outsourcing vendor create/update Request VO")
 @Data
@@ -34,11 +30,6 @@ public class ProjectOutsourcingVendorSaveReqVO {
 
     @Size(max = 64, message = "Tax number cannot exceed 64 characters")
     private String taxNumber;
-
-    @DecimalMin(value = "0", message = "Default tax rate cannot be negative")
-    @DecimalMax(value = "100", message = "Default tax rate cannot exceed 100")
-    @Digits(integer = 3, fraction = 4, message = "Default tax rate format is invalid")
-    private BigDecimal defaultTaxRate;
 
     private String remark;
 

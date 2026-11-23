@@ -25,6 +25,12 @@ public class ProjectCostRevisionDO extends TenantBaseDO {
     private String revisionKey;
     private BigDecimal beforeAmount;
     private BigDecimal afterAmount;
+    private BigDecimal beforeOriginalAmount;
+    private BigDecimal afterOriginalAmount;
+    private BigDecimal beforeTaxRate;
+    private BigDecimal afterTaxRate;
+    private BigDecimal beforeNetAmount;
+    private BigDecimal afterNetAmount;
     private LocalDate beforeOccurDate;
     private LocalDate afterOccurDate;
     private String reason;

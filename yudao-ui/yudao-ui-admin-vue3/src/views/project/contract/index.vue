@@ -473,7 +473,7 @@ import {
   type ProjectContractVO
 } from '@/api/project/contract'
 import { confirmProjectAction } from '@/views/project/shared/confirmProjectAction.mjs'
-import { formatCostAmount } from '@/views/project/costApply/costApplyActions.mjs'
+import { formatTaxMoney } from '../shared/taxMoney'
 import ProjectOperationLogPanel from '@/views/project/shared/ProjectOperationLogPanel.vue'
 
 defineOptions({ name: 'ProjectContract' })
@@ -481,7 +481,7 @@ defineOptions({ name: 'ProjectContract' })
 const getContractStatusLabel = (status: unknown) => status === 'active' ? '有效' : status === 'voided' ? '已作废' : status == null || status === '' ? '—' : '未知状态'
 const formatDateTime = (value: unknown) => formatDisplayDateTime(value, value == null || value === '' ? '—' : '日期异常')
 const formatContractAmount = (value: ProjectContractVO['contractAmount']) =>
-  value == null || value === '' ? '—' : formatCostAmount(String(value))
+  formatTaxMoney(value, 2, true)
 
 type ContractFormData = Omit<ProjectContractSaveReqVO, 'attachmentUrls' | 'customData'> & {
   attachmentUrls: string[]

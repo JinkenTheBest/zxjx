@@ -209,7 +209,7 @@ class ProjectOutsourcingDataPermissionMyBatisTest extends BaseDbUnitTest {
                 + "service_net_amount DECIMAL(18,2), service_tax_amount DECIMAL(18,2), "
                 + "company_loss_cost DECIMAL(18,2), vendor_loss_deduction DECIMAL(18,2), "
                 + "adjustment_amount DECIMAL(18,2), payable_amount DECIMAL(18,2), request_id VARCHAR(100), "
-                + "final_payable_amount DECIMAL(18,2), receipt_snapshot_json JSON, "
+                + "final_payable_amount DECIMAL(18,2), final_tax_rate DECIMAL(11,8), final_net_payable_amount DECIMAL(24,8), receipt_snapshot_json JSON, "
                 + "confirmed_by BIGINT, confirmed_at DATETIME, reverse_request_id VARCHAR(100), "
                 + "reversed_by BIGINT, reversed_at DATETIME, reverse_reason VARCHAR(500), remark VARCHAR(500), "
                 + "creator VARCHAR(64), create_time DATETIME, updater VARCHAR(64), update_time DATETIME, "

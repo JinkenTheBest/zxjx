@@ -20,10 +20,10 @@
         <el-descriptions-item label="创建时间">{{ displayTime(project.createTime) }}</el-descriptions-item>
       </el-descriptions>
       <el-descriptions title="经营与计划" :column="2" border>
-        <el-descriptions-item label="项目金额">{{ formatDecimalDisplay(project.contractAmount, '—') }}</el-descriptions-item>
-        <el-descriptions-item label="总成本">{{ formatDecimalDisplay(project.totalCostAmount, '—') }}</el-descriptions-item>
-        <el-descriptions-item label="项目利润">{{ formatDecimalDisplay(project.profitAmount, '—') }}</el-descriptions-item>
-        <el-descriptions-item label="毛利率">{{ displayPercent(project.profitRate, 2) }}</el-descriptions-item>
+        <el-descriptions-item label="项目金额">{{ formatTaxMoney(project.effectiveContractAmount ?? project.netAmount ?? project.contractAmountText ?? project.contractAmount) }}</el-descriptions-item>
+        <el-descriptions-item label="总成本">{{ formatTaxMoney(project.totalCostAmount, 2, true) }}</el-descriptions-item>
+        <el-descriptions-item label="项目利润">{{ formatTaxMoney(project.profitAmount, 2, true) }}</el-descriptions-item>
+        <el-descriptions-item label="毛利率">{{ formatTaxMoneyPercent(project.profitRate) }}</el-descriptions-item>
         <el-descriptions-item label="验收进度">{{ displayPercent(project.acceptanceProgressPercent) }}</el-descriptions-item>
         <el-descriptions-item label="开工日期">{{ displayDate(project.startDate) }}</el-descriptions-item>
         <el-descriptions-item label="回厂日期">{{ displayDate(project.returnToFactoryDate) }}</el-descriptions-item>
@@ -53,8 +53,8 @@
           <el-table-column label="规格" prop="specModel" min-width="100" show-overflow-tooltip />
           <el-table-column label="数量" align="right" min-width="90"><template #default="{ row }">{{ formatQuantityDisplay(row.qty, '—') }}</template></el-table-column>
           <el-table-column label="单位" prop="unit" min-width="60" />
-          <el-table-column label="单价" align="right" min-width="85"><template #default="{ row }">{{ formatDecimalDisplay(row.unitPrice, '—') }}</template></el-table-column>
-          <el-table-column label="金额" align="right" min-width="90"><template #default="{ row }">{{ formatDecimalDisplay(row.amount, '—') }}</template></el-table-column>
+          <el-table-column label="单价" align="right" min-width="85" show-overflow-tooltip><template #default="{ row }">{{ formatTaxMoney(row.netUnitPrice ?? row.unitPrice) }}</template></el-table-column>
+          <el-table-column label="金额" align="right" min-width="90" show-overflow-tooltip><template #default="{ row }">{{ formatTaxMoney(row.netAmount ?? row.amount) }}</template></el-table-column>
           <el-table-column label="备注" prop="remark" min-width="120" show-overflow-tooltip />
         </el-table>
       </section>
@@ -74,6 +74,7 @@ import { ProjectProductOutboundApi, normalizePositiveLong, type ProjectProductOu
 import { getBusinessErrorMessage } from '@/config/axios/businessError.mjs'
 import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
 import { formatDecimalDisplay, formatQuantityDisplay } from '@/utils/numberDisplay'
+import { formatTaxMoney, formatTaxMoneyPercent } from '../shared/taxMoney'
 import { checkPermi } from '@/utils/permission'
 import { formatBusinessName } from '@/views/project/shared/businessDisplay'
 import { getProjectStatusLabel, getProjectTypeLabel } from '@/views/project/shared/projectDisplay'
@@ -105,7 +106,7 @@ const invalidateRequest = () => { requestId += 1 }
 
 const displayDate = (value: unknown) => formatDisplayDate(value, value == null || value === '' ? '—' : '日期异常')
 const displayTime = (value: unknown) => formatDisplayDateTime(value, value == null || value === '' ? '—' : '日期异常')
-const displayPercent = (value: unknown, shift = 0) => value == null || value === '' ? '—' : `${formatDecimalDisplay(value, '—', shift)}%`
+const displayPercent = (value: unknown) => value == null || value === '' ? '—' : `${formatDecimalDisplay(value, '—')}%`
 const canView = (kind: DetailKind) => kind === 'project' ? canViewProject.value : canViewOutbound.value
 const isAllowed = (target: Selection) => props.active && canView(target.kind)
   && target.signoffId === currentSignoffId.value && target.projectId === currentProjectId.value

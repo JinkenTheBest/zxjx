@@ -44,6 +44,7 @@ public class ProjectMaterialSaveReqVO {
 
     @Schema(description = "参考单价", example = "360.00")
     private BigDecimal referencePrice;
+    private BigDecimal taxRate;
 
     @Schema(description = "预警等级", example = "low")
     private String warningLevel;

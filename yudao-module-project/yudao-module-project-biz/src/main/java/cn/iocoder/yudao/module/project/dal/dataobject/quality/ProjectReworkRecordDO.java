@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.project.dal.dataobject.quality;
 
 import cn.iocoder.yudao.framework.tenant.core.db.TenantBaseDO;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
@@ -57,6 +58,14 @@ public class ProjectReworkRecordDO extends TenantBaseDO {
     private Long verifyAcceptanceId;
 
     private BigDecimal costAmount;
+
+    private BigDecimal taxRate;
+
+    private BigDecimal netCostAmount;
+
+    public BigDecimal getEffectiveCostAmount() {
+        return ProjectTaxMoney.effective(costAmount, netCostAmount);
+    }
 
     @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate feeDate;

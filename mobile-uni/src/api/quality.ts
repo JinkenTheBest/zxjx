@@ -51,6 +51,7 @@ export interface ReworkRecord {
   id: string; reworkNo: string; displayName?: string; projectId: string; projectName?: string; acceptanceId: string; acceptanceNo?: string
   roundNo: number; status: string; reworkQty?: string; reason?: string; requirement?: string; startTime?: unknown; finishTime?: unknown
   verifyAcceptanceId?: string; verifyAcceptanceNo?: string; costAmount?: string; feeDate?: string; attachmentUrls?: string[]
+  originalCostAmount?: string | null; taxRate?: string | number | null; netCostAmount?: string | null
   pendingReinspection?: boolean
   pendingReinspectionApplicationId?: string; pendingReinspectionApplicationNo?: string
   pendingReinspectionApplicationStatus?: 'submitted' | 'processing'
@@ -70,14 +71,15 @@ const rework = (value: RawRework): ReworkRecord => ({
 export const getRework = async (reworkId: string) => rework(await request<RawRework>({ url: '/project/mobile/rework-record/get', query: { id: reworkId }, businessNode: '返工来源读取' }))
 export const getReworkPage = async (query: Record<string, string | number | undefined>) => page(await request<RawPage<RawRework>>({ url: '/project/mobile/rework-record/page', query, businessNode: '返工记录列表读取' }), rework)
 export const finishRework = (reworkId: string, data: { attachmentUrls?: string[]; customData?: Record<string, string>; remark?: string }) => request<boolean>({ url: '/project/mobile/rework-record/finish', method: 'POST', query: { id: reworkId }, data, businessNode: '返工完成', preventDuplicate: true })
-export const reviseReworkCost = (reworkId: string, data: { costAmount: string; feeDate: string; expectedAmount: string; expectedFeeDate: string; requestId: string; reason: string }) => request<boolean>({ url: '/project/mobile/rework-record/revise-cost', method: 'POST', query: { id: reworkId }, data, businessNode: '返工工费更正', preventDuplicate: true })
+export const reviseReworkCost = (reworkId: string, data: ReworkLaborRevision) => request<boolean>({ url: '/project/mobile/rework-record/revise-cost', method: 'POST', query: { id: reworkId }, data, businessNode: '返工工费更正', preventDuplicate: true })
 
 export interface ReworkLaborRecord {
   id: string; reworkId: string; projectId: string; costAmount: string; feeDate: string; laborMonth: string
+  originalCostAmount?: string | null; taxRate?: string | number | null; netCostAmount?: string | null
   remark?: string; createTime?: unknown; creatorName?: string
 }
-export interface ReworkLaborCreate { costAmount: string; feeDate: string; requestId: string; remark?: string }
-export interface ReworkLaborRevision { costAmount: string; feeDate: string; expectedAmount: string; expectedFeeDate: string; requestId: string; reason: string }
+export interface ReworkLaborCreate { costAmount: string; taxRate: string; feeDate: string; requestId: string; remark?: string }
+export interface ReworkLaborRevision { costAmount: string; taxRate: string; feeDate: string; expectedAmount: string; expectedFeeDate: string; requestId: string; reason: string }
 type RawReworkLabor = Omit<ReworkLaborRecord, 'id' | 'reworkId' | 'projectId'> & { id: unknown; reworkId: unknown; projectId: unknown }
 const reworkLabor = (value: RawReworkLabor): ReworkLaborRecord => ({ ...value, id: id(value.id, '返工月度工费读取'), reworkId: id(value.reworkId, '返工月度工费来源读取'), projectId: id(value.projectId, '返工月度工费项目读取') })
 export const getReworkLaborPage = async (query: { id: string; pageNo: number; pageSize: number }) => page(await request<RawPage<RawReworkLabor>>({ url: '/project/mobile/rework-record/labor/page', query, businessNode: '返工月度工费读取' }), reworkLabor)

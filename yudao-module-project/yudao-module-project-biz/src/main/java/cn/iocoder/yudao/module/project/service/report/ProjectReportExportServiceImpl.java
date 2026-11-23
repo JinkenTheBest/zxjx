@@ -170,9 +170,9 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
                 .setRemark("项目金额: " + value(project.getContractAmount())
                         + ", 成本金额: " + value(project.getTotalCostAmount())
                         + ", 毛利率: " + ProjectReportPresentationRegistry.formatProfitRate(project.getProfitRate()))
-                .setAttributes(attributes("contract_amount", project.getContractAmount(),
-                        "total_cost_amount", project.getTotalCostAmount(),
-                        "profit_amount", project.getProfitAmount(), "profit_rate", project.getProfitRate()))));
+                .setAttributes(attributes("contract_amount", value(project.getContractAmount()),
+                        "total_cost_amount", value(project.getTotalCostAmount()),
+                        "profit_amount", value(project.getProfitAmount()), "profit_rate", project.getProfitRate()))));
         return rows;
     }
 
@@ -210,6 +210,23 @@ public class ProjectReportExportServiceImpl implements ProjectReportExportServic
     private List<ProjectReportExportRowRespVO> buildMaterialRows(ProjectReportMonthRange period) {
         ProjectDashboardMaterialRespVO material = period.getStart() == null ? projectDashboardService.getMaterial()
                 : projectDashboardService.getMaterial(period.getStart(), period.getEndExclusive());
+        return buildMaterialRows(material);
+    }
+
+    @Override
+    public ProjectReportExportResult exportMaterialReport(ProjectReportExportReqVO reqVO,
+            java.util.function.BiPredicate<cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO,
+                    cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO> filter) {
+        if (reqVO.getProjectId() != null) {
+            throw new cn.iocoder.yudao.framework.common.exception.ServiceException(400,
+                    "报表项目筛选：项目无效或当前报表不支持选择项目");
+        }
+        ProjectReportMonthRange period = ProjectReportMonthRange.of("material", reqVO.getStartMonth(), reqVO.getEndMonth());
+        return new ProjectReportExportResult("领料统计.xls", SHEET_NAME,
+                buildMaterialRows(projectDashboardService.getMaterial(period.getStart(), period.getEndExclusive(), filter)));
+    }
+
+    private List<ProjectReportExportRowRespVO> buildMaterialRows(ProjectDashboardMaterialRespVO material) {
         List<ProjectReportExportRowRespVO> rows = new ArrayList<>();
         emptyIfNull(material.getProjectMaterialList()).forEach(project -> rows.add(row("领料统计", "项目")
                 .setProjectCode(project.getProjectCode())

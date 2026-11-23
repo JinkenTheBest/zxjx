@@ -165,6 +165,10 @@ public class ProjectApplicationApprovalServiceImpl implements ProjectApplication
         snapshot.put("versionNo", costApply.getVersionNo());
         snapshot.put("applyNo", costApply.getApplyNo());
         snapshot.put("projectId", costApply.getProjectId());
+        snapshot.put("amount", costApply.getAmount());
+        snapshot.put("taxRate", costApply.getTaxRate());
+        snapshot.put("netAmount", costApply.getNetAmount());
+        snapshot.put("effectiveAmount", costApply.getEffectiveAmount());
         snapshot.put("processInstanceId", costApply.getProcessInstanceId());
         snapshot.put("approvalStatus", approvalStatus);
         return snapshot;

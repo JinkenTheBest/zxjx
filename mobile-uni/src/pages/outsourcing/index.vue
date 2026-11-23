@@ -14,7 +14,7 @@ import { normalizeLongId } from '@/domain/longId'
 import { useReadOnlySource } from '@/platform/useReadOnlySource'
 import { decidePermission } from '@/platform/permissions'
 import { BusinessRequestError } from '@/platform/request'
-import { outsourcingActions, outsourcingActionLabels, normalizeOutsourcingReason, type OutsourcingAction } from '@/domain/outsourcingActions'
+import { effectiveReconciliationPayable, outsourcingActions, outsourcingActionLabels, normalizeOutsourcingReason, type OutsourcingAction } from '@/domain/outsourcingActions'
 
 const definitions = {
   vendor: { title: '外协供应商', permission: 'project:outsourcing-vendor' }, order: { title: '外协订单', permission: 'project:outsourcing-order' },
@@ -33,8 +33,8 @@ const meta = computed(() => definitions[type.value])
 const canCreate = computed(() => !sourceRecordId.value && decidePermission(`${meta.value.permission}:create`) === 'allowed')
 const numberOf = (row: OutsourcingRow) => ({vendor:row.vendorCode,order:row.orderNo,issue:row.issueNo,receipt:row.receiptNo,reconciliation:row.reconciliationNo}[type.value] || '单号不可用')
 const displayedPayable = (row: OutsourcingRow) => type.value === 'reconciliation'
-  ? row.finalPayableAmount ?? row.payableAmount ?? row.serviceGrossAmount
-  : row.payableAmount || row.serviceGrossAmount
+  ? effectiveReconciliationPayable(row)
+  : row.payableAmount ?? row.serviceGrossAmount
 const statusLabel = (value?: string) => ({ ACTIVE: '启用', DISABLED: '停用', DRAFT: '草稿', RELEASED: '已发布', IN_PROGRESS: '进行中', PARTIALLY_RECEIVED: '部分返回', PENDING_RECONCILIATION: '待对账', RECONCILED: '已对账', CANCELLED: '已取消', CONFIRMED: '已确认', REVERSED: '已冲销' }[value || ''] || '未知状态')
 const isHistorical = (row: OutsourcingRow) => type.value !== 'vendor' && row.virtualFlow !== true
 const actionsFor = (row: OutsourcingRow) => sourceRecordId.value ? [] : outsourcingActions(type.value, row, p => decidePermission(p) === 'allowed')
@@ -139,7 +139,7 @@ onShow(load)
     <view class="record-list" v-else><view v-for="row in rows" :key="row.id" class="business-card zx-card">
       <view class="business-card__head"><view class="business-card__copy"><text class="business-card__title business-card__title--document">{{ numberOf(row) }}</text><text class="business-card__sub">{{ row.vendorName || row.projectName || row.vendorNameSnapshot || '业务名称不可用' }}</text></view><text class="business-status">{{ statusLabel(row.status) }}</text></view>
       <view v-if="isHistorical(row)" class="history-tag">历史实仓单据 · 只读</view>
-      <view class="business-grid"><view><text>项目产品</text><text>{{ row.productNameSnapshot || '产品未命名' }}</text></view><view><text>项目数量</text><text>{{ formatNumber(row.productQtySnapshot) }} {{ row.productUnitSnapshot || '' }}</text></view><view><text>{{ row.finalPayableAmount != null ? '最终含税应付总额' : '应付/服务费' }}</text><text>{{ formatNumber(displayedPayable(row)) }} 元</text></view><view><text>创建时间</text><text>{{ formatDate(row.createTime,true) }}</text></view></view>
+      <view class="business-grid"><view><text>项目产品</text><text>{{ row.productNameSnapshot || '产品未命名' }}</text></view><view><text>项目数量</text><text>{{ formatNumber(row.productQtySnapshot) }} {{ row.productUnitSnapshot || '' }}</text></view><view><text>{{ row.finalPayableAmount != null ? '有效应付金额' : '应付/服务费' }}</text><text>{{ displayedPayable(row) == null ? '—' : `${formatNumber(displayedPayable(row))} 元` }}</text></view><view><text>创建时间</text><text>{{ formatDate(row.createTime,true) }}</text></view></view>
       <view class="business-actions"><button @click="openDetail(row)">查看详情</button><button v-for="action in actionsFor(row)" :key="action" :disabled="busy" @click="selectAction(row,action)">{{ outsourcingActionLabels[action] }}</button></view>
     </view></view>
     <BusinessPager v-model:page="pageNo" :page-size="10" :total="total" @update:page="load" />
@@ -152,5 +152,6 @@ onShow(load)
 
 <style scoped>
 .action-mask{position:fixed;inset:0;z-index:900;background:rgba(12,32,46,.4);display:flex;align-items:center;justify-content:center;padding:24rpx}.action-sheet{width:100%;max-width:620px;padding:28rpx;box-sizing:border-box;max-height:85vh;overflow:auto}.business-actions{flex-wrap:wrap}
+.form-error { padding: 0; background: transparent; overflow-wrap: anywhere; }
 .rule-note{margin:16rpx 0;padding:18rpx;border-radius:16rpx;background:#fff6df;color:#875d19;font-size:21rpx;line-height:1.55}.create-button{margin:0 0 18rpx}.history-tag{display:inline-flex;margin-bottom:14rpx;padding:7rpx 12rpx;border-radius:999rpx;background:#f1f3f5;color:#68727d;font-size:18rpx}.detail-card{margin-top:20rpx}.detail-head{display:flex;align-items:center;justify-content:space-between}.detail-head button{width:auto;margin:0;padding:0 18rpx;font-size:20rpx}.item-card{display:flex;flex-direction:column;gap:7rpx;margin-top:14rpx;padding:17rpx;border-radius:15rpx;background:var(--zx-color-primary-soft);font-size:21rpx}.item-card text:first-child{font-weight:800}
 </style>

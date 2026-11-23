@@ -81,6 +81,31 @@ public class FileServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testFindUploadedFile_resolvesCanonicalMetadataAndRejectsMismatch() {
+        fileMapper.insert(randomPojo(FileDO.class, o -> o.setUrl("https://files.example.com/a.txt?signature=first")
+                .setName("a.txt").setType("text/plain").setSize(12L).setId(11001L).setCreator("101")));
+        FileDO latest = randomPojo(FileDO.class, o -> o.setUrl("https://files.example.com/a.txt?signature=second")
+                .setName("a.txt").setType("application/octet-stream").setSize(20L).setId(11002L).setCreator("101"));
+        fileMapper.insert(latest);
+
+        FileDO result = fileService.findUploadedFile("https://files.example.com/a.txt?signature=request", "a.txt", 101L);
+        assertNotNull(result);
+        assertEquals(latest.getId(), result.getId());
+        assertEquals("application/octet-stream", result.getType());
+        assertEquals(20L, result.getSize());
+        assertNull(fileService.findUploadedFile("https://files.example.com/a.txt", "forged.txt", 101L));
+        assertNull(fileService.findUploadedFile("https://other.example.com/a.txt", "a.txt", 101L));
+        assertNull(fileService.findUploadedFile("", "a.txt", 101L));
+        assertNull(fileService.findUploadedFile("https://files.example.com/a.txt", "a.txt", null));
+        assertNull(fileService.findUploadedFile("https://files.example.com/a.txt", "a.txt", 102L));
+
+        fileMapper.insert(randomPojo(FileDO.class, o -> o.setUrl("https://files.example.com/a.txt?signature=other")
+                .setName("a.txt").setType("text/plain").setSize(1L).setId(11003L).setCreator("102")));
+        assertNull(fileService.findUploadedFile("https://files.example.com/a.txt", "a.txt", 101L));
+        assertEquals(1L, fileService.findUploadedFile("https://files.example.com/a.txt", "a.txt", 102L).getSize());
+    }
+
+    @Test
     public void testValidateFile() {
         FileDO dbFile = randomPojo(FileDO.class, o -> o.setUrl("https://files.example.com/a.txt")
                 .setName("a.txt").setType("text/plain").setSize(12L));

@@ -6,24 +6,84 @@ import cn.iocoder.yudao.module.project.controller.admin.material.vo.*;
 import cn.iocoder.yudao.module.project.dal.mysql.material.*;
 import cn.iocoder.yudao.module.project.service.approval.ProjectApplicationResponseAssembler;
 import cn.iocoder.yudao.module.project.service.project.ProjectResponseNameAssembler;
-import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialRequisitionDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.material.*;
+import cn.iocoder.yudao.module.project.dal.dataobject.companycost.ProjectCompanyCostDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.cost.ProjectCostLedgerDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.warehouse.ProjectWarehouseDO;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.*;
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ProjectMaterialRequisitionOutboundQueryTest {
     @AfterEach void clear(){TenantContextHolder.clear();}
+
+    @ParameterizedTest
+    @CsvSource({"true, 452.00000000", "false, 123.45678912"})
+    void postedSummaryReadsMigratedAndRepricedEffectiveCosts(boolean project, String effectiveCost) {
+        long tenant = 166L;
+        TenantContextHolder.setTenantId(tenant);
+        ProjectMaterialRequisitionOutboundQueryService query = new ProjectMaterialRequisitionOutboundQueryService();
+        ProjectMaterialRequisitionOutboundQueryMapper mapper = mock(ProjectMaterialRequisitionOutboundQueryMapper.class);
+        ReflectionTestUtils.setField(query, "mapper", mapper);
+        ReflectionTestUtils.setField(query, "projectNames", mock(ProjectResponseNameAssembler.class));
+        ReflectionTestUtils.setField(query, "traceAssembler", mock(ProjectMaterialRequisitionOutboundTraceAssembler.class));
+        Long projectId = project ? 8L : null;
+        ProjectMaterialRequisitionDO header = ProjectMaterialRequisitionDO.builder().id(1L).projectId(projectId).approvalStatus("confirmed").build();
+        ProjectMaterialRequisitionItemDO item = ProjectMaterialRequisitionItemDO.builder().id(2L).requisitionId(1L)
+                .materialId(3L).warehouseId(4L).warehouseCode("W").qty(BigDecimal.ONE).build();
+        LocalDateTime outbound = LocalDateTime.of(2026, 11, 20, 9, 0);
+        BigDecimal cost = new BigDecimal(effectiveCost);
+        ProjectStockLedgerDO ledger = ProjectStockLedgerDO.builder().id(5L).bizType("material_requisition")
+                .bizId(1L).bizItemId(2L).projectId(project ? 8L : 0L).materialId(3L).warehouseCode("W")
+                .direction("out").changeQty(BigDecimal.ONE.negate()).unitPrice(BigDecimal.TEN).amount(BigDecimal.TEN)
+                .idempotencyKey("fifo:material_requisition:1:2:0").build();
+        ledger.setTenantId(tenant); ledger.setCreator("9"); ledger.setCreateTime(outbound);
+        ProjectStockBatchConsumptionDO consumption = ProjectStockBatchConsumptionDO.builder().id(6L).bizType("material_requisition")
+                .bizId(1L).bizItemId(2L).batchId(7L).stockLedgerId(5L).qty(BigDecimal.ONE)
+                .unitPrice(BigDecimal.TEN).amount(BigDecimal.TEN).priceVersion(0).build();
+        consumption.setTenantId(tenant); consumption.setCreator("9");
+        ProjectStockBatchDO batch = ProjectStockBatchDO.builder().id(7L).sourceType("project_purchase_inbound")
+                .sourceId(10L).sourceDocumentId(11L).stockLedgerId(12L).warehouseId(4L).warehouseCode("W").materialId(3L)
+                .inboundTime(outbound.minusDays(1)).effectiveUnitPrice(cost).priceVersion(1).build();
+        batch.setTenantId(tenant);
+        List<Long> ids = Collections.singletonList(1L);
+        when(mapper.selectAuthorizedHeaders(ids)).thenReturn(Collections.singletonList(header));
+        when(mapper.readItems(tenant, ids)).thenReturn(Collections.singletonList(item));
+        when(mapper.readLedgers(tenant, ids)).thenReturn(Collections.singletonList(ledger));
+        when(mapper.readConsumptions(tenant, ids, Collections.singletonList(5L))).thenReturn(Collections.singletonList(consumption));
+        when(mapper.readBatches(tenant, Collections.singletonList(7L))).thenReturn(Collections.singletonList(batch));
+        ProjectWarehouseDO warehouse = new ProjectWarehouseDO(); warehouse.setId(4L); warehouse.setCode("W");
+        when(mapper.readWarehouses(tenant, Collections.singletonList(4L))).thenReturn(Collections.singletonList(warehouse));
+        when(mapper.readMaterials(tenant, Collections.singletonList(3L))).thenReturn(Collections.singletonList(ProjectMaterialDO.builder().id(3L).build()));
+        if (project) {
+            when(mapper.readProjectCosts(tenant, ids)).thenReturn(Collections.singletonList(ProjectCostLedgerDO.builder()
+                    .projectId(8L).sourceId(1L).sourceDocumentId(1L).sourceType("material_requisition")
+                    .costType("material").occurDate(outbound.toLocalDate()).amount(cost).build()));
+        } else {
+            ProjectCompanyCostDO companyCost = new ProjectCompanyCostDO();
+            companyCost.setSourceId(1L); companyCost.setSourceDocumentId(1L); companyCost.setSourceType("MATERIAL_REQUISITION");
+            companyCost.setCostType("material"); companyCost.setOccurDate(outbound.toLocalDate()); companyCost.setAmount(cost);
+            when(mapper.readCompanyCosts(tenant, ids)).thenReturn(Collections.singletonList(companyCost));
+        }
+        ProjectMaterialRequisitionOutboundRespVO.Summary summary = query.getOutbounds(ids).get(0).getSummary();
+        assertEquals("POSTED", summary.getResultStatus());
+        assertEquals(effectiveCost, summary.getEffectiveAmount());
+        assertEquals("10.00", summary.getOriginalBookingAmount());
+    }
     @Test void controllerReadsStartOneReadOnlySnapshotBeforeOriginalAuthorization()throws Exception{
         assertSnapshot(ProjectMaterialRequisitionController.class,"getMaterialRequisition",Long.class);
         assertSnapshot(ProjectMaterialRequisitionController.class,"getMaterialRequisitionPage",ProjectMaterialRequisitionPageReqVO.class);

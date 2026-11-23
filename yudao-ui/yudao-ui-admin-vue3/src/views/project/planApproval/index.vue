@@ -121,11 +121,11 @@
           <el-table-column label="供应商" min-width="150" prop="supplier" show-overflow-tooltip>
             <template #default="{ row }">{{ row.supplier || '-' }}</template>
           </el-table-column>
-          <el-table-column align="right" label="申请金额" prop="amount" width="126">
-            <template #default="{ row }">{{ isUnpricedPurchase(row) ? '待采购定价' : formatDecimalDisplay(row.amount, '-') }}</template>
+          <el-table-column v-if="purchase || list.some(row => normalizePlanApprovalType(row.planType || '') !== 'outsourcing')" align="right" label="申请金额" prop="amount" width="126" show-overflow-tooltip>
+            <template #default="{ row }">{{ normalizePlanApprovalType(row.planType || '') === 'outsourcing' ? '—' : formatPlanApprovalAmount(row) }}</template>
           </el-table-column>
-          <el-table-column align="right" label="预算金额" prop="budget" width="126">
-            <template #default="{ row }">{{ row.budget || '-' }}</template>
+          <el-table-column align="right" label="预算金额" prop="budget" width="126" show-overflow-tooltip>
+            <template #default="{ row }">{{ formatPlanApprovalBudget(row) }}</template>
           </el-table-column>
           <el-table-column align="center" label="附件" width="78">
             <template #default="{ row }">{{ row.attachmentUrls?.length ?? 0 }}</template>
@@ -256,8 +256,7 @@
 </template>
 
 <script lang="ts" setup>
-import { isUnpricedPurchase } from './purchaseItems'
-import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import { formatPlanApprovalAmount, formatPlanApprovalBudget } from './planApprovalAmounts'
 import type { FormInstance } from 'element-plus'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
 import { checkPermi } from '@/utils/permission'
@@ -278,7 +277,7 @@ import {
   runSessionMutation,
   withdrawPlanWithConfirmation
 } from './planApprovalActions.mjs'
-import { getPlanApprovalTypeLabel, getStatusMeta, statusOptions } from './planApprovalTypes'
+import { getPlanApprovalTypeLabel, getStatusMeta, normalizePlanApprovalType, statusOptions } from './planApprovalTypes'
 
 defineOptions({ name: 'ProjectPlanApproval' })
 const props = withDefaults(defineProps<{ purchase?: boolean }>(), { purchase: false })

@@ -20,7 +20,7 @@
             <h4>{{ warehouse.warehouseName }}</h4>
             <div class="requisition-result__warehouse-actions">
               <div class="requisition-result__warehouse-amounts"><span :title="`原始计算金额：${warehouse.originalAmount}`">本仓原始金额 {{ formatBatchAmount(warehouse.originalAmount) }}</span><span :title="`原始计算金额：${warehouse.effectiveAmount}`">本仓有效金额 {{ formatBatchAmount(warehouse.effectiveAmount) }}</span></div>
-              <StockDocumentPrintButton title="领料出库单" :document-no="result.requisitionNo" status="已出库" :items="warehouse.items.flatMap(item => item.allocations.map(allocation => ({ materialName: item.materialName, specModel: item.specModel, unit: item.unit, qty: allocation.qty, unitPrice: allocation.consumedUnitPrice, amount: allocation.consumedAmount, warehouseName: warehouse.warehouseName, remark: allocation.sourceDocumentNo ? `来源入库单：${allocation.sourceDocumentNo}` : undefined })))" price-label="原始耗用单价（元）" amount-label="原始耗用金额（元）" :fields="[{ label: '成本归属', value: result.ownerType === 'COMPANY' ? '公司' : result.projectName }, { label: '仓库', value: warehouse.warehouseName }, { label: '实际出库时间', value: formatDisplayDateTime(result.summary.outboundTime) }, { label: '成本发生日期', value: formatDisplayDate(result.summary.costDate) }, { label: '本仓原始金额', value: warehouse.originalAmount }, { label: '本仓有效金额', value: warehouse.effectiveAmount }]" />
+              <StockDocumentPrintButton title="领料出库单" :document-no="result.requisitionNo" status="已出库" :items="buildWarehousePrintItems(warehouse)" price-label="当前有效单价（元）" amount-label="当前有效金额（元）" :fields="[{ label: '成本归属', value: result.ownerType === 'COMPANY' ? '公司' : result.projectName }, { label: '仓库', value: warehouse.warehouseName }, { label: '实际出库时间', value: formatDisplayDateTime(result.summary.outboundTime) }, { label: '成本发生日期', value: formatDisplayDate(result.summary.costDate) }, { label: '本仓原始金额', value: formatBatchAmount(warehouse.originalAmount) }, { label: '本仓有效金额', value: formatBatchAmount(warehouse.effectiveAmount) }]" />
             </div>
           </header>
           <el-table :data="warehouse.items" empty-text="暂无领料明细" size="small">
@@ -31,8 +31,8 @@
                     <p class="requisition-result__hint">以下保留已记录的单价版本；未提供逐次历史金额，原始与当前金额见批次分摊明细。</p>
                     <el-table :data="allocation.priceRevisions" empty-text="暂无已记录的价格修订" size="small">
                       <el-table-column label="价格版本" prop="version" width="100" />
-                      <el-table-column label="修订前单价" min-width="180" align="right"><template #default="{ row }">{{ formatBatchPrice(row.beforeUnitPrice) }}</template></el-table-column>
-                      <el-table-column label="修订后单价" min-width="180" align="right"><template #default="{ row }">{{ formatBatchPrice(row.afterUnitPrice) }}</template></el-table-column>
+                      <el-table-column label="修订前有效单价" min-width="180" align="right" show-overflow-tooltip><template #default="{ row }"><span :title="priceTrace(row.beforeGrossUnitPrice, row.beforeTaxRate)">{{ formatBatchPrice(row.beforeUnitPrice) }}</span></template></el-table-column>
+                      <el-table-column label="修订后有效单价" min-width="180" align="right" show-overflow-tooltip><template #default="{ row }"><span :title="priceTrace(row.afterGrossUnitPrice, row.afterTaxRate)">{{ formatBatchPrice(row.afterUnitPrice) }}</span></template></el-table-column>
                       <el-table-column label="调价原因" min-width="170" show-overflow-tooltip><template #default="{ row }">{{ row.reason || '未记录' }}</template></el-table-column>
                       <el-table-column label="操作人" min-width="120" show-overflow-tooltip><template #default="{ row }">{{ row.operatorName || '未记录' }}</template></el-table-column>
                       <el-table-column label="操作时间" min-width="175"><template #default="{ row }">{{ formatDisplayDateTime(row.operateTime, '未记录') }}</template></el-table-column>
@@ -43,11 +43,11 @@
                 <el-table-column label="入库来源" min-width="135"><template #default="{ row }">{{ sourceLabel(row.sourceType) }}</template></el-table-column>
                 <el-table-column label="入库日期" min-width="120"><template #default="{ row }">{{ formatDisplayDate(row.inboundTime, '未记录') }}</template></el-table-column>
                 <el-table-column label="领用数量" min-width="115" align="right"><template #default="{ row }">{{ formatBatchQuantity(row.qty) }}</template></el-table-column>
-                <el-table-column label="原始耗用单价" min-width="180" align="right"><template #default="{ row }">{{ formatBatchPrice(row.consumedUnitPrice) }}</template></el-table-column>
-                <el-table-column label="原始耗用金额" min-width="145" align="right"><template #default="{ row }"><span :title="`原始计算金额：${row.consumedAmount}`">{{ formatBatchAmount(row.consumedAmount) }}</span></template></el-table-column>
+                <el-table-column label="耗用时有效单价" min-width="180" align="right" show-overflow-tooltip><template #default="{ row }"><span :title="priceTrace(row.consumedUnitPrice, row.taxRate)">{{ formatBatchPrice(row.netUnitPrice ?? row.consumedUnitPrice) }}</span></template></el-table-column>
+                <el-table-column label="耗用时有效金额" min-width="145" align="right" show-overflow-tooltip><template #default="{ row }"><span :title="`原始计算金额：${row.consumedAmount}`">{{ formatTaxMoney(row.netAmount ?? row.consumedAmount) }}</span></template></el-table-column>
                 <el-table-column label="原价格版本" prop="consumedPriceVersion" width="100" />
                 <el-table-column label="当前有效单价" min-width="180" align="right"><template #default="{ row }">{{ formatBatchPrice(row.effectiveUnitPrice) }}</template></el-table-column>
-                <el-table-column label="当前有效金额" min-width="145" align="right"><template #default="{ row }"><span :title="`原始计算金额：${row.effectiveAmount}`">{{ formatBatchAmount(row.effectiveAmount) }}</span></template></el-table-column>
+                <el-table-column label="当前有效金额" min-width="145" align="right" show-overflow-tooltip><template #default="{ row }"><span :title="`有效计算金额：${row.effectiveAmount}`">{{ formatTaxMoney(row.effectiveAmount) }}</span></template></el-table-column>
                 <el-table-column label="有效价格版本" prop="effectivePriceVersion" width="110" />
               </el-table></div>
             </template></el-table-column>
@@ -77,10 +77,11 @@
 
 <script setup lang="ts">
 import StockDocumentPrintButton from '@/views/project/shared/StockDocumentPrintButton.vue'
-import { ProjectMaterialRequisitionApi, type ProjectMaterialRequisitionOutboundVO } from '@/api/project/materialRequisition'
+import { ProjectMaterialRequisitionApi, type ProjectMaterialRequisitionOutboundVO, type ProjectMaterialRequisitionOutboundWarehouse } from '@/api/project/materialRequisition'
 import { normalizeWarehouseId } from '@/api/project/warehouse'
 import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
 import { formatBatchQuantity, formatBatchPrice, formatBatchAmount } from '../warehouse/warehouseBatchDisplay'
+import { formatTaxMoney } from '@/views/project/shared/taxMoney'
 import { formatRequisitionOutboundError } from './materialRequisitionRules.mjs'
 
 const props = defineProps<{ requisitionId: string; warehouseId?: string; active?: boolean }>()
@@ -92,6 +93,23 @@ const clear = () => { generation++; result.value = undefined; loading.value = fa
 const isCurrentRequest = (token: number) => token === generation && props.active !== false
 const sourceNames: Record<string, string> = { project_purchase_inbound: '采购入库', product_inbound: '验收入库', stock_initialization: '首次库存初始化' }
 const sourceLabel = (sourceType: string) => sourceNames[sourceType] || '其他入库来源'
+const priceTrace = (gross?: string | null, rate?: string | null) =>
+  gross != null && rate != null ? `含税单价：${gross}，税率：${formatTaxMoney(rate)}%` : undefined
+const buildWarehousePrintItems = (warehouse: ProjectMaterialRequisitionOutboundWarehouse) =>
+  warehouse.items.flatMap(item => item.allocations.map(allocation => ({
+    materialName: item.materialName,
+    specModel: item.specModel,
+    unit: item.unit,
+    qty: allocation.qty,
+    unitPrice: allocation.effectiveUnitPrice,
+    amount: allocation.effectiveAmount,
+    warehouseName: warehouse.warehouseName,
+    remark: [
+      allocation.sourceDocumentNo ? `来源入库单：${allocation.sourceDocumentNo}` : '',
+      `原始耗用单价：${allocation.consumedUnitPrice}，原始耗用金额：${allocation.consumedAmount}`,
+      allocation.taxRate != null ? `耗用时税率：${formatTaxMoney(allocation.taxRate)}%` : ''
+    ].filter(Boolean).join('；')
+  })))
 const reload = async () => {
   clear()
   if (props.active === false) return

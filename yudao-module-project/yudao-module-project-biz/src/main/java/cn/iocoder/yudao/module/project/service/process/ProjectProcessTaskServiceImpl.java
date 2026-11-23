@@ -6,6 +6,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.project.controller.admin.process.vo.ProjectProcessTaskPageReqVO;
+import cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectProcessLaborDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTaskDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTemplateDO;
 import cn.iocoder.yudao.module.project.dal.dataobject.process.ProjectProcessTemplateItemDO;
@@ -152,7 +153,14 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
     @Override
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void assignProcessTask(Long id, Long ownerDeptId, Long ownerUserId, Long operatorUserId, String reason,
-            BigDecimal additionalLaborAmount, java.time.LocalDate feeDate, String requestId) {
+            BigDecimal additionalLaborAmount, LocalDate feeDate, String requestId) {
+        assignProcessTask(id, ownerDeptId, ownerUserId, operatorUserId, reason, additionalLaborAmount, null, feeDate, requestId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public void assignProcessTask(Long id, Long ownerDeptId, Long ownerUserId, Long operatorUserId, String reason,
+            BigDecimal additionalLaborAmount, BigDecimal taxRate, LocalDate feeDate, String requestId) {
         validateOperatorUserId(operatorUserId);
         String normalizedReason = normalizeOptionalOperationText(reason);
         LocalDate operationDate = LocalDate.now(ZoneId.of("Asia/Shanghai"));
@@ -170,7 +178,7 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
         ProjectProcessTaskDO task = validateProcessTaskExistsForUpdate(id);
         validateTaskSnapshotUnchanged(taskSnapshot, task);
         if (processLaborService.isRetry(task, ownerDeptId, ownerUserId, operatorUserId, "assign",
-                normalizedReason, additionalLaborAmount, feeDate, requestId, operationDate)) return;
+                normalizedReason, additionalLaborAmount, taxRate, feeDate, requestId, operationDate)) return;
         validateTaskDispatchable(task);
         validateNoPendingRelatedReview(id);
         boolean sameOwner = ObjectUtil.equal(task.getOwnerDeptId(), ownerDeptId)
@@ -209,17 +217,19 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
                         task.getProgressPercent(), task.getStartTime(), task.getFinishTime(), task.getRemark()))
                 .build());
         advanceDispatchStatus(project, operatorUserId, normalizedReason);
-        processLaborService.recordAdditional(task, ownerDeptId, ownerUserId, operatorUserId, "assign",
-                normalizedReason, additionalLaborAmount, feeDate, requestId, dispatchHistoryId, operationDate);
+        ProjectProcessLaborDO labor = processLaborService.recordAdditional(task, ownerDeptId, ownerUserId, operatorUserId,
+                "assign", normalizedReason, additionalLaborAmount, taxRate, feeDate, requestId, dispatchHistoryId, operationDate);
         // 首次有效分派时固定原始工费归属；已存在事实不会改写。
         ProjectProcessTaskDO initialOwner = ProjectProcessTaskDO.builder().id(task.getId()).projectId(task.getProjectId())
-                .initialLaborAmount(task.getInitialLaborAmount()).ownerDeptId(ownerDeptId).ownerUserId(ownerUserId).build();
+                .initialLaborAmount(task.getInitialLaborAmount()).taxRate(task.getTaxRate())
+                .netInitialLaborAmount(task.getNetInitialLaborAmount())
+                .ownerDeptId(ownerDeptId).ownerUserId(ownerUserId).build();
         processLaborService.preserveInitial(initialOwner);
         createTaskOperationLog(task, hasCurrentOwner ? "process_task_reassign" : "process_task_assign",
                 hasCurrentOwner ? "工序改派" : "工序派工", operatorUserId, normalizedReason, null,
-                taskSnapshot(task), taskSnapshotWithDispatchHistory(dispatchHistoryId, task, task.getStatus(),
-                        ownerDeptId, ownerUserId, task.getProgressPercent(), task.getStartTime(),
-                        task.getFinishTime(), task.getRemark()));
+                taskSnapshot(task), withAdditionalLabor(taskSnapshotWithDispatchHistory(dispatchHistoryId, task,
+                        task.getStatus(), ownerDeptId, ownerUserId, task.getProgressPercent(), task.getStartTime(),
+                        task.getFinishTime(), task.getRemark()), labor));
         if (additionalLaborAmount != null && task.getStartTime() != null) {
             monthlyExpenseAllocationService.recalculateMonths(monthlyScope, operatorUserId, null, "工序派工追加工费");
         }
@@ -234,7 +244,14 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
     @Override
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void supplementProcessTask(Long id, Long ownerDeptId, Long ownerUserId, Long operatorUserId, String reason,
-            BigDecimal additionalLaborAmount, java.time.LocalDate feeDate, String requestId) {
+            BigDecimal additionalLaborAmount, LocalDate feeDate, String requestId) {
+        supplementProcessTask(id, ownerDeptId, ownerUserId, operatorUserId, reason, additionalLaborAmount, null, feeDate, requestId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public void supplementProcessTask(Long id, Long ownerDeptId, Long ownerUserId, Long operatorUserId, String reason,
+            BigDecimal additionalLaborAmount, BigDecimal taxRate, LocalDate feeDate, String requestId) {
         validateOperatorUserId(operatorUserId);
         String normalizedReason = normalizeOptionalOperationText(reason);
         LocalDate operationDate = LocalDate.now(ZoneId.of("Asia/Shanghai"));
@@ -251,7 +268,7 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
         ProjectProcessTaskDO task = validateProcessTaskExistsForUpdate(id);
         validateTaskSnapshotUnchanged(taskSnapshot, task);
         if (processLaborService.isRetry(task, ownerDeptId, ownerUserId, operatorUserId, "supplement",
-                normalizedReason, additionalLaborAmount, feeDate, requestId, operationDate)) return;
+                normalizedReason, additionalLaborAmount, taxRate, feeDate, requestId, operationDate)) return;
         validateTaskDispatchable(task);
         validateNoPendingRelatedReview(id);
         projectTechnicalPrepareService.validateProjectTechnicalConfirmed(task.getProjectId());
@@ -270,10 +287,10 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
                 .beforeSnapshot(taskSnapshot(task))
                 .afterSnapshot(historySupplementSnapshot(task, ownerDeptId, ownerUserId))
                 .build());
-        processLaborService.recordAdditional(task, ownerDeptId, ownerUserId, operatorUserId, "supplement",
-                normalizedReason, additionalLaborAmount, feeDate, requestId, dispatchHistoryId, operationDate);
+        ProjectProcessLaborDO labor = processLaborService.recordAdditional(task, ownerDeptId, ownerUserId, operatorUserId,
+                "supplement", normalizedReason, additionalLaborAmount, taxRate, feeDate, requestId, dispatchHistoryId, operationDate);
         createTaskOperationLog(task, "process_task_supplement", "工序补派", operatorUserId, normalizedReason, null,
-                taskSnapshot(task), supplementSnapshot(dispatchHistoryId, ownerDeptId, ownerUserId));
+                taskSnapshot(task), withAdditionalLabor(supplementSnapshot(dispatchHistoryId, ownerDeptId, ownerUserId), labor));
         if (additionalLaborAmount != null && task.getStartTime() != null) {
             monthlyExpenseAllocationService.recalculateMonths(monthlyScope, operatorUserId, null, "工序增派追加工费");
         }
@@ -623,6 +640,8 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
                 .sortNo(item.getSortNo())
                 .weightPercent(defaultDecimal(item.getWeightPercent()))
                 .initialLaborAmount(item.getInitialLaborAmount())
+                .taxRate(item.getTaxRate())
+                .netInitialLaborAmount(item.getNetInitialLaborAmount())
                 .targetQty(item.getTargetQty())
                 .planStartDate(item.getPlanStartDate())
                 .planFinishDate(item.getPlanFinishDate())
@@ -763,6 +782,15 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
         return snapshot;
     }
 
+    private Map<String, Object> withAdditionalLabor(Map<String, Object> snapshot, ProjectProcessLaborDO labor) {
+        if (labor != null) {
+            snapshot.put("additionalLaborAmount", labor.getAmount());
+            snapshot.put("additionalLaborTaxRate", labor.getTaxRate());
+            snapshot.put("netAdditionalLaborAmount", labor.getNetAmount());
+        }
+        return snapshot;
+    }
+
     private Map<String, Object> taskSnapshotWithDispatchHistory(Long dispatchHistoryId, ProjectProcessTaskDO task,
             String status, Long ownerDeptId, Long ownerUserId, BigDecimal progressPercent, LocalDateTime startTime,
             LocalDateTime finishTime, String remark) {
@@ -784,6 +812,9 @@ public class ProjectProcessTaskServiceImpl implements ProjectProcessTaskService 
         snapshot.put("processName", task.getProcessName());
         snapshot.put("sortNo", task.getSortNo());
         snapshot.put("weightPercent", task.getWeightPercent());
+        snapshot.put("initialLaborAmount", task.getInitialLaborAmount());
+        snapshot.put("taxRate", task.getTaxRate());
+        snapshot.put("netInitialLaborAmount", task.getNetInitialLaborAmount());
         snapshot.put("ownerDeptId", ownerDeptId);
         snapshot.put("ownerUserId", ownerUserId);
         snapshot.put("status", status);

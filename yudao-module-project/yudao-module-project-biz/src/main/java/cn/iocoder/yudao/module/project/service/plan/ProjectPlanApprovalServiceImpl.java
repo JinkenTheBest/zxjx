@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.plan.ProjectPlanApprovalDO
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.mysql.plan.ProjectPlanApprovalMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.enums.ProjectApprovalStatusEnum;
 import cn.iocoder.yudao.module.project.service.approval.ProjectApplicationProcessConfigService;
 import cn.iocoder.yudao.module.project.service.approval.ProjectApplicationActionPolicy;
@@ -27,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import javax.annotation.Resource;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -36,12 +38,14 @@ import java.util.List;
 import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PLAN_APPROVAL_NO_DUPLICATE;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PLAN_APPROVAL_NODE_ALREADY_PROCESSED;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PLAN_APPROVAL_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PLAN_APPROVAL_REASON_REQUIRED;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PLAN_APPROVAL_REASON_TOO_LONG;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PLAN_APPROVAL_STATUS_INVALID;
+import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PLAN_APPROVAL_TYPE_INVALID;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROJECT_NOT_EXISTS;
 
 @Service
@@ -77,6 +81,9 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
         validateOperatorUserId(loginUserId);
         validateOptionalRemark(createReqVO.getRemark());
         boolean purchase = ProjectPlanPurchaseItemService.isPurchase(createReqVO.getPlanType());
+        if (!purchase && !isOutsourcing(createReqVO.getPlanType())) {
+            throw exception(PLAN_APPROVAL_TYPE_INVALID);
+        }
         if (!purchase) {
             validateProjectExists(createReqVO.getProjectId());
         }
@@ -89,6 +96,7 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
             purchaseItemService.validateForApplication(createReqVO.getPurchaseItems(), true);
             planApproval.setAmount(null);
         }
+        applyTax(planApproval, null, createReqVO, purchase);
         planApproval.setStatus(ProjectApprovalStatusEnum.DRAFT.getStatus());
         planApproval.setApplicantUserId(loginUserId);
         planApproval.setApplicantDeptId(loginDeptId);
@@ -158,6 +166,7 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
             purchaseItemService.validateForApplication(updateReqVO.getPurchaseItems(), manualMaterial);
             updateObj.setAmount(null);
         }
+        applyTax(updateObj, dbPlanApproval, updateReqVO, purchase);
         updateObj.setStatus(dbPlanApproval.getStatus());
         updateObj.setProcessInstanceId(dbPlanApproval.getProcessInstanceId());
         updateObj.setApplicantUserId(dbPlanApproval.getApplicantUserId());
@@ -350,6 +359,15 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
     }
 
     @Override
+    public ProjectPlanApprovalDO validateMyPlanApproval(Long applicantUserId, Long id) {
+        ProjectPlanApprovalDO planApproval = validatePlanApprovalExists(id);
+        if (applicantUserId == null || !applicantUserId.equals(planApproval.getApplicantUserId())) {
+            throw exception(PLAN_APPROVAL_NOT_EXISTS);
+        }
+        return planApproval;
+    }
+
+    @Override
     public PageResult<ProjectPlanApprovalDO> getPlanApprovalPage(ProjectPlanApprovalPageReqVO pageReqVO) {
         ProjectPlanApprovalPageDTO pageDTO = new ProjectPlanApprovalPageDTO();
         pageDTO.setPageNo(pageReqVO.getPageNo());
@@ -470,6 +488,62 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
         return normalizedApprovalOpinion;
     }
 
+    private static boolean isOutsourcing(String planType) {
+        return "outsourcing".equals(planType) || "外协".equals(planType);
+    }
+
+    private void applyTax(ProjectPlanApprovalDO plan, ProjectPlanApprovalDO stored,
+                          ProjectPlanApprovalSaveReqVO request, boolean purchase) {
+        boolean outsourcing = isOutsourcing(plan.getPlanType());
+        if (outsourcing) {
+            validateAmountPrecision(plan.getBudget(), "计划预算保存失败", "预算金额");
+            // 历史申请金额与税字段保留原值，新外协申请仅记录预算金额。
+            plan.setAmount(stored == null ? null : stored.getAmount());
+            plan.setTaxRate(stored == null ? null : stored.getTaxRate());
+            plan.setNetAmount(stored == null ? null : stored.getNetAmount());
+            plan.setBudgetTaxRate(stored == null ? null : stored.getBudgetTaxRate());
+            plan.setNetBudget(stored == null ? null : stored.getNetBudget());
+            return;
+        }
+        BigDecimal storedAmountRate = stored == null ? null : stored.getTaxRate();
+        if (storedAmountRate != null && storedAmountRate.signum() > 0) {
+            String node = "计划申请金额保存失败";
+            validateAmountPrecision(plan.getAmount(), node, "含税金额");
+            BigDecimal amountRate = ProjectTaxMoney.resolveRate(storedAmountRate, request.getTaxRate(), node);
+            plan.setTaxRate(amountRate);
+            plan.setNetAmount(ProjectTaxMoney.net(plan.getAmount(), amountRate));
+        } else {
+            plan.setTaxRate(storedAmountRate);
+        }
+        String node = "计划预算保存失败";
+        BigDecimal storedBudgetRate = stored == null ? null : stored.getBudgetTaxRate();
+        if (purchase) {
+            validateAmountPrecision(plan.getBudget(), node, "预算金额");
+            // 保留此前版本的采购预算税值供追溯，采购预算保存与展示都以原预算金额为准。
+            plan.setBudgetTaxRate(storedBudgetRate);
+            plan.setNetBudget(stored == null ? null : stored.getNetBudget());
+            return;
+        }
+        if (storedBudgetRate != null && storedBudgetRate.signum() > 0) {
+            validateAmountPrecision(plan.getBudget(), node, "含税金额");
+            BigDecimal budgetRate = ProjectTaxMoney.resolveRate(storedBudgetRate, request.getBudgetTaxRate(), node);
+            plan.setBudgetTaxRate(budgetRate);
+            plan.setNetBudget(ProjectTaxMoney.net(plan.getBudget(), budgetRate));
+        } else {
+            plan.setBudgetTaxRate(storedBudgetRate);
+        }
+    }
+
+    private void validateAmountPrecision(BigDecimal amount, String node, String label) {
+        if (amount == null) {
+            return;
+        }
+        BigDecimal normalized = amount.stripTrailingZeros();
+        if (normalized.scale() > 2 || normalized.precision() - normalized.scale() > 16) {
+            throw exception0(400, node + "：" + label + "最多支持 16 位整数和 2 位小数");
+        }
+    }
+
     private void validateOptionalRemark(String remark) {
         if (remark != null) {
             validateTextLength(remark);
@@ -543,7 +617,11 @@ public class ProjectPlanApprovalServiceImpl implements ProjectPlanApprovalServic
         snapshot.put("purchaseItems", purchaseItemService.getItems(planApproval.getId()));
         snapshot.put("supplier", planApproval.getSupplier());
         snapshot.put("amount", planApproval.getAmount());
+        snapshot.put("taxRate", planApproval.getTaxRate());
+        snapshot.put("netAmount", planApproval.getNetAmount());
         snapshot.put("budget", planApproval.getBudget());
+        snapshot.put("budgetTaxRate", planApproval.getBudgetTaxRate());
+        snapshot.put("netBudget", planApproval.getNetBudget());
         snapshot.put("status", planApproval.getStatus());
         snapshot.put("processInstanceId", planApproval.getProcessInstanceId());
         snapshot.put("applicantUserId", planApproval.getApplicantUserId());

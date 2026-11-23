@@ -21,6 +21,7 @@ export interface ProjectCostApplySaveReqVO {
   applicantDeptId: string
   costType: string
   amount: string
+  taxRate?: string
   occurDate: string
   description?: string
   aiRiskLevel?: string
@@ -38,6 +39,8 @@ export interface ProjectApplicationSubmitReqVO {
 }
 
 export interface ProjectCostApplyVO extends ProjectCostApplySaveReqVO {
+  netAmount?: string | null
+  effectiveAmount?: string | null
   availableActions?: ProjectApplicationAction[]
   projectName?: string
   applicantUserName?: string

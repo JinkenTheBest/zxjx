@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.project.controller.admin.contract.vo;
 
+import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -25,6 +27,7 @@ public class ProjectContractRespVO {
     private String customerName;
 
     @Schema(description = "同一数据权限范围内关联项目金额合计")
+    @JsonSerialize(using = PurchasePriceSerializer.class)
     private BigDecimal contractAmount;
 
     @Schema(description = "附件 URL 列表")

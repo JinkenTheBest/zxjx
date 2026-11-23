@@ -86,6 +86,23 @@ class ProjectRepairLaborServiceTest {
         verify(monthlyExpenseAllocationService).recalculateMonths(any(), eq(7L), eq(8L), anyString());
     }
 
+    @Test void taxedFeeKeepsInputPostsNetAndRejectsDifferentRateOnRetry() {
+        ProjectRepairLaborCreateReqVO req = request("113", LocalDate.now().plusDays(1));
+        req.setTaxRate(new BigDecimal("13"));
+        assertEquals(10L, service.createLabor(req, 7L, 8L));
+        ArgumentCaptor<ProjectRepairLaborDO> fact = ArgumentCaptor.forClass(ProjectRepairLaborDO.class);
+        verify(labor).insert(fact.capture());
+        assertEquals(new BigDecimal("113"), fact.getValue().getAmount());
+        assertEquals(new BigDecimal("13"), fact.getValue().getTaxRate());
+        assertEquals(new BigDecimal("100.00000000"), fact.getValue().getNetAmount());
+        verify(posting).post(argThat(cost -> cost.getAmount().compareTo(new BigDecimal("100")) == 0));
+        when(labor.selectByRequest(1L, 7L, "r1")).thenReturn(fact.getValue());
+        assertEquals(10L, service.createLabor(req, 7L, 8L));
+        req.setTaxRate(BigDecimal.ZERO);
+        assertThrows(ServiceException.class, () -> service.createLabor(req, 7L, 8L));
+        verify(posting,times(1)).post(any());
+    }
+
     @Test void identicalRetryReturnsExistingEvenWhenOriginalFeeDateIsPast() {
         ProjectRepairLaborCreateReqVO req = request("100.00", LocalDate.now().minusDays(1));
         when(labor.selectByRequest(1L, 7L, "r1")).thenReturn(ProjectRepairLaborDO.builder()

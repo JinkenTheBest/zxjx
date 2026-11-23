@@ -2,10 +2,12 @@ import { computed, reactive, ref } from 'vue'
 import { createReworkLabor, getReworkLaborPage, reviseReworkLabor, type ReworkLaborCreate, type ReworkLaborRecord, type ReworkLaborRevision, type ReworkRecord } from '@/api/quality'
 import { dateAllowed } from '@/domain/businessCalendar'
 import { createRequestId, today } from '@/domain/businessDisplay'
+import { isSavedTaxRateLocked, savedTaxRate, taxRateError } from '@/domain/taxAmount'
 
 export const isReworkUnfinished = (status: string): boolean => ['pending_rectification', 'rectifying'].includes(status)
 export const isReworkVoided = (status: string): boolean => status === 'voided'
-export const canCorrectLegacyCost = (item: ReworkRecord): boolean => ['pending_recheck', 'recheck_qualified', 'recheck_unqualified'].includes(item.status)
+export const canCorrectLegacyCost = (item: ReworkRecord): item is ReworkRecord & { costAmount: string; feeDate: string } =>
+  ['pending_recheck', 'recheck_qualified', 'recheck_unqualified'].includes(item.status)
   && item.costAmount != null && item.costAmount !== '' && Boolean(item.feeDate)
 
 export const validateReworkLabor = (amount: string, feeDate: string, minimum = today()): string => {
@@ -30,17 +32,35 @@ export const createReworkSubmission = <T extends object>(prefix: string) => {
   }
 }
 
-interface RevisionForm extends Omit<ReworkLaborRevision, 'requestId'> {}
+export type ReworkRevisionInput = Omit<ReworkLaborRevision, 'requestId'>
+export interface ReworkRevisionForm extends ReworkRevisionInput { taxRateLocked: boolean }
+
+export const createReworkRevisionForm = (
+  row: Pick<ReworkLaborRecord, 'costAmount' | 'originalCostAmount' | 'taxRate' | 'feeDate'>
+): ReworkRevisionForm => ({
+  costAmount: String(row.originalCostAmount ?? row.costAmount).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1'),
+  taxRate: savedTaxRate(row.taxRate),
+  taxRateLocked: isSavedTaxRateLocked(row.taxRate),
+  feeDate: row.feeDate,
+  expectedAmount: String(row.costAmount),
+  expectedFeeDate: row.feeDate,
+  reason: ''
+})
+
+export const reworkRevisionInput = (form: ReworkRevisionForm): ReworkRevisionInput => {
+  const { costAmount, taxRate, feeDate, expectedAmount, expectedFeeDate, reason } = form
+  return { costAmount: costAmount.trim(), taxRate: savedTaxRate(taxRate), feeDate, expectedAmount, expectedFeeDate, reason: reason.trim() }
+}
 
 export const useReworkLabor = (record: () => ReworkRecord, canUpdate: () => boolean, changed: () => void) => {
   const rows = ref<ReworkLaborRecord[]>([]), total = ref(0), pageNo = ref(1), loading = ref(false)
   const pageSize = 10
   const loadError = ref(''), createError = ref(''), revisionError = ref('')
   const createBusy = ref(false), revisionBusy = ref(false), editingId = ref('')
-  const createForm = reactive({ costAmount: '', feeDate: today(), remark: '' })
-  const revisionForms = reactive<Record<string, RevisionForm>>({})
+  const createForm = reactive({ costAmount: '', taxRate: '0', feeDate: today(), remark: '' })
+  const revisionForms = reactive<Record<string, ReworkRevisionForm>>({})
   const creation = createReworkSubmission<Omit<ReworkLaborCreate, 'requestId'>>('uni-rework-labor-create')
-  const revisions = new Map<string, ReturnType<typeof createReworkSubmission<RevisionForm>>>()
+  const revisions = new Map<string, ReturnType<typeof createReworkSubmission<ReworkRevisionInput>>>()
   const canEdit = computed(() => canUpdate() && !isReworkVoided(record().status))
   const canCreate = computed(() => canEdit.value && isReworkUnfinished(record().status))
   let loadSequence = 0
@@ -64,15 +84,15 @@ export const useReworkLabor = (record: () => ReworkRecord, canUpdate: () => bool
     if (isReworkVoided(record().status)) { createError.value = '返工月度工费上报：已作废返工只读，不能新增工费'; return false }
     if (!canCreate.value) { createError.value = '返工月度工费上报：仅有修改权限且待整改或整改中的返工可以新增工费'; return false }
     const costAmount = createForm.costAmount.trim()
-    const invalid = validateReworkLabor(costAmount, createForm.feeDate)
+    const invalid = validateReworkLabor(costAmount, createForm.feeDate) || taxRateError(createForm.taxRate)
     if (invalid) { createError.value = `返工月度工费上报：${invalid}`; return false }
-    const payload = creation.prepare({ costAmount, feeDate: createForm.feeDate, remark: createForm.remark.trim() || undefined })
+    const payload = creation.prepare({ costAmount, taxRate: savedTaxRate(createForm.taxRate), feeDate: createForm.feeDate, remark: createForm.remark.trim() || undefined })
     createBusy.value = true
     createError.value = ''
     try {
       await createReworkLabor(record().id, payload)
       creation.reset()
-      Object.assign(createForm, { costAmount: '', feeDate: today(), remark: '' })
+      Object.assign(createForm, { costAmount: '', taxRate: '0', feeDate: today(), remark: '' })
       changed()
       await load(1)
       return true
@@ -83,8 +103,8 @@ export const useReworkLabor = (record: () => ReworkRecord, canUpdate: () => bool
   const openRevision = (row: ReworkLaborRecord) => {
     if (isReworkVoided(record().status)) { revisionError.value = '返工月度工费更正：已作废返工只读，不能更正工费'; return }
     if (!canUpdate() || revisionBusy.value) return
-    if (!revisionForms[row.id]) revisionForms[row.id] = { costAmount: row.costAmount, feeDate: row.feeDate, expectedAmount: row.costAmount, expectedFeeDate: row.feeDate, reason: '' }
-    if (!revisions.has(row.id)) revisions.set(row.id, createReworkSubmission<RevisionForm>('uni-rework-labor-revision'))
+    if (!revisionForms[row.id]) revisionForms[row.id] = createReworkRevisionForm(row)
+    if (!revisions.has(row.id)) revisions.set(row.id, createReworkSubmission<ReworkRevisionInput>('uni-rework-labor-revision'))
     editingId.value = row.id
     revisionError.value = ''
   }
@@ -107,8 +127,8 @@ export const useReworkLabor = (record: () => ReworkRecord, canUpdate: () => bool
       rows.value = result.list
       total.value = result.total
       loadError.value = ''
-      revisionForms[row.id] = { costAmount: latest.costAmount, feeDate: latest.feeDate, expectedAmount: latest.costAmount, expectedFeeDate: latest.feeDate, reason: '' }
-      revisions.set(row.id, createReworkSubmission<RevisionForm>('uni-rework-labor-revision'))
+      revisionForms[row.id] = createReworkRevisionForm(latest)
+      revisions.set(row.id, createReworkSubmission<ReworkRevisionInput>('uni-rework-labor-revision'))
       editingId.value = row.id
       return true
     } catch (reason) { revisionError.value = reason instanceof Error ? reason.message : '返工月度工费重填：最新工费读取失败，请重试'; return false }
@@ -121,11 +141,10 @@ export const useReworkLabor = (record: () => ReworkRecord, canUpdate: () => bool
     if (!canUpdate()) { revisionError.value = '返工月度工费更正：没有返工修改权限'; return false }
     const form = revisionForms[row.id]
     if (!form) { revisionError.value = '返工月度工费更正：请先打开本笔工费更正表单'; return false }
-    const costAmount = form.costAmount.trim()
-    const invalid = validateReworkLabor(costAmount, form.feeDate)
+    const invalid = validateReworkLabor(form.costAmount.trim(), form.feeDate) || taxRateError(form.taxRate)
     if (invalid) { revisionError.value = `返工月度工费更正：${invalid}`; return false }
     if (!form.reason.trim()) { revisionError.value = '返工月度工费更正：请填写更正原因'; return false }
-    const payload = revisions.get(row.id)!.prepare({ costAmount, feeDate: form.feeDate, expectedAmount: form.expectedAmount, expectedFeeDate: form.expectedFeeDate, reason: form.reason.trim() })
+    const payload = revisions.get(row.id)!.prepare(reworkRevisionInput(form))
     revisionBusy.value = true
     revisionError.value = ''
     try {

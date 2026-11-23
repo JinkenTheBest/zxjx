@@ -3,11 +3,11 @@ import ApprovalStatusBadge from '@/components/ApprovalStatusBadge.vue'
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 
-import { getApprovalPage, type ApprovalMode, type ApprovalTask } from '@/api/applications'
+import { approvalAmountLabel, getApprovalPage, isOutsourcingPlanType, type ApprovalMode, type ApprovalTask } from '@/api/applications'
 import BusinessPager from '@/components/BusinessPager.vue'
 import BusinessState from '@/components/BusinessState.vue'
 import PageHeader from '@/components/PageHeader.vue'
-import { formatDate, formatNumber } from '@/domain/businessDisplay'
+import { formatDate } from '@/domain/businessDisplay'
 import { businessTypeLabel } from '@/domain/businessLabels'
 import { requireSession } from '@/platform/pageAccess'
 import { navigateTo } from '@/platform/navigation'
@@ -55,7 +55,7 @@ onShow(load)
     <view class="record-list" v-else><view v-for="row in rows" :key="`${row.processInstanceId}-${row.taskId || 'done'}`" class="business-card zx-card">
       <view class="business-card__head"><view class="business-card__copy"><text class="business-card__title business-card__title--document">{{ row.applicationNo || '申请单号未填写' }}</text><text class="business-card__sub">{{ row.projectName || applicationLabel(row) }}</text></view><ApprovalStatusBadge :status="row.status" /></view>
       <text v-if="row.taskName" class="approval-task-name">{{ mode === 'done' ? '已办节点' : '当前节点' }}：{{ row.taskName }}</text>
-      <view class="business-grid"><view><text>申请类型</text><text>{{ applicationLabel(row) }}</text></view><view><text>申请人</text><text>{{ row.applicantUserName || '—' }}</text></view><view><text>金额</text><text>{{ row.amount ? `${formatNumber(row.amount)} 元` : '—' }}</text></view><view><text>{{ mode === 'todo' ? '到达时间' : '完成时间' }}</text><text>{{ formatDate(mode === 'todo' ? row.createTime : row.endTime, true) }}</text></view></view>
+      <view class="business-grid"><view><text>申请类型</text><text>{{ applicationLabel(row) }}</text></view><view><text>申请人</text><text>{{ row.applicantUserName || '—' }}</text></view><view><text>{{ row.applicationType === 'plan_approval' && isOutsourcingPlanType(row.planType) ? '预算金额' : '金额' }}</text><text>{{ approvalAmountLabel(row) }}</text></view><view><text>{{ mode === 'todo' ? '到达时间' : '完成时间' }}</text><text>{{ formatDate(mode === 'todo' ? row.createTime : row.endTime, true) }}</text></view></view>
       <view class="business-actions"><button @click="openDetail(row)">查看审批详情</button></view>
     </view></view>
     <BusinessPager v-model:page="pageNo" :page-size="10" :total="total" @update:page="load" />

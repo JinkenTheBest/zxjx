@@ -28,15 +28,19 @@ export interface ProjectProductOutboundSaveItemVO {
   unit?: string
   qty: number | string
   unitPrice?: string
+  taxRate?: string
   remark?: string
 }
 
-export interface ProjectProductOutboundRespItemVO extends ProjectProductOutboundSaveItemVO {
+export interface ProjectProductOutboundRespItemVO extends Omit<ProjectProductOutboundSaveItemVO, 'taxRate'> {
   outboundId: string
   warehouseCode?: string
   warehouseName?: string
   materialName?: string
   amount?: string
+  taxRate?: string | null
+  netUnitPrice?: string | null
+  netAmount?: string | null
 }
 
 export interface ProjectProductOutboundSaveReqVO {

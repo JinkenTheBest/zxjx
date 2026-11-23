@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.system.service.permission;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.system.controller.admin.permission.vo.menu.MenuListReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.permission.vo.menu.MenuSaveVO;
@@ -10,6 +11,8 @@ import cn.iocoder.yudao.module.system.enums.permission.MenuTypeEnum;
 import cn.iocoder.yudao.module.system.service.tenant.TenantService;
 import cn.iocoder.yudao.module.system.service.tenant.handler.TenantMenuHandler;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 
@@ -28,6 +31,7 @@ import static cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO.ID
 import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -66,6 +70,30 @@ public class MenuServiceImplTest extends BaseDbUnitTest {
         // 校验记录的属性是否正确
         MenuDO dbMenu = menuMapper.selectById(menuId);
         assertPojoEquals(reqVO, dbMenu, "id");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/custom-menu", "/project/new", "/system/new", "/bpm/new", "project", "//project"})
+    public void testCreateMenu_rejectsNonBusinessRoot(String path) {
+        MenuSaveVO reqVO = randomPojo(MenuSaveVO.class, o -> o.setId(null).setName("测试菜单")
+                .setParentId(ID_ROOT).setPath(path).setType(MenuTypeEnum.MENU.getType())
+                .setStatus(CommonStatusEnum.DISABLE.getStatus()).setVisible(false));
+
+        ServiceException error = assertThrows(ServiceException.class, () -> menuService.createMenu(reqVO));
+
+        assertEquals("新增菜单失败：顶级菜单须属于现有业务范围，请选择业务分类下的上级菜单", error.getMessage());
+        assertNull(menuMapper.selectByParentIdAndName(ID_ROOT, reqVO.getName()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/project", "/bpm", "/system"})
+    public void testCreateMenu_acceptsBusinessRoot(String path) {
+        MenuSaveVO reqVO = randomPojo(MenuSaveVO.class, o -> o.setId(null).setName("测试业务分类")
+                .setParentId(ID_ROOT).setPath(path).setType(MenuTypeEnum.DIR.getType()));
+
+        Long menuId = menuService.createMenu(reqVO);
+
+        assertEquals(path, menuMapper.selectById(menuId).getPath());
     }
 
     @Test

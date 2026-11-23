@@ -62,6 +62,8 @@ public class ProjectStockCostAdjustmentQueryService {
                     && Objects.equals(batch.getWarehouseId(),a.getWarehouseId()) && Objects.equals(batch.getMaterialId(),a.getMaterialId()),"原入库批次关联不完整");
             require(batch.getEffectiveUnitPrice()!=null && batch.getEffectiveUnitPrice().signum()>=0 && batch.getPriceVersion()!=null,"批次有效价格或版本异常");
             d.setCurrentUnitPrice(text(batch.getEffectiveUnitPrice()));d.setCurrentPriceVersion(batch.getPriceVersion());d.setCurrentRemainingQty(text(batch.getRemainingQty()));
+            d.setCurrentGrossUnitPrice(text(ProjectStockCostAdjustmentCalculator.grossPrice(batch)));
+            d.setCurrentTaxRate(text(batch.getEffectiveTaxRate()));d.setCurrentNetUnitPrice(text(batch.getEffectiveNetUnitPrice()));
             List<ProjectStockCostVoucherDO> vouchers=mapper.vouchers(tenant(),id);List<ProjectStockCostImpactDO> impacts=mapper.impacts(tenant(),id);
             List<ProjectStockCostAdjustmentQueryMapper.LogRow> logs=mapper.logs(tenant(),id);
             d.setLogs(new ArrayList<>());for(ProjectStockCostAdjustmentQueryMapper.LogRow row:logs){require(!Boolean.TRUE.equals(row.getDeleted()),"原操作日志已失效");Log l=copy(row,new Log());l.setBeforeSnapshot(snapshot(row.getBeforeJson()));l.setAfterSnapshot(snapshot(row.getAfterJson()));l.setOperatorName(user(row.getOperatorUserId()));d.getLogs().add(l);}
@@ -80,7 +82,8 @@ public class ProjectStockCostAdjustmentQueryService {
     public static String statusName(String status){for(ProjectStockCostAdjustmentStatusEnum s:ProjectStockCostAdjustmentStatusEnum.values())if(s.getStatus().equals(status))return s.getName();throw failure("调整状态无效");}
 
     private <T extends Summary>T summary(ProjectStockCostAdjustmentDO a,T value){
-        copy(a,value);value.setStatusName(statusName(a.getStatus()));value.setApplicantName(user(a.getApplicantUserId()));value.setCheckerName(user(a.getCheckerUserId()));value.setFinanceName(user(a.getFinanceUserId()));return value;
+        copy(a,value);value.setEffectiveTargetUnitPrice(text(ProjectStockCostAdjustmentCalculator.targetPrice(a)));
+        value.setStatusName(statusName(a.getStatus()));value.setApplicantName(user(a.getApplicantUserId()));value.setCheckerName(user(a.getCheckerUserId()));value.setFinanceName(user(a.getFinanceUserId()));return value;
     }
     private void verifyPosted(ProjectStockCostAdjustmentDO a,List<ProjectStockCostVoucherDO> vouchers,List<ProjectStockCostImpactDO> impacts,List<Log> logs){
         require(vouchers.size()==2 && a.getFinanceUserId()!=null && a.getFinanceTime()!=null,"已入账计价凭证或审核事实缺失");

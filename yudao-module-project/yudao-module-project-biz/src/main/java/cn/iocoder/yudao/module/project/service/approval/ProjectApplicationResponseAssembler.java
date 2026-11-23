@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.project.controller.admin.material.vo.ProjectMater
 import cn.iocoder.yudao.module.project.controller.admin.plan.vo.ProjectPlanApprovalRespVO;
 import cn.iocoder.yudao.module.project.dal.dataobject.plan.ProjectPlanApprovalDO;
 import cn.iocoder.yudao.module.project.dal.mysql.plan.ProjectPlanApprovalMapper;
+import cn.iocoder.yudao.module.project.service.plan.ProjectPlanPurchaseItemService;
 import cn.iocoder.yudao.module.project.service.project.ProjectResponseNameAssembler;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
@@ -79,6 +80,10 @@ public class ProjectApplicationResponseAssembler {
         Map<Long, DeptRespDTO> depts = depts(ids(responses, ProjectPlanApprovalRespVO::getApplicantDeptId));
         for (ProjectPlanApprovalRespVO response : responses) {
             if (response == null) continue;
+            if (ProjectPlanPurchaseItemService.isPurchase(response.getPlanType())) {
+                response.setBudgetTaxRate(null);
+                response.setNetBudget(null);
+            }
             AdminUserRespDTO user = users.get(response.getApplicantUserId());
             DeptRespDTO dept = depts.get(response.getApplicantDeptId());
             response.setApplicantUserName(user == null ? null : user.getNickname());

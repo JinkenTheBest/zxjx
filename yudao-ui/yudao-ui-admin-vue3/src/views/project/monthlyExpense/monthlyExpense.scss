@@ -22,6 +22,7 @@
 .monthly-expense-intro { padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid var(--ui-border); }
 .monthly-expense-intro h3 { margin: 6px 0; color: var(--ui-navy-900); font-size: 18px; }
 .monthly-expense-intro p, .monthly-expense-note { margin: 0; color: var(--ui-text-secondary); font-size: 12px; line-height: 1.7; }
+.monthly-expense-form-error { margin: 0 0 16px; color: var(--el-color-danger); overflow-wrap: anywhere; }
 .monthly-expense-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 16px; }
 .monthly-expense-amount { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .monthly-expense-detail { min-height: 90px; }

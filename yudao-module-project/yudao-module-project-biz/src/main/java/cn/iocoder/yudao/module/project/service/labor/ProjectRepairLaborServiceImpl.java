@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.labor.ProjectRepairLaborDO
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.mysql.labor.ProjectRepairLaborMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.project.ProjectBaseMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.enums.ProjectTypeEnum;
 import cn.iocoder.yudao.module.project.service.cost.ProjectCostLedgerPostReqDTO;
 import cn.iocoder.yudao.module.project.service.cost.ProjectCostLedgerPostingService;
@@ -57,6 +58,7 @@ public class ProjectRepairLaborServiceImpl implements ProjectRepairLaborService 
         LocalDate today = LocalDate.now();
         return atNode(CREATE, () -> {
             validateCreate(req, operatorUserId);
+            BigDecimal rate = ProjectTaxMoney.rate(req.getTaxRate(), CREATE + "失败");
             requireRepair(projectMapper.selectById(req.getProjectId()), CREATE);
             LockedScope scope = monthlyExpenseLockService.lockForMonths(
                     Collections.singleton(YearMonth.from(req.getFeeDate())), Collections.singleton(req.getProjectId()));
@@ -65,10 +67,11 @@ public class ProjectRepairLaborServiceImpl implements ProjectRepairLaborService 
             ProjectRepairLaborDO existing = laborMapper.selectByRequest(req.getProjectId(), operatorUserId, req.getRequestId());
             if (existing != null) {
                 if (existing.getAmount().compareTo(req.getAmount()) != 0
+                        || ProjectTaxMoney.rate(existing.getTaxRate(), CREATE + "失败").compareTo(rate) != 0
                         || !Objects.equals(existing.getFeeDate(), req.getFeeDate())
                         || !Objects.equals(existing.getOwnerDeptId(), req.getOwnerDeptId())
                         || !Objects.equals(existing.getOwnerUserId(), req.getOwnerUserId())) {
-                    throw invalidParamException(CREATE + "失败：同一提交标识对应的部门、负责人、金额或费用日期不一致");
+                    throw invalidParamException(CREATE + "失败：同一提交标识对应的部门、负责人、金额、税率或费用日期不一致");
                 }
                 log.info("维修普通工费重试成功：项目编号={}，记录编号={}，未重复入账", req.getProjectId(), existing.getId());
                 return existing.getId();
@@ -80,7 +83,8 @@ public class ProjectRepairLaborServiceImpl implements ProjectRepairLaborService 
             validateOwner(req);
             ProjectRepairLaborDO record = ProjectRepairLaborDO.builder().projectId(req.getProjectId())
                     .ownerDeptId(req.getOwnerDeptId()).ownerUserId(req.getOwnerUserId())
-                    .amount(req.getAmount()).feeDate(req.getFeeDate()).operatorUserId(operatorUserId)
+                    .amount(req.getAmount()).taxRate(rate).netAmount(ProjectTaxMoney.net(req.getAmount(), rate))
+                    .feeDate(req.getFeeDate()).operatorUserId(operatorUserId)
                     .requestId(req.getRequestId()).build();
             if (laborMapper.insert(record) != 1 || record.getId() == null) {
                 throw invalidParamException(CREATE + "失败：工费记录写入未完成");
@@ -88,11 +92,14 @@ public class ProjectRepairLaborServiceImpl implements ProjectRepairLaborService 
             Long ledgerId = postingService.post(ProjectCostLedgerPostReqDTO.builder()
                     .idempotencyKey("repair_labor:" + record.getId()).projectId(record.getProjectId())
                     .sourceType("repair_labor").sourceId(record.getId()).sourceDocumentId(record.getId())
-                    .personId(record.getOwnerUserId()).costType("labor").amount(record.getAmount())
+                    .personId(record.getOwnerUserId()).costType("labor")
+                    .amount(ProjectTaxMoney.effective(record.getAmount(), record.getNetAmount()))
                     .occurDate(record.getFeeDate()).remark("维修普通工费").build());
             if (ledgerId == null) throw invalidParamException(CREATE + "失败：实际成本入账未完成");
             Map<String, Object> after = new LinkedHashMap<>();
             after.put("amount", record.getAmount().toPlainString());
+            after.put("taxRate", record.getTaxRate());
+            after.put("netAmount", record.getNetAmount());
             after.put("feeDate", record.getFeeDate().toString());
             after.put("operatorUserId", operatorUserId);
             after.put("ownerDeptId", record.getOwnerDeptId());

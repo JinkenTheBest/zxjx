@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.project.service.finance;
 
+import cn.iocoder.yudao.module.project.dal.dataobject.finance.ProjectMonthlyExpenseDO;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
+
 import java.math.BigDecimal;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
@@ -12,6 +15,7 @@ public final class ProjectMonthlyExpensePolicy {
     static final String CREATE="monthly_expense_create",UPDATE="monthly_expense_update",
             CONFIRM="monthly_expense_confirm",RECALCULATE="monthly_expense_recalculate";
     private static final BigDecimal MAX=new BigDecimal("9999999999999999.99");
+    private static final BigDecimal MAX_EFFECTIVE=new BigDecimal("9999999999999999.99999999");
     private ProjectMonthlyExpensePolicy() {}
     public static YearMonth month(String value,String node) {
         if(value==null || !value.matches("[0-9]{4}-(0[1-9]|1[0-2])"))
@@ -27,6 +31,15 @@ public final class ProjectMonthlyExpensePolicy {
         if(value==null || value.signum()<0 || value.scale()>2 || value.compareTo(MAX)>0)
             throw invalidParamException(node+"失败：金额必须非负且最多16位整数和2位小数");
         return value.setScale(2);
+    }
+    public static BigDecimal effectiveAmount(BigDecimal value,String node) {
+        if(value==null || value.signum()<0 || value.stripTrailingZeros().scale()>ProjectTaxMoney.DETAIL_SCALE
+                || value.compareTo(MAX_EFFECTIVE)>0)
+            throw invalidParamException(node+"失败：有效金额必须非负且最多16位整数和8位小数");
+        return value.setScale(ProjectTaxMoney.DETAIL_SCALE);
+    }
+    static BigDecimal effectiveTotal(ProjectMonthlyExpenseDO record,String node) {
+        return effectiveAmount(ProjectTaxMoney.effective(record.getTotalAmount(),record.getNetTotalAmount()),node);
     }
     public static void identity(Long value,String node) {
         if(value==null || value<=0)throw invalidParamException(node+"失败：记录编号或当前操作人无效");

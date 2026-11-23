@@ -127,6 +127,33 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void testCreateProductInbound_referencePriceCarriesTaxSnapshot() {
+        ProjectProductInboundSaveReqVO request = saveReqVO("RK-TAX");
+        request.getItems().get(0).setReferencePriceSelected(true);
+        request.getItems().get(0).setUnitPrice(new BigDecimal("113.00"));
+        ProjectMaterialDO material = material(10L, "10.00");
+        material.setReferencePrice(new BigDecimal("113.00000000"));
+        material.setTaxRate(new BigDecimal("13"));
+        when(projectMaterialMapper.selectById(10L)).thenReturn(material);
+        doAnswer(invocation -> {
+            ((ProjectProductInboundDO) invocation.getArgument(0)).setId(100L);
+            return 1;
+        }).when(projectProductInboundMapper).insert(any(ProjectProductInboundDO.class));
+        when(projectProductInboundItemMapper.insert(any(ProjectProductInboundItemDO.class))).thenReturn(1);
+
+        projectProductInboundService.createProductInbound(request);
+
+        ArgumentCaptor<ProjectProductInboundItemDO> capture = ArgumentCaptor.forClass(ProjectProductInboundItemDO.class);
+        verify(projectProductInboundItemMapper).insert(capture.capture());
+        ProjectProductInboundItemDO saved = capture.getValue();
+        assertBigDecimal("113", saved.getUnitPrice());
+        assertBigDecimal("226", saved.getAmount());
+        assertBigDecimal("13", saved.getTaxRate());
+        assertEquals(new BigDecimal("100.00000000"), saved.getNetUnitPrice());
+        assertEquals(new BigDecimal("200.00000000"), saved.getNetAmount());
+    }
+
+    @Test
     void testCreateProductInbound_projectNotExistsStopsBeforeWrites() {
         ProjectProductInboundSaveReqVO createReqVO = saveReqVO("RK-PROJECT-MISSING");
         createReqVO.setProjectId(901L);
@@ -1024,6 +1051,9 @@ class ProjectProductInboundServiceImplTest extends BaseMockitoUnitTest {
         snapshot.put("qty", item.getQty());
         snapshot.put("unitPrice", item.getUnitPrice());
         snapshot.put("amount", item.getAmount());
+        snapshot.put("taxRate", item.getTaxRate());
+        snapshot.put("netUnitPrice", item.getNetUnitPrice());
+        snapshot.put("netAmount", item.getNetAmount());
         snapshot.put("remark", item.getRemark());
         return snapshot;
     }

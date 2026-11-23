@@ -17,6 +17,9 @@ import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDash
 import cn.iocoder.yudao.module.project.controller.admin.dashboard.vo.ProjectDashboardWorkHoursRespVO;
 
 import java.time.LocalDate;
+import java.util.function.BiPredicate;
+import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
+import cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO;
 
 public interface ProjectDashboardService {
 
@@ -43,6 +46,9 @@ public interface ProjectDashboardService {
     ProjectDashboardMaterialRespVO getMaterial();
 
     ProjectDashboardMaterialRespVO getMaterial(LocalDate start, LocalDate endExclusive);
+
+    ProjectDashboardMaterialRespVO getMaterial(LocalDate start, LocalDate endExclusive,
+                                                BiPredicate<ProjectBaseDO, ProjectMaterialDO> filter);
 
     ProjectDashboardExpenseRespVO getExpense();
 

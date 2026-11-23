@@ -40,6 +40,8 @@ public class ProjectOutsourcingReconciliationCreateDTO {
     @Digits(integer = 16, fraction = 2)
     private BigDecimal finalPayableAmount;
 
+    private BigDecimal finalTaxRate;
+
     @JsonIgnore
     @AssertTrue
     public boolean isRemarkCodePointLengthValid() {

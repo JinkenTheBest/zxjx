@@ -5,7 +5,6 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.math.BigDecimal;
 
 @Data
 @Builder
@@ -24,8 +23,6 @@ public class ProjectOutsourcingVendorSaveDTO {
     private String contactPhone;
 
     private String taxNumber;
-
-    private BigDecimal defaultTaxRate;
 
     private String remark;
 

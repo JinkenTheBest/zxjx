@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.project.controller.admin.attachment;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.project.controller.admin.attachment.vo.ProjectAttachmentRecordRespVO;
 import cn.iocoder.yudao.module.project.controller.admin.attachment.vo.ProjectAttachmentRecordSaveReqVO;
@@ -38,6 +40,8 @@ public class ProjectAttachmentRecordController {
 
     @Resource
     private ProjectAttachmentRecordService service;
+    @Resource
+    private PermissionCommonApi permissionApi;
 
     @Resource
     private ProjectAttachmentRecordResponseAssembler responseAssembler;
@@ -63,6 +67,11 @@ public class ProjectAttachmentRecordController {
     @Operation(summary = "获得业务附件关联列表")
     public CommonResult<List<ProjectAttachmentRecordRespVO>> list(
             @RequestParam("objectCode") String objectCode, @RequestParam("bizId") Long bizId) {
+        Long userId = getLoginUserId();
+        if (userId != null && permissionApi.hasAnyRoles(userId, "tenant_admin", "super_admin")) {
+            return success(DataPermissionUtils.executeIgnore(() -> responseAssembler.fill(projectNameAssembler.fill(
+                    BeanUtils.toBean(service.list(objectCode, bizId), ProjectAttachmentRecordRespVO.class)))));
+        }
         return success(responseAssembler.fill(projectNameAssembler.fill(
                 BeanUtils.toBean(service.list(objectCode, bizId), ProjectAttachmentRecordRespVO.class))));
     }

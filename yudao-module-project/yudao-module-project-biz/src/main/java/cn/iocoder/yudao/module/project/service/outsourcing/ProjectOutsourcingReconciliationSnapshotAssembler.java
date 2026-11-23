@@ -33,6 +33,9 @@ public class ProjectOutsourcingReconciliationSnapshotAssembler {
         result.put("payableAmount", value.getPayableAmount());
         if (value.getFinalPayableAmount() != null) {
             result.put("finalPayableAmount", value.getFinalPayableAmount());
+            result.put("finalTaxRate", value.getFinalTaxRate());
+            result.put("finalNetPayableAmount", value.getFinalNetPayableAmount());
+            result.put("effectivePayableAmount", value.getEffectivePayableAmount());
         }
         result.put("requestId", value.getRequestId());
         result.put("confirmedBy", value.getConfirmedBy());

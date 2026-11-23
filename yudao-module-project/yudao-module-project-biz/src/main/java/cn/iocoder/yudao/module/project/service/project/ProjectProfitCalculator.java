@@ -24,9 +24,10 @@ public final class ProjectProfitCalculator {
 
     public static void refresh(ProjectBaseDO project) {
         if (project == null) return;
-        BigDecimal profit = amount(project.getContractAmount(), project.getTotalCostAmount());
+        BigDecimal revenue = project.getEffectiveContractAmount();
+        BigDecimal profit = amount(revenue, project.getTotalCostAmount());
         project.setProfitAmount(profit);
-        project.setProfitRate(grossRate(project.getContractAmount(), profit));
+        project.setProfitRate(grossRate(revenue, profit));
     }
 
     static BigDecimal storedGrossRate(BigDecimal projectAmount, BigDecimal profitAmount) {

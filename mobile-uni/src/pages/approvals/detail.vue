@@ -6,7 +6,7 @@ import { computed, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 
 import {
-  approveApprovalTask, getApprovalTaskDetail, purchaseLineAmount, purchaseMaterialError, purchaseMaterialFields,
+  approvalAmountLabel, approveApprovalTask, getApprovalTaskDetail, isOutsourcingPlanType, isPurchasePlanType, purchaseLineAmount, purchaseMaterialError, purchaseMaterialFields,
   purchasePricingError, purchaseTotalAmount, rejectApprovalTask, savePurchasePricing, type ApprovalTaskDetail
 } from '@/api/applications'
 import BusinessState from '@/components/BusinessState.vue'
@@ -14,6 +14,7 @@ import ApprovalTimeline from '@/components/ApprovalTimeline.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { formatDate, formatNumber } from '@/domain/businessDisplay'
 import { businessTypeLabel } from '@/domain/businessLabels'
+import { formatTaxDetail } from '@/domain/taxAmount'
 import { navigateBack } from '@/platform/navigation'
 import { requireSession } from '@/platform/pageAccess'
 import { BusinessRequestError } from '@/platform/request'
@@ -42,8 +43,22 @@ const isStockCost = computed(() => application.value?.applicationType === 'stock
 const purchaseItems = computed(() => detail.value?.purchaseItems || [])
 const hasManualPurchase = computed(() => purchaseItems.value.some(item => item.manualMaterial === true))
 const reversal = computed(() => detail.value?.inboundReversal?.application)
-const applicationTypeLabel = computed(() => application.value?.applicationType === 'plan_approval' && purchaseItems.value.length
-  ? '采购审批' : businessTypeLabel(application.value?.applicationType))
+const isPurchase = computed(() => application.value?.applicationType === 'plan_approval'
+  && (isPurchasePlanType(application.value.planType) || purchaseItems.value.length > 0))
+const isOutsourcing = computed(() => application.value?.applicationType === 'plan_approval'
+  && isOutsourcingPlanType(application.value.planType))
+const applicationTypeLabel = computed(() => isPurchase.value ? '采购审批' : businessTypeLabel(application.value?.applicationType))
+const taxRows = computed(() => {
+  const value = application.value
+  if (!value) return []
+  return [
+    ...(value.applicationType === 'cost_apply' ? [
+      ['含税申请金额', formatTaxDetail(value.grossAmount)],
+      ['申请金额税率', formatTaxDetail(value.taxRate, '%')],
+      ['税后申请金额', formatTaxDetail(value.netAmount)]
+    ] : [])
+  ]
+})
 const ownerSummary = computed(() => {
   if (stockCost.value) return `${stockCost.value.warehouseName} · ${stockCost.value.materialName}`
   if (purchaseItems.value.length) {
@@ -63,6 +78,7 @@ const isTodo = computed(() => !loading.value && !handled.value && canHandleAppro
   && (!isStockCost.value || (stockCost.value?.task?.taskId === taskId.value && (stockCost.value.task.canApprove || stockCost.value.task.canReject))))
 const canApprove = computed(() => isTodo.value && (!isStockCost.value || stockCost.value?.task?.canApprove === true))
 const canReject = computed(() => isTodo.value && (!isStockCost.value || stockCost.value?.task?.canReject === true))
+const stockCostRequiresReason = computed(() => isStockCost.value && detail.value?.approvalDetail?.todoTask?.reasonRequire === true)
 const canPrice = computed(() => isTodo.value && detail.value?.canPricePurchase === true)
 
 const load = async (readLatestTask = false) => {
@@ -158,6 +174,10 @@ const handleActionFailure = async (cause: unknown, fallback: string, sequence: n
 
 const approve = async () => {
   if (!canApprove.value || busy.value || pricingBusy.value) return
+  if (stockCostRequiresReason.value && !reason.value.trim()) {
+    error.value = '成本调整办理失败：请填写当前节点要求的办理意见'
+    return
+  }
   busy.value = true
   error.value = ''
   let sequence = loadSequence
@@ -205,9 +225,14 @@ const reject = async () => {
           <view><text>申请人</text><text>{{ stockCost?.applicantName || reversal?.applicantUserName || application?.applicantUserName || '—' }}</text></view>
           <view><text>申请类型</text><text>{{ applicationTypeLabel }}</text></view>
           <view v-if="stockCost"><text>当前办理阶段</text><text>{{ stockCost.statusName }}</text></view>
-          <view v-else-if="!reversal && application?.applicationType !== 'material_requisition'"><text>申请金额</text><text>{{ application?.amount ? `${formatNumber(application.amount)} 元` : '—' }}</text></view>
+          <view v-else-if="!reversal && application?.applicationType !== 'material_requisition' && !isOutsourcing"><text>申请有效金额</text><text>{{ approvalAmountLabel(application) }}</text></view>
+          <view v-if="isPurchase || isOutsourcing"><text>预算金额</text><text>{{ formatTaxDetail(application?.budgetText ?? application?.budget) }}</text></view>
           <view><text>{{ stockCost ? '提交时间' : '到达时间' }}</text><text>{{ formatDate(stockCost ? stockCost.submitTime : arrivalTime, true) }}</text></view>
         </view>
+      </view>
+      <view v-if="taxRows.length" class="detail-list zx-card">
+        <text class="form-card__title">价税明细</text>
+        <view v-for="row in taxRows" :key="row[0]" class="detail-row"><text>{{ row[0] }}</text><text>{{ row[1] }}</text></view>
       </view>
       <StockCostAdjustmentDetail v-if="stockCost" :key="stockCost.id" :detail="stockCost" />
       <ApprovalMaterialDetails :material-items="detail.materialItems" :reversal="reversal" />
@@ -227,8 +252,8 @@ const reject = async () => {
             <view v-else class="pricing-row__amount"><text>规格型号 / 单位</text><text>{{ item.specModel || '未记录' }} / {{ item.unit || '未记录' }}</text></view>
           </template>
           <label v-if="canPrice" class="form-field"><text>含税单价（元）*</text><input v-model="item.unitPrice" type="digit" placeholder="大于0，最多八位小数" /></label>
-          <view v-else class="pricing-row__amount"><text>单价</text><text>{{ item.unitPrice == null || item.unitPrice === '' ? '待采购定价' : `${item.unitPrice} 元` }}</text></view>
-          <view class="pricing-row__amount"><text>总额</text><text>{{ purchaseLineAmount(item) }} 元</text></view>
+          <view v-else class="pricing-row__amount"><text>含税单价</text><text>{{ item.unitPrice == null || item.unitPrice === '' ? '待采购定价' : formatTaxDetail(item.unitPrice) }}</text></view>
+          <view class="pricing-row__amount"><text>含税行金额</text><text>{{ formatTaxDetail(purchaseLineAmount(item, 8)) }}</text></view>
         </view>
         <view class="pricing-row__amount"><text>采购总金额（汇总后四舍五入）</text><text>{{ purchaseTotalAmount(purchaseItems) }} 元</text></view>
         <text v-if="pricingError" class="form-error" role="alert">{{ pricingError }}</text>
@@ -244,7 +269,7 @@ const reject = async () => {
       <template v-if="isTodo">
         <view :class="stockCost ? 'form-card zx-card cost-action-card' : ''">
           <text v-if="stockCost" class="form-card__title">审批操作 · {{ stockCost.status === 'warehouse_pending' ? '仓库核对' : '财务审核入账' }}</text>
-          <label class="form-field"><text>审批意见{{ detail.canPricePurchase ? '（价格保存后通过）' : '' }}</text><textarea v-model="reason" placeholder="拒绝时必须填写原因" /></label>
+          <label class="form-field"><text>审批意见{{ detail.canPricePurchase ? '（价格保存后通过）' : '' }}</text><textarea v-model="reason" :placeholder="stockCostRequiresReason ? '通过或拒绝时须填写意见' : '拒绝时必须填写原因'" /></label>
         </view>
         <view class="approval-action-space" :class="{ 'approval-action-space--error': error }" />
         <view class="approval-action-bar">

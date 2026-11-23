@@ -478,7 +478,10 @@ const isAcceptanceActionMenu = (record) =>
  * 过滤菜单管理与授权页面使用的平面菜单记录。
  * 允许页面的所有下级按钮权限会被保留；BPM 需要支持管理员自由配置，因此保留完整子树。
  */
-export const filterBusinessMenuRecords = (records = [], { roleAssignment = false } = {}) => {
+export const filterBusinessMenuRecords = (
+  records = [],
+  { roleAssignment = false, includeEmptyBusinessRoots = false } = {}
+) => {
   const recordsById = new Map(records.map((record) => [record.id, record]))
   const childrenByParentId = new Map()
   for (const record of records) {
@@ -525,6 +528,9 @@ export const filterBusinessMenuRecords = (records = [], { roleAssignment = false
     for (const pageRecord of pageRecords) {
       addDescendants(pageRecord.id, childrenByParentId, allowedIds)
       addAncestors(pageRecord, recordsById, root.id, allowedIds)
+    }
+    if (includeEmptyBusinessRoots && root.parentId === 0 && businessRootNames.has(root.path)) {
+      allowedIds.add(root.id)
     }
   }
 

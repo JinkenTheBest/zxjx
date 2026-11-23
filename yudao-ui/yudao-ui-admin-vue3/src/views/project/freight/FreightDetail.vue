@@ -1,5 +1,5 @@
 <template>
-  <Dialog v-model="visible" title="运费详情" width="min(860px, calc(100vw - 32px))">
+  <Dialog v-model="visible" title="运费详情" width="min(980px, calc(100vw - 32px))">
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <div v-loading="loading" class="freight-detail">
       <template v-if="record">
@@ -7,16 +7,28 @@
         <el-descriptions :column="2" border>
           <el-descriptions-item label="发生日期">{{ formatDisplayDate(record.occurDate) }}</el-descriptions-item>
           <el-descriptions-item label="运费方向">{{ record.direction === 'INBOUND' ? '回厂' : '出厂' }}</el-descriptions-item>
-          <el-descriptions-item label="运费总额">{{ record.totalAmount }} 元</el-descriptions-item>
+          <el-descriptions-item label="含税运费总额">{{ formatTaxMoney(record.totalAmount, 2, true) }} 元</el-descriptions-item>
+          <el-descriptions-item label="有效运费总额">{{ formatTaxMoney(record.effectiveTotalAmount ?? record.totalAmount, 2, true) }} 元</el-descriptions-item>
           <el-descriptions-item label="录入人">{{ record.operatorName || record.operatorUserId }}</el-descriptions-item>
           <el-descriptions-item label="录入时间">{{ formatDisplayDateTime(record.createTime) }}</el-descriptions-item>
           <el-descriptions-item label="成本来源">运费分配</el-descriptions-item>
         </el-descriptions>
         <div class="freight-section-heading"><h3>项目承担明细</h3><span>{{ record.allocations.length }} 个项目</span></div>
         <el-table :data="record.allocations" class="freight-table">
-          <el-table-column label="项目编号" prop="projectCode" min-width="175" show-overflow-tooltip />
-          <el-table-column label="项目名称" prop="projectName" min-width="200" show-overflow-tooltip />
-          <el-table-column label="承担金额（元）" prop="allocatedAmount" min-width="160" align="right" show-overflow-tooltip />
+          <el-table-column label="项目编号" prop="projectCode" min-width="145" show-overflow-tooltip />
+          <el-table-column label="项目名称" prop="projectName" min-width="155" show-overflow-tooltip />
+          <el-table-column label="含税承担额（元）" min-width="150" align="right" show-overflow-tooltip>
+            <template #default="{ row }">{{ formatTaxMoney(row.allocatedAmount, 2, true) }}</template>
+          </el-table-column>
+          <el-table-column label="税率" min-width="110" align="right" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.taxRate == null ? '—' : `${formatTaxMoney(row.taxRate)}%` }}</template>
+          </el-table-column>
+          <el-table-column label="税后承担额（元）" min-width="155" align="right" show-overflow-tooltip>
+            <template #default="{ row }">{{ formatTaxMoney(row.netAllocatedAmount) }}</template>
+          </el-table-column>
+          <el-table-column label="有效承担额（元）" min-width="170" align="right" show-overflow-tooltip>
+            <template #default="{ row }">{{ formatTaxMoney(row.effectiveAllocatedAmount ?? row.netAllocatedAmount ?? row.allocatedAmount) }}</template>
+          </el-table-column>
         </el-table>
         <div class="freight-section-heading"><h3>凭据附件</h3></div>
         <UploadFile :model-value="record.attachmentUrls" disabled />
@@ -29,6 +41,7 @@
 import { FreightApi, type FreightVO } from '@/api/project/freight'
 import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
 import { checkPermi } from '@/utils/permission'
+import { formatTaxMoney } from '@/views/project/shared/taxMoney'
 const visible = ref(false), loading = ref(false), error = ref('')
 const record = ref<FreightVO>()
 let generation = 0
@@ -44,4 +57,8 @@ const open = async (id: string | number) => {
 watch(visible, value => { if (!value) { generation++; loading.value = false } })
 defineExpose({ open })
 </script>
-<style scoped lang="scss">@use './freight.scss';</style>
+<style scoped lang="scss">
+@use './freight.scss';
+
+.freight-detail :deep(.el-descriptions__content) { overflow-wrap: anywhere; }
+</style>

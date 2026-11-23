@@ -1,4 +1,6 @@
 import { formatBatchQuantity, formatBatchPrice, formatBatchAmount } from '@/views/project/warehouse/warehouseBatchDisplay'
+import { taxRateText } from '@/views/project/shared/taxMoney'
+import type { StockCostAdjustmentSummary } from '@/api/project/stockCostAdjustment'
 
 const format = (value: string | null, formatter: (value: string) => string, signed: boolean): string => {
   if (value === null) return '—'
@@ -14,6 +16,9 @@ const format = (value: string | null, formatter: (value: string) => string, sign
 export const formatCostQuantity = (value: string | null): string => format(value, formatBatchQuantity, true)
 export const formatCostPrice = (value: string | null): string => format(value, formatBatchPrice, false)
 export const formatCostAmount = (value: string | null): string => format(value, formatBatchAmount, true)
+export const formatTargetUnitPrice = (adjustment: Pick<StockCostAdjustmentSummary, 'targetUnitPrice' | 'netTargetUnitPrice' | 'effectiveTargetUnitPrice'>) =>
+  formatCostPrice(adjustment.netTargetUnitPrice ?? adjustment.effectiveTargetUnitPrice ?? adjustment.targetUnitPrice)
+export const formatCostTaxRate = (value?: string | null) => value == null ? '—' : `${taxRateText(value)}%`
 
 const reasons = [
   '仅未提交的成本调整草稿可以删除', '草稿删除失败，请刷新核对状态', '未确认删除结果',
@@ -24,6 +29,7 @@ const reasons = [
   "独立审批流程尚未启用或配置，请完成配置后提交", "当前用户没有成本调整查看权限", "当前用户没有成本调整发起权限", "当前用户没有成本调整提交权限", "调整单编号无效", "批次有效价格或版本异常", "原操作日志已失效", "原操作日志快照缺失", "原操作日志快照不可读取", "已入账计价凭证或审核事实缺失", "原红蓝计价事实异常", "原入账操作审计缺失或重复", "原领料影响集合审计缺失", "原影响集合审计异常", "原领料影响事实异常", "原领料影响集合缺失或存在额外记录", "未入账申请存在计价或成本影响事实", "原计价凭证已失效", "原领料影响已失效", "分页参数无效", "调整状态无效", "租户信息缺失", "申请与真实流程实例、租户或业务主键不一致", "仅可提交的草稿允许预览审批流程", "审批流程预览读取失败，请核对配置", "当前用户不是该阶段的实际办理人或没有办理权限", "原仓库核对价格或版本缺失", "下一审批节点读取失败，请刷新后重试", "下一审批节点与成本调整阶段不一致，请刷新后重试", "未返回下一审批节点", "返回任务与当前任务不一致",
   '返回数据格式异常', '返回申请与当前单据不一致', '查询参数无效', '保存参数无效', '审批参数无效', '提交参数无效',
   '请求幂等键无效，最多64个字符', '正式单价必须大于0且最多8位小数', '调整原因必须为1至500个字符', '办理人选择无效',
+  '税率须为 0 至 100，最多保留 8 位小数', '税率格式无效，最多8位小数', '已保存的正税率不可修改',
   '未确认保存结果', '未确认提交结果', '未确认审批结果', '未返回提交预览', '数值格式异常',
   '审批流程未发布或已停用，请完成配置后提交', '审批流程模型不存在，请完成配置', '审批流程模型不存在',
   '请选择已发布的审批流程',
@@ -39,7 +45,7 @@ const missingFixedNodes = /^已发布的审批流程缺少(?:“仓库核对”(
 
 const stockCostErrorDetail = (message: string): string => {
   const normalized = message.replace(/ 当前数据没有变化，请根据提示调整后重试。$/, '')
-  const prefix = /^库存成本调整(?:查询|流程|请求|展示|提交)?失败：/.exec(normalized)?.[0]
+  const prefix = /^库存成本调整(?:(?:查询|流程|请求|展示|提交)?失败)?：/.exec(normalized)?.[0]
   return prefix ? normalized.slice(prefix.length) : ''
 }
 

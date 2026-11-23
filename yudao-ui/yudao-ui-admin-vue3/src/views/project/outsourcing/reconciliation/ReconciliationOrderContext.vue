@@ -1,6 +1,6 @@
 <template>
   <div v-loading="loading">
-    <el-alert v-if="errorMessage" :title="errorMessage" type="error" :closable="false" show-icon />
+    <p v-if="errorMessage" class="order-context-error" role="alert">{{ errorMessage }}</p>
     <el-button v-if="errorMessage" class="mt-8px" plain type="primary" @click="loadContext">重新加载订单信息</el-button>
     <template v-else-if="context">
       <el-descriptions title="外协订单信息" :column="2" border>
@@ -54,3 +54,7 @@ const loadContext = () => runLatest({
 
 watch(() => props.orderId, loadContext, { immediate: true })
 </script>
+
+<style scoped>
+.order-context-error { margin: 0; color: var(--el-color-danger); overflow-wrap: anywhere; }
+</style>

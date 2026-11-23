@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.controller.admin.freight.vo;
 import lombok.Data;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import java.math.BigDecimal;
@@ -13,6 +14,7 @@ public class ProjectFreightRespVO {
     private String direction;
     @JsonSerialize(using = ToStringSerializer.class)
     private BigDecimal totalAmount;
+    private String effectiveTotalAmount;
     private List<String> attachmentUrls;
     private Long operatorUserId;
     private String operatorName;
@@ -26,5 +28,9 @@ public class ProjectFreightRespVO {
         private String projectName;
         @JsonSerialize(using = ToStringSerializer.class)
         private BigDecimal allocatedAmount;
+        private String taxRate;
+        @JsonInclude(JsonInclude.Include.ALWAYS)
+        private String netAllocatedAmount;
+        private String effectiveAllocatedAmount;
     }
 }

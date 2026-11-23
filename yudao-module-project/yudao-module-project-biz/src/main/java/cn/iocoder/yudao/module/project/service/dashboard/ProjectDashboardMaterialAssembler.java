@@ -16,8 +16,27 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import java.util.function.BiPredicate;
 
 final class ProjectDashboardMaterialAssembler {
+
+    List<ProjectMaterialRequisitionItemDO> filterItems(List<ProjectMaterialRequisitionItemDO> items,
+            Map<Long, ProjectMaterialRequisitionDO> requisitionMap, Map<Long, ProjectBaseDO> projectMap,
+            Map<Long, ProjectMaterialDO> materialMap, BiPredicate<ProjectBaseDO, ProjectMaterialDO> filter) {
+        if (filter == null) return items;
+        return items.stream().filter(item -> {
+            ProjectMaterialRequisitionDO requisition = requisitionMap.get(item.getRequisitionId());
+            ProjectBaseDO project = requisition == null ? null : projectMap.get(requisition.getProjectId());
+            return filter.test(project, materialMap.get(item.getMaterialId()));
+        }).collect(Collectors.toList());
+    }
+
+    List<ProjectMaterialRequisitionDO> filterRequisitions(List<ProjectMaterialRequisitionDO> requisitions,
+                                                          List<ProjectMaterialRequisitionItemDO> items) {
+        Set<Long> ids = items.stream().map(ProjectMaterialRequisitionItemDO::getRequisitionId)
+                .filter(id -> id != null).collect(Collectors.toSet());
+        return requisitions.stream().filter(row -> ids.contains(row.getId())).collect(Collectors.toList());
+    }
 
     List<Long> collectRequisitionIds(List<ProjectMaterialRequisitionDO> requisitions) {
         return requisitions.stream()

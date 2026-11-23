@@ -22,7 +22,7 @@ class ProjectCompanyCostPolicyTest {
         assertThrows(ServiceException.class, () -> ProjectCompanyCostPolicy.validate(req));
     }
     @Test void rejectsNegativePrecisionAndOverflowWithoutRounding() {
-        for (String amount : new String[]{"-0.01", "1.001", "10000000000000000.00"}) {
+        for (String amount : new String[]{"-0.01", "1.000000001", "10000000000000000.00"}) {
             ProjectCompanyCostCreateReqVO req = valid(); req.setAmount(new BigDecimal(amount));
             assertThrows(ServiceException.class, () -> ProjectCompanyCostPolicy.validate(req));
         }
@@ -30,7 +30,7 @@ class ProjectCompanyCostPolicyTest {
         assertThrows(ServiceException.class, () -> ProjectCompanyCostPolicy.validate(req));
     }
     @Test void acceptsMaximumExactAmountAndDoesNotInventTextLimits() {
-        ProjectCompanyCostCreateReqVO req = valid(); req.setAmount(new BigDecimal("9999999999999999.99"));
+        ProjectCompanyCostCreateReqVO req = valid(); req.setAmount(new BigDecimal("9999999999999999.99999999"));
         req.setCostType(String.join("", java.util.Collections.nCopies(300, "公司运营")));
         assertDoesNotThrow(() -> ProjectCompanyCostPolicy.validate(req));
     }

@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.project.service.approval;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.datapermission.core.aop.DataPermissionContextHolder;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.project.controller.admin.cost.vo.ProjectCostApplyRespVO;
@@ -21,6 +23,7 @@ import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
@@ -132,6 +135,43 @@ class ProjectApplicationResponseAssemblerTest extends BaseMockitoUnitTest {
         assertEquals(new BigDecimal("19.50"), response.getAmount());
         assertEquals("approved", response.getStatus());
         verifyNoInteractions(planApprovalMapper, materialMapper, itemMapper);
+    }
+
+    @Test
+    void fillPlans_usesRawBudgetForPurchaseAndOutsourcingAndKeepsHistoricalTax() {
+        ProjectPlanApprovalDO purchase = ProjectPlanApprovalDO.builder().planType(" 采购 ")
+                .budget(new BigDecimal("9999999999999999.99")).budgetTaxRate(new BigDecimal("13"))
+                .netBudget(new BigDecimal("8849557522123893.79646018")).build();
+        ProjectPlanApprovalRespVO purchaseDetail = assembler.fillPlans(BeanUtils.toBean(purchase,
+                ProjectPlanApprovalRespVO.class));
+        JsonNode detail = JsonUtils.parseTree(JsonUtils.toJsonString(purchaseDetail));
+        assertEquals("9999999999999999.99", detail.path("budgetText").asText());
+        assertEquals("9999999999999999.99", detail.path("effectiveBudget").asText());
+        assertNull(purchaseDetail.getBudgetTaxRate());
+        assertNull(purchaseDetail.getNetBudget());
+
+        ProjectPlanApprovalDO outsourcing = ProjectPlanApprovalDO.builder().planType("outsourcing")
+                .budget(new BigDecimal("113.00")).budgetTaxRate(new BigDecimal("13"))
+                .netBudget(new BigDecimal("100.00000000")).build();
+        PageResult<ProjectPlanApprovalRespVO> page = assembler.fillPlans(new PageResult<>(Arrays.asList(
+                BeanUtils.toBean(purchase, ProjectPlanApprovalRespVO.class),
+                BeanUtils.toBean(outsourcing, ProjectPlanApprovalRespVO.class)), 2L));
+        assertEquals(purchase.getBudget(), page.getList().get(0).getEffectiveBudget());
+        assertNull(page.getList().get(0).getBudgetTaxRate());
+        assertNull(page.getList().get(0).getNetBudget());
+        assertEquals(outsourcing.getBudgetTaxRate(), page.getList().get(1).getBudgetTaxRate());
+        assertEquals(outsourcing.getBudget(), page.getList().get(1).getEffectiveBudget());
+        assertEquals(outsourcing.getNetBudget(), page.getList().get(1).getNetBudget());
+        assertEquals(new BigDecimal("13"), purchase.getBudgetTaxRate());
+    }
+
+    @Test
+    void outsourcingChineseTypeReturnsRawHistoricalBudget() {
+        ProjectPlanApprovalRespVO response = new ProjectPlanApprovalRespVO();
+        response.setPlanType("外协");
+        response.setBudget(new BigDecimal("149.63"));
+        response.setNetBudget(new BigDecimal("100.00000000"));
+        assertEquals(new BigDecimal("149.63"), response.getEffectiveBudget());
     }
 
     @Test

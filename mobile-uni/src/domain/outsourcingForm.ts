@@ -1,10 +1,11 @@
 import type { OutsourcingRow, OutsourcingType } from '@/api/outsourcing'
 import { normalizeLongId } from './longId'
 import { formatDate } from './businessDisplay'
+import { isSavedTaxRateLocked, savedTaxRate, taxRateError } from './taxAmount'
 
-export const emptyOutsourcingForm = () => ({ vendorCode: '', vendorName: '', contactName: '', contactPhone: '', taxNumber: '', defaultTaxRate: '0', orderNo: '', projectId: '', planApprovalId: '', vendorId: '', plannedStartDate: '', plannedEndDate: '', issueNo: '', orderId: '', receiptNo: '', reconciliationNo: '', remark: '', finalPayableAmount: '', adjustmentAmount: '0.00', adjustmentReason: '' })
-export interface RepairLine { orderItemId: string; outputItemId: string; quantity: string; servicePrice: string; taxRate: string; issueQty: string; repairedQty: string; unrepairedQty: string }
-export const emptyRepairLine = (): RepairLine => ({ orderItemId: '', outputItemId: '', quantity: '', servicePrice: '', taxRate: '0', issueQty: '', repairedQty: '', unrepairedQty: '' })
+export const emptyOutsourcingForm = () => ({ vendorCode: '', vendorName: '', contactName: '', contactPhone: '', taxNumber: '', orderNo: '', projectId: '', planApprovalId: '', vendorId: '', plannedStartDate: '', plannedEndDate: '', issueNo: '', orderId: '', receiptNo: '', reconciliationNo: '', remark: '', finalPayableAmount: '', finalTaxRate: '0', adjustmentAmount: '0.00', adjustmentReason: '' })
+export interface RepairLine { orderItemId: string; outputItemId: string; quantity: string; servicePrice: string; taxRate: string; taxRateLocked: boolean; issueQty: string; repairedQty: string; unrepairedQty: string }
+export const emptyRepairLine = (): RepairLine => ({ orderItemId: '', outputItemId: '', quantity: '', servicePrice: '', taxRate: '0', taxRateLocked: false, issueQty: '', repairedQty: '', unrepairedQty: '' })
 export type OutsourcingForm = ReturnType<typeof emptyOutsourcingForm>
 const decimal = (value: string, scale = 4, signed = false): bigint => {
   const text = value.trim()
@@ -14,7 +15,11 @@ const decimal = (value: string, scale = 4, signed = false): bigint => {
 }
 const id = (value: string, label: string) => { const result = normalizeLongId(value); if (!result) throw new Error(`外协保存：请选择${label}`); return result }
 const text = (value: string, label: string) => { const result = value.trim(); if (!result) throw new Error(`外协保存：请填写${label}`); return result }
-const rate = (value: string) => { const n = decimal(value); if (n > 1000000n) throw new Error('外协保存：税率应在0至100之间'); return value.trim() }
+const rate = (value: string, node: string) => {
+  const error = taxRateError(value)
+  if (error) throw new Error(`${node}：${error}`)
+  return savedTaxRate(value)
+}
 
 export function hydrateOutsourcingForm(row: OutsourcingRow): OutsourcingForm {
   const form = emptyOutsourcingForm()
@@ -24,6 +29,7 @@ export function hydrateOutsourcingForm(row: OutsourcingRow): OutsourcingForm {
   }
   form.plannedStartDate = row.plannedStartDate ? formatDate(row.plannedStartDate) : ''
   form.plannedEndDate = row.plannedEndDate ? formatDate(row.plannedEndDate) : ''
+  form.finalTaxRate = savedTaxRate(row.finalTaxRate)
   form.adjustmentReason = row.charges?.find(item => item.chargeType === 'OTHER_ADJUSTMENT')?.remark || ''
   return form
 }
@@ -33,7 +39,7 @@ export function repairLinesFromOrder(order: OutsourcingRow, document?: Outsourci
   if (!inputs.length) throw new Error('外协订单读取：没有维修产品明细')
   const lines = inputs.map(item => {
     const output = (order.items || []).find(value => value.itemRole === 'OUTPUT' && String(value.returnOfItemId) === String(item.id))
-    return { ...emptyRepairLine(), orderItemId: id(String(item.id || ''), '订单维修明细'), outputItemId: id(String(output?.id || ''), '订单配对返回明细'), quantity: String(item.plannedQuantity || ''), servicePrice: String(item.taxIncludedUnitPrice ?? ''), taxRate: String(item.taxRate ?? '0') }
+    return { ...emptyRepairLine(), orderItemId: id(String(item.id || ''), '订单维修明细'), outputItemId: id(String(output?.id || ''), '订单配对返回明细'), quantity: String(item.plannedQuantity || ''), servicePrice: String(item.taxIncludedUnitPrice ?? ''), taxRate: savedTaxRate(item.taxRate), taxRateLocked: isSavedTaxRateLocked(item.taxRate) }
   })
   for (const item of document?.items || []) {
     let line = lines.find(value => (item.itemType === 'REPAIRED_RETURN' ? value.outputItemId : value.orderItemId) === String(item.orderItemId))
@@ -51,7 +57,7 @@ export function repairLinesFromOrder(order: OutsourcingRow, document?: Outsourci
 
 export function buildOutsourcingPayload(type: OutsourcingType, form: OutsourcingForm, lines: RepairLine[], requestId: string, productQty?: string, editing = false, legacyReconciliation = false): Record<string, unknown> {
   const remark = type === 'receipt' ? text(form.remark, '返回备注') : form.remark.trim()
-  if (type === 'vendor') return { vendorCode: text(form.vendorCode, '供应商编码'), name: text(form.vendorName, '供应商名称'), contactName: form.contactName.trim(), contactPhone: form.contactPhone.trim(), taxNumber: form.taxNumber.trim(), defaultTaxRate: rate(form.defaultTaxRate), remark }
+  if (type === 'vendor') return { vendorCode: text(form.vendorCode, '供应商编码'), name: text(form.vendorName, '供应商名称'), contactName: form.contactName.trim(), contactPhone: form.contactPhone.trim(), taxNumber: form.taxNumber.trim(), remark }
   if (type === 'order') {
     const orderNo = text(form.orderNo, '外协单号')
     const projectId = id(form.projectId, '项目')
@@ -60,14 +66,22 @@ export function buildOutsourcingPayload(type: OutsourcingType, form: Outsourcing
     if (!productQty) throw new Error('外协保存：项目产品信息尚未加载，请重新选择项目')
     if (!lines.length || lines.length > 25) throw new Error('外协保存：维修明细需保留1至25组')
     let total = 0n
+    // 新行的本地配对编号须与本单已保存的明细编号分开。
+    const storedIds = new Set(lines.flatMap(line => [line.orderItemId, line.outputItemId]))
+    let nextAlias = editing ? 9000000000000000000n : 1n
     const items = lines.flatMap((line, index) => {
       if (!/^\d+(?:\.\d{1,4})?$/.test(line.quantity.trim())) throw new Error(`外协保存第 ${index + 1} 行：送修数量须大于0且最多4位小数`)
       const quantity = decimal(line.quantity)
       if (quantity <= 0n) throw new Error(`外协保存第 ${index + 1} 行：送修数量须大于0且最多4位小数`)
       decimal(line.servicePrice, 2)
       total += quantity
-      const alias = String(index + 1)
-      return [{ id: alias, itemRole: 'INPUT', materialId: null, plannedQuantity: line.quantity, settlementBasis: 'REPAIRED_RETURN', taxIncludedUnitPrice: line.servicePrice, taxRate: rate(line.taxRate) }, { itemRole: 'OUTPUT', returnOfItemId: alias, materialId: null, plannedQuantity: line.quantity, settlementBasis: 'FIXED', taxIncludedUnitPrice: '0', taxRate: '0' }]
+      while (storedIds.has(String(nextAlias))) nextAlias++
+      const inputId = line.orderItemId || String(nextAlias++)
+      const taxRate = rate(line.taxRate, `外协保存第 ${index + 1} 行`)
+      return [
+        { id: inputId, itemRole: 'INPUT', materialId: null, plannedQuantity: line.quantity, settlementBasis: 'REPAIRED_RETURN', taxIncludedUnitPrice: line.servicePrice.trim(), taxRate },
+        { id: line.outputItemId || undefined, itemRole: 'OUTPUT', returnOfItemId: inputId, materialId: null, plannedQuantity: line.quantity, settlementBasis: 'FIXED', taxIncludedUnitPrice: '0', taxRate: '0' }
+      ]
     })
     if (!productQty || total > decimal(String(productQty))) throw new Error('外协保存：送修合计不能超过项目产品数量，请核对项目产品')
     if (form.plannedStartDate && form.plannedEndDate && form.plannedStartDate > form.plannedEndDate) throw new Error('外协保存：计划结束不能早于计划开始')
@@ -81,7 +95,7 @@ export function buildOutsourcingPayload(type: OutsourcingType, form: Outsourcing
       if (!/^\d+(?:\.\d{1,2})?$/.test(finalPayableAmount)) throw new Error('外协保存：最终含税应付总额须为非负金额，最多2位小数')
       const integer = finalPayableAmount.split('.')[0].replace(/^0+/, '')
       if (integer.length > 16) throw new Error('外协保存：最终含税应付总额的整数部分最多16位')
-      return { ...draft, finalPayableAmount }
+      return { ...draft, finalPayableAmount, finalTaxRate: rate(form.finalTaxRate, '外协对账保存') }
     }
     const adjustmentAmount = form.adjustmentAmount.trim() || '0.00'
     const amount = decimal(adjustmentAmount, 2, true)

@@ -74,6 +74,9 @@ public class ProjectStockLedgerDO extends ProjectCreateOnlyDO {
 
     @TableField(insertStrategy = FieldStrategy.ALWAYS)
     private BigDecimal amount;
+    private BigDecimal taxRate;
+    private BigDecimal netUnitPrice;
+    private BigDecimal netAmount;
 
     private String idempotencyKey;
 

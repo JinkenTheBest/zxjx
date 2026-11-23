@@ -25,6 +25,12 @@ public class ProjectStockBatchPriceRevisionDO extends ProjectCreateOnlyDO {
     private Integer version;
     private Long costAdjustmentId;
     private BigDecimal beforeUnitPrice;
+    private BigDecimal beforeGrossUnitPrice;
+    private BigDecimal beforeTaxRate;
+    private BigDecimal beforeNetUnitPrice;
     private BigDecimal afterUnitPrice;
+    private BigDecimal afterGrossUnitPrice;
+    private BigDecimal afterTaxRate;
+    private BigDecimal afterNetUnitPrice;
     private String reason;
 }

@@ -15,6 +15,8 @@ export interface CompanyCost {
   occurDate: unknown
   costType: string
   amount: string
+  taxRate?: string | null
+  netAmount?: string | null
   purpose?: string
   remark?: string
   sourceType: 'MANUAL' | 'MATERIAL_REQUISITION' | 'MONTHLY_EXPENSE' | string
@@ -52,6 +54,7 @@ export interface CompanyCostCreate {
   occurDate: string
   costType: string
   amount: string
+  taxRate: string
   purpose: string
   remark: string
 }

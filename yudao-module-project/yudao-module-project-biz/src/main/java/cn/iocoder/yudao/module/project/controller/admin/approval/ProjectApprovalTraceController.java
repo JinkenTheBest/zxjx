@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.project.controller.admin.approval;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
 import cn.iocoder.yudao.module.project.controller.admin.approval.vo.ProjectApprovalTraceRespVO;
 import cn.iocoder.yudao.module.project.service.approval.ProjectApprovalTraceService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,6 +28,8 @@ public class ProjectApprovalTraceController {
 
     @Resource
     private ProjectApprovalTraceService traceService;
+    @Resource
+    private PermissionCommonApi permissionApi;
 
     @GetMapping("/cost-apply")
     @Operation(summary = "获得费用申请审批轨迹")
@@ -45,7 +49,11 @@ public class ProjectApprovalTraceController {
     @Operation(summary = "获得计划审批轨迹")
     @Parameter(name = "id", description = "计划审批编号", required = true)
     public CommonResult<ProjectApprovalTraceRespVO> getPlanApprovalTrace(@RequestParam("id") Long id) {
-        return success(traceService.getPlanApprovalTrace(getLoginUserId(), id));
+        Long userId = getLoginUserId();
+        if (isAdministrator(userId)) {
+            return success(DataPermissionUtils.executeIgnore(() -> traceService.getPlanApprovalTrace(userId, id)));
+        }
+        return success(traceService.getPlanApprovalTrace(userId, id));
     }
 
     @GetMapping("/outsourcing-order")
@@ -60,7 +68,11 @@ public class ProjectApprovalTraceController {
     @Parameter(name = "id", description = "费用申请编号", required = true)
     @PreAuthorize("isAuthenticated()")
     public CommonResult<ProjectApprovalTraceRespVO> getMyCostApplyTrace(@RequestParam("id") Long id) {
-        return success(traceService.getMyCostApplyTrace(getLoginUserId(), id));
+        Long userId = getLoginUserId();
+        if (isAdministrator(userId)) {
+            return success(DataPermissionUtils.executeIgnore(() -> traceService.getCostApplyTrace(userId, id)));
+        }
+        return success(traceService.getMyCostApplyTrace(userId, id));
     }
 
     @GetMapping("/my-material-requisition")
@@ -68,7 +80,26 @@ public class ProjectApprovalTraceController {
     @Parameter(name = "id", description = "领料申请编号", required = true)
     @PreAuthorize("isAuthenticated()")
     public CommonResult<ProjectApprovalTraceRespVO> getMyMaterialRequisitionTrace(@RequestParam("id") Long id) {
-        return success(traceService.getMyMaterialRequisitionTrace(getLoginUserId(), id));
+        Long userId = getLoginUserId();
+        if (isAdministrator(userId)) {
+            return success(DataPermissionUtils.executeIgnore(() -> traceService.getMaterialRequisitionTrace(userId, id)));
+        }
+        return success(traceService.getMyMaterialRequisitionTrace(userId, id));
     }
 
+    @GetMapping("/my-plan-approval")
+    @Operation(summary = "获得本人计划或采购申请审批轨迹")
+    @Parameter(name = "id", description = "计划审批编号", required = true)
+    @PreAuthorize("isAuthenticated()")
+    public CommonResult<ProjectApprovalTraceRespVO> getMyPlanApprovalTrace(@RequestParam("id") Long id) {
+        Long userId = getLoginUserId();
+        if (isAdministrator(userId)) {
+            return success(DataPermissionUtils.executeIgnore(() -> traceService.getPlanApprovalTrace(userId, id)));
+        }
+        return success(traceService.getMyPlanApprovalTrace(userId, id));
+    }
+
+    private boolean isAdministrator(Long userId) {
+        return permissionApi.hasAnyRoles(userId, "tenant_admin", "super_admin");
+    }
 }

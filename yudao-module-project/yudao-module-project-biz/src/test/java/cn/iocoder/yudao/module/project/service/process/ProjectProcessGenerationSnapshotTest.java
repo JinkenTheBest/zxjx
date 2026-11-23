@@ -32,14 +32,23 @@ class ProjectProcessGenerationSnapshotTest extends BaseMockitoUnitTest {
         verify(projectProcessTaskMapper, never()).insertBatch(anyCollection());
         verifyNoInteractions(projectTemplateDispatchService, projectProcessProgressService);
     }
-    @Test void snapshotsFixedAmountQuantityAndDatesAndIgnoresLaterTemplateMutation() {
-        ProjectProcessTemplateItemDO source = item(1L,1,"100"); prepare(Collections.singletonList(source));
+    @Test void snapshotsInitialPriceQuantityAndDatesAndIgnoresLaterTemplateMutation() {
+        ProjectProcessTemplateItemDO source = item(1L,1,"100");
+        source.setInitialLaborAmount(new BigDecimal("113.00"));
+        source.setTaxRate(new BigDecimal("13.00000000"));
+        source.setNetInitialLaborAmount(new BigDecimal("100.00000000"));
+        prepare(Collections.singletonList(source));
         service.generateFromTemplate(10L,20L,30L);
         ArgumentCaptor<Collection<ProjectProcessTaskDO>> captor = ArgumentCaptor.forClass(Collection.class);
         verify(projectProcessTaskMapper).insertBatch(captor.capture());
         ProjectProcessTaskDO task = captor.getValue().iterator().next();
-        source.setInitialLaborAmount(new BigDecimal("500")); source.setTargetQty(new BigDecimal("200"));
-        assertEquals(new BigDecimal("300.00"), task.getInitialLaborAmount());
+        source.setInitialLaborAmount(new BigDecimal("500"));
+        source.setTaxRate(BigDecimal.ZERO);
+        source.setNetInitialLaborAmount(null);
+        source.setTargetQty(new BigDecimal("200"));
+        assertEquals(new BigDecimal("113.00"), task.getInitialLaborAmount());
+        assertEquals(new BigDecimal("13.00000000"), task.getTaxRate());
+        assertEquals(new BigDecimal("100.00000000"), task.getNetInitialLaborAmount());
         assertEquals(new BigDecimal("100"), task.getTargetQty());
         assertEquals(LocalDate.of(2026,9,23), task.getPlanStartDate());
         assertEquals(LocalDate.of(2026,9,25), task.getPlanFinishDate());

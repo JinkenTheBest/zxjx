@@ -32,6 +32,7 @@ export interface ProjectOutsourcingReconciliationCreateReqVO {
   requestId: string
   remark: string
   finalPayableAmount: string
+  finalTaxRate?: string
   losses?: ProjectOutsourcingReconciliationLossReqVO[]
 }
 
@@ -40,6 +41,7 @@ export interface ProjectOutsourcingReconciliationUpdateReqVO {
   requestId: string
   remark?: string
   finalPayableAmount?: string
+  finalTaxRate?: string
   losses?: ProjectOutsourcingReconciliationLossReqVO[]
   adjustmentAmount?: string
   adjustmentReason?: string
@@ -184,6 +186,9 @@ export interface ProjectOutsourcingReconciliationVO {
   adjustmentAmount: string
   payableAmount: string
   finalPayableAmount: string | null
+  finalTaxRate?: string | null
+  finalNetPayableAmount?: string | null
+  effectivePayableAmount?: string | null
   receiptSnapshots?: ProjectOutsourcingReconciliationReceiptTraceVO[] | null
   requestId: string
   confirmedBy?: string
@@ -218,6 +223,9 @@ export interface ProjectOutsourcingReconciliationPreviewVO {
   adjustmentAmount: string
   payableAmount: string
   finalPayableAmount: string | null
+  finalTaxRate?: string | null
+  finalNetPayableAmount?: string | null
+  effectivePayableAmount?: string | null
   charges: ProjectOutsourcingReconciliationChargeReqVO[]
 }
 
@@ -239,7 +247,8 @@ export const ProjectOutsourcingReconciliationApi = {
   previewReconciliation: async (id: string) => {
     return await request.get<ProjectOutsourcingReconciliationPreviewVO>({
       url: '/project/outsourcing/reconciliation/preview',
-      params: { id }
+      params: { id },
+      suppressBusinessError: true
     })
   },
 
@@ -261,14 +270,16 @@ export const ProjectOutsourcingReconciliationApi = {
   createReconciliation: async (data: ProjectOutsourcingReconciliationCreateReqVO) => {
     return await request.post<string>({
       url: '/project/outsourcing/reconciliation/create',
-      data
+      data,
+      suppressBusinessError: true
     })
   },
 
   updateReconciliation: async (data: ProjectOutsourcingReconciliationUpdateReqVO) => {
     return await request.put<boolean>({
       url: '/project/outsourcing/reconciliation/update',
-      data
+      data,
+      suppressBusinessError: true
     })
   },
 

@@ -14,23 +14,26 @@ import BusinessPicker, { type PickerOption } from '@/components/BusinessPicker.v
 import BusinessState from '@/components/BusinessState.vue'
 import CustomFieldsEditor, { type CustomFieldEntry } from '@/components/CustomFieldsEditor.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import TaxAmountFields from '@/components/TaxAmountFields.vue'
 import { eventValue, formatDate, formatNumber, fromCustomEntries, toCustomEntries } from '@/domain/businessDisplay'
 import { normalizeLongId } from '@/domain/longId'
+import { isSavedTaxRateLocked, savedTaxRate, taxRateError } from '@/domain/taxAmount'
 import { decidePermission } from '@/platform/permissions'
 import { navigateTo, replaceWith } from '@/platform/navigation'
 import { useProjectLeaveGuard } from '@/platform/useProjectLeaveGuard'
 
 type Mode = 'list' | 'form'
 type ProjectForm = ((ProjectSave & { id?: never }) | (ProjectUpdate & Pick<ProjectSave, 'productQty'>))
-  & { customEntries: CustomFieldEntry[] }
+  & { contractAmount: string; taxRate: string; customEntries: CustomFieldEntry[] }
 type ProjectFormField = 'projectName' | 'customerId' | 'productQty' | 'planFinishDate'
 const PAGE_SIZE = 10
 const mode = ref<Mode>('list'), rows = ref<Project[]>([]), total = ref(0), pageNo = ref(1), keyword = ref('')
 const loading = ref(false), saving = ref(false), error = ref(''), formError = ref('')
 const fieldError = ref<{ field: ProjectFormField; message: string }>()
 const customers = ref<SimpleOption[]>([])
-const blank = (): ProjectForm => ({ projectName: '', projectType: 'REPAIR', customerId: '', productQty: '1', productUnit: '台', status: 'opened', returnToFactoryDate: null, customEntries: [] })
+const blank = (): ProjectForm => ({ projectName: '', projectType: 'REPAIR', customerId: '', productQty: '1', productUnit: '台', status: 'opened', contractAmount: '', taxRate: '0', returnToFactoryDate: null, customEntries: [] })
 const form = ref<ProjectForm>(blank())
+const taxRateLocked = ref(false)
 const originalProjectDates = ref<Pick<ProjectForm, 'startDate' | 'planFinishDate'>>({})
 const formBaseline = ref('')
 const leavePromptOpen = ref(false)
@@ -53,6 +56,7 @@ const openCreate = async () => {
   fieldError.value = undefined
   originalProjectDates.value = {}
   form.value = blank()
+  taxRateLocked.value = false
   await loadCustomers()
   formBaseline.value = JSON.stringify(form.value)
   mode.value = 'form'
@@ -63,12 +67,14 @@ const openEdit = async (id: string) => {
   fieldError.value = undefined
   try {
     const item = await getProject(id); await loadCustomers()
-    const contractAmount = String(item.contractAmount ?? '').trim()
+    const contractAmount = String(item.contractAmountText ?? item.contractAmount ?? '').trim()
+    const taxRate = savedTaxRate(item.taxRate)
+    taxRateLocked.value = isSavedTaxRateLocked(taxRate)
     originalProjectDates.value = {
       startDate: formatDate(item.startDate, false).replace('—', '') || undefined,
       planFinishDate: formatDate(item.planFinishDate, false).replace('—', '') || undefined
     }
-    form.value = { id: item.id, projectName: item.projectName, projectType: item.projectType || undefined, customerId: item.customerId || '', productName: item.productName, specModel: item.specModel, productQty: String(item.productQty), productUnit: item.productUnit, status: 'opened', contractAmount: /^0+(?:\.0+)?$/.test(contractAmount) ? '' : contractAmount, returnToFactoryDate: formatDate(item.returnToFactoryDate, false).replace('—', '') || null, ...originalProjectDates.value, remark: item.remark, customEntries: toCustomEntries(item.customData) }
+    form.value = { id: item.id, projectName: item.projectName, projectType: item.projectType || undefined, customerId: item.customerId || '', productName: item.productName, specModel: item.specModel, productQty: String(item.productQty), productUnit: item.productUnit, status: 'opened', contractAmount, taxRate, returnToFactoryDate: formatDate(item.returnToFactoryDate, false).replace('—', '') || null, ...originalProjectDates.value, remark: item.remark, customEntries: toCustomEntries(item.customData) }
     formBaseline.value = JSON.stringify(form.value)
     mode.value = 'form'
   } catch (reason) { error.value = reason instanceof Error ? reason.message : '项目读取：加载失败' }
@@ -107,10 +113,12 @@ const save = async () => {
     return showFieldError('planFinishDate', '计划完工日期不能早于开工日期')
   }
   fieldError.value = undefined
-  const contractAmount = String(form.value.contractAmount ?? '').trim()
+  const contractAmount = form.value.contractAmount.trim()
+  const rateError = taxRateError(form.value.taxRate)
+  if (rateError) { formError.value = `项目保存：${rateError}`; return }
   saving.value = true
   const { customEntries, ...values } = form.value
-  const data = { ...values, contractAmount: contractAmount || undefined, returnToFactoryDate: values.returnToFactoryDate || null, startDate: values.startDate || undefined, planFinishDate: values.planFinishDate || undefined, projectName: form.value.projectName.trim(), customData: fromCustomEntries(customEntries) }
+  const data = { ...values, contractAmount: contractAmount || undefined, taxRate: savedTaxRate(values.taxRate), returnToFactoryDate: values.returnToFactoryDate || null, startDate: values.startDate || undefined, planFinishDate: values.planFinishDate || undefined, projectName: form.value.projectName.trim(), customData: fromCustomEntries(customEntries) }
   try {
     if (data.id !== undefined) {
       const { projectType, productQty, ...updateData } = data
@@ -212,7 +220,8 @@ onMounted(() => { if (allowed.value === 'allowed') void load() })
         <label class="form-field"><text>产品单位</text><input v-model="form.productUnit" /></label>
       </view>
       <view class="form-card zx-card"><text class="form-card__title">计划与金额</text>
-        <label class="form-field"><text>项目金额</text><input v-model="form.contractAmount" type="digit" placeholder="可留空，最多两位小数" /></label>
+        <TaxAmountFields v-model:amount="form.contractAmount" v-model:tax-rate="form.taxRate"
+          amount-label="含税项目金额" net-label="税后项目金额" :locked="taxRateLocked" />
         <label class="form-field"><text>开工日期</text><BusinessDatePicker :value="form.startDate" @change="form.startDate=eventValue($event); clearFieldError('planFinishDate')"><view class="picker-like">{{ form.startDate || '请选择' }}</view></BusinessDatePicker></label>
         <view class="form-field"><text>回厂日期（选填）</text><BusinessDatePicker :value="form.returnToFactoryDate || ''" @change="form.returnToFactoryDate=eventValue($event)"><view class="picker-like">{{ form.returnToFactoryDate || '请选择回厂日期' }}</view></BusinessDatePicker><button v-if="form.returnToFactoryDate" class="mini-button" @click="form.returnToFactoryDate=null">清空回厂日期</button></view>
         <label id="project-field-planFinishDate" class="form-field">
@@ -232,6 +241,7 @@ onMounted(() => { if (allowed.value === 'allowed') void load() })
 </template>
 
 <style scoped lang="scss">
+.form-error { padding: 0; background: transparent; }
 .picker-like{display:flex;height:82rpx;align-items:center;padding:0 22rpx;border:1rpx solid var(--zx-color-border);border-radius:16rpx;background:#fff;color:var(--zx-color-title);font-size:25rpx}.custom-title{margin-top:26rpx}.repair-form{margin-top:20rpx;padding-top:4rpx;border-top:1rpx solid var(--zx-color-border)}
 .project-field-error {
   color: var(--zx-color-danger);

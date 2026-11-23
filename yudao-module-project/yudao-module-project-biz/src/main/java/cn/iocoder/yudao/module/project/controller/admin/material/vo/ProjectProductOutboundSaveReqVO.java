@@ -90,6 +90,9 @@ public class ProjectProductOutboundSaveReqVO {
         @Schema(description = "Unit price", example = "5.00")
         private BigDecimal unitPrice;
 
+        @Schema(description = "税率，百分数")
+        private BigDecimal taxRate;
+
         @Schema(description = "Remark")
         private String remark;
 

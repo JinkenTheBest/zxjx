@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.system.dal.redis.RedisKeyConstants;
 import cn.iocoder.yudao.module.system.enums.permission.MenuTypeEnum;
 import cn.iocoder.yudao.module.system.service.tenant.TenantService;
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Lists;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
@@ -39,6 +40,9 @@ import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.*;
 @Slf4j
 public class MenuServiceImpl implements MenuService {
 
+    // 与 PC 业务菜单管理的顶级路由范围一致。
+    private static final Set<String> BUSINESS_ROOT_PATHS = ImmutableSet.of("/project", "/bpm", "/system");
+
     @Resource
     private MenuMapper menuMapper;
     @Resource
@@ -60,9 +64,19 @@ public class MenuServiceImpl implements MenuService {
         // 插入数据库
         MenuDO menu = BeanUtils.toBean(createReqVO, MenuDO.class);
         initMenuProperty(menu);
+        validateCreatedRootMenu(menu);
         menuMapper.insert(menu);
         // 返回
         return menu.getId();
+    }
+
+    private void validateCreatedRootMenu(MenuDO menu) {
+        if (!ID_ROOT.equals(menu.getParentId())) {
+            return;
+        }
+        if (!BUSINESS_ROOT_PATHS.contains(menu.getPath())) {
+            throw exception(MENU_ROOT_OUTSIDE_BUSINESS_SCOPE);
+        }
     }
 
     @Override

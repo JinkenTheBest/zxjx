@@ -26,6 +26,7 @@
 .company-cost-intro h3 { margin: 6px 0; color: var(--ui-navy-900); font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .company-cost-intro p { margin: 0; color: var(--ui-text-secondary); font-size: 12px; line-height: 1.7; }
 .company-cost-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 16px; }
+.company-cost-form-error { margin: 0 0 16px; color: var(--el-color-danger); overflow-wrap: anywhere; }
 .company-cost-detail { min-height: 80px; }
 .company-cost-text { max-height: 112px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 768px) {

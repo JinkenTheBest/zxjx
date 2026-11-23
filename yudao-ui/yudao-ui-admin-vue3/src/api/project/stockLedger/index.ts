@@ -37,6 +37,9 @@ export interface ProjectStockLedgerVO {
   afterQty: string | number
   unitPrice?: string | number | null
   amount?: string | number | null
+  taxRate?: string | null
+  netUnitPrice?: string | null
+  netAmount?: string | null
   reverseFlag: boolean
   reverseSourceId?: string | number | null
   createTime: string

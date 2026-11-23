@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.project.dal.dataobject.cost;
 
 import cn.iocoder.yudao.framework.tenant.core.db.TenantBaseDO;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
@@ -55,6 +56,10 @@ public class ProjectCostApplyDO extends TenantBaseDO {
 
     private BigDecimal amount;
 
+    private BigDecimal taxRate;
+
+    private BigDecimal netAmount;
+
     private LocalDate occurDate;
 
     private String description;
@@ -67,5 +72,9 @@ public class ProjectCostApplyDO extends TenantBaseDO {
 
     @TableField(typeHandler = JacksonTypeHandler.class)
     private Map<String, Object> customData;
+
+    public BigDecimal getEffectiveAmount() {
+        return ProjectTaxMoney.effective(amount, netAmount);
+    }
 
 }

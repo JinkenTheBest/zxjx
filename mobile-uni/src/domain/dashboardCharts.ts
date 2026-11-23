@@ -1,4 +1,5 @@
 import type { DashboardNumber } from '@/api/dashboard'
+import { formatTaxTotal } from './taxAmount'
 
 export const dashboardNumber = (value: DashboardNumber): number | undefined => {
   if (value == null || typeof value === 'string' && !value.trim()) return undefined
@@ -6,8 +7,8 @@ export const dashboardNumber = (value: DashboardNumber): number | undefined => {
   return Number.isFinite(number) ? number : undefined
 }
 export const dashboardMoney = (value: DashboardNumber): string => {
-  const number = dashboardNumber(value)
-  return number === undefined ? '—' : `¥${number.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`
+  const amount = formatTaxTotal(value)
+  return amount === '—' ? amount : `¥${amount.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`
 }
 export const dashboardCount = (value: DashboardNumber): string => {
   const number = dashboardNumber(value)

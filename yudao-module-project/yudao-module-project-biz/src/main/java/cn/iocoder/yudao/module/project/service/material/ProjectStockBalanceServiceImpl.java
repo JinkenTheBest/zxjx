@@ -137,6 +137,9 @@ public class ProjectStockBalanceServiceImpl implements ProjectStockBalanceServic
                 || !decimalEquals(existing.getChangeQty(), change)
                 || !nullableDecimalEquals(existing.getUnitPrice(), postingPrice(reqDTO))
                 || !nullableDecimalEquals(existing.getAmount(), postingAmount(reqDTO))
+                || !nullableDecimalEquals(existing.getTaxRate(), reqDTO.getTaxRate())
+                || !nullableDecimalEquals(existing.getNetUnitPrice(), reqDTO.getNetUnitPrice())
+                || !nullableDecimalEquals(existing.getNetAmount(), reqDTO.getNetAmount())
                 || Boolean.TRUE.equals(existing.getReverseFlag()) != Boolean.TRUE.equals(reqDTO.getReverseFlag())) {
             log.warn("库存幂等校验失败：相同请求的仓库、物料或业务内容不一致，幂等键={}", idempotencyKey);
             throw new ServiceException(STOCK_LEDGER_IDEMPOTENCY_DUPLICATE.getCode(), "库存幂等校验失败：相同请求的仓库、物料或业务内容不一致");
@@ -167,6 +170,7 @@ public class ProjectStockBalanceServiceImpl implements ProjectStockBalanceServic
                 .beforeAvailableQty(beforeAvailable).afterAvailableQty(afterAvailable)
                 .unitPrice(postingPrice(reqDTO))
                 .amount(postingAmount(reqDTO))
+                .taxRate(reqDTO.getTaxRate()).netUnitPrice(reqDTO.getNetUnitPrice()).netAmount(reqDTO.getNetAmount())
                 .idempotencyKey(buildIdempotencyKey(reqDTO))
                 .reverseFlag(Boolean.TRUE.equals(reqDTO.getReverseFlag()))
                 .reverseSourceId(reverseSourceId)

@@ -5,9 +5,10 @@ import java.math.RoundingMode;
 import java.util.*;
 import cn.iocoder.yudao.module.project.dal.dataobject.material.*;
 import cn.iocoder.yudao.module.project.dal.dataobject.stockcost.*;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import static cn.iocoder.yudao.module.project.service.stockcost.ProjectStockCostAdjustmentStatePolicy.require;
 
-/** 无持久化副作用；完整乘积汇总一次取两位。 */
+/** 无持久化副作用；完整乘积汇总一次取八位。 */
 public final class ProjectStockCostAdjustmentCalculator {
     private ProjectStockCostAdjustmentCalculator() {}
     /** 预览与实际入账共用整单口径；仅目标批次换价，不改变其他耗用批次。 */
@@ -26,7 +27,7 @@ public final class ProjectStockCostAdjustmentCalculator {
             BigDecimal price=batch.getEffectiveUnitPrice();
             before=before.add(product(allocation.getQty(),price));
             if(Objects.equals(allocation.getBatchId(),adjustment.getBatchId())){
-                quantity=quantity.add(allocation.getQty());price=adjustment.getTargetUnitPrice();
+                quantity=quantity.add(allocation.getQty());price=targetPrice(adjustment);
             }
             after=after.add(product(allocation.getQty(),price));
         }
@@ -49,8 +50,32 @@ public final class ProjectStockCostAdjustmentCalculator {
         require(values!=null,"计算明细缺失");
         BigDecimal total=BigDecimal.ZERO;
         for(BigDecimal value:values){require(value!=null && value.signum()>=0,"计算明细金额异常");total=total.add(value);}
-        BigDecimal result=total.setScale(2,RoundingMode.HALF_UP);
-        require(fits(result,18,2),"入账金额超出保存范围");return result;
+        BigDecimal result=ProjectTaxMoney.detail(total);
+        require(fits(result,24,8),"入账金额超出保存范围");return result;
+    }
+    public static BigDecimal targetPrice(ProjectStockCostAdjustmentDO adjustment) {
+        return ProjectTaxMoney.effective(adjustment.getTargetUnitPrice(),adjustment.getNetTargetUnitPrice());
+    }
+    static BigDecimal grossPrice(ProjectStockBatchDO batch) {
+        return batch.getEffectiveGrossUnitPrice()==null?batch.getEffectiveUnitPrice():batch.getEffectiveGrossUnitPrice();
+    }
+    /** 迁移前的领料首次调价以原入账额为差额基准。 */
+    public static void useStoredBefore(ProjectStockCostImpactDO impact,BigDecimal stored,boolean legacy) {
+        require(stored!=null && (stored.compareTo(impact.getBeforeAmount())==0
+                || legacy && stored.compareTo(legacyBooking(impact.getBeforeCalculationAmount()))==0),
+                "原领料有效成本与完整耗用金额不一致");
+        impact.setBeforeAmount(stored);
+        impact.setDifferenceAmount(impact.getAfterAmount().subtract(stored));
+    }
+    static boolean hasLegacyBooking(List<ProjectStockBatchConsumptionDO> allocations,Map<Long,ProjectStockBatchDO> batches) {
+        for(ProjectStockBatchConsumptionDO allocation:allocations){
+            ProjectStockBatchDO batch=batches.get(allocation.getBatchId());
+            if(allocation.getTaxRate()!=null || (batch!=null && batch.getEffectiveAdjustmentId()!=null))return false;
+        }
+        return true;
+    }
+    static BigDecimal legacyBooking(BigDecimal amount) {
+        return amount.setScale(2,RoundingMode.HALF_UP);
     }
     public static boolean fits(BigDecimal value,int precision,int scale) {
         if(value==null)return false;

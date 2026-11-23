@@ -82,6 +82,11 @@ public class ProjectApprovalTraceService {
                 requisition.getRequisitionNo(), requisition.getProcessInstanceId());
     }
 
+    public ProjectApprovalTraceRespVO getMyPlanApprovalTrace(Long loginUserId, Long id) {
+        ProjectPlanApprovalDO plan = planApprovalService.validateMyPlanApproval(loginUserId, id);
+        return getTrace(loginUserId, SourceType.PLAN_APPROVAL, plan.getPlanNo(), plan.getProcessInstanceId());
+    }
+
     private ProjectApprovalTraceRespVO getTrace(Long loginUserId, SourceType sourceType, String sourceNo,
             String processInstanceId) {
         ProjectApprovalTraceRespVO result = new ProjectApprovalTraceRespVO();

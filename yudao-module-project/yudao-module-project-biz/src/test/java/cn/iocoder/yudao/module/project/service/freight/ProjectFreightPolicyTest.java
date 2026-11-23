@@ -16,11 +16,13 @@ class ProjectFreightPolicyTest {
     @Test void mismatchedTotalIsRejected() {
         assertThrows(ServiceException.class, () -> ProjectFreightPolicy.validate(request("40", "50")));
     }
-    @Test void missingDateProjectAttachmentAndDirectionAreRejected() {
+    @Test void missingDateProjectAndDirectionAreRejected() {
         ProjectFreightCreateReqVO req = request("40", "60"); req.setOccurDate(null);
         assertThrows(ServiceException.class, () -> ProjectFreightPolicy.validate(req));
         req.setOccurDate(LocalDate.now()); req.setAttachmentUrls(Collections.emptyList());
-        assertThrows(ServiceException.class, () -> ProjectFreightPolicy.validate(req));
+        assertDoesNotThrow(() -> ProjectFreightPolicy.validate(req));
+        req.setAttachmentUrls(null);
+        assertDoesNotThrow(() -> ProjectFreightPolicy.validate(req));
         req.setAttachmentUrls(Arrays.asList(" "));
         assertThrows(ServiceException.class, () -> ProjectFreightPolicy.validate(req));
         req.setAttachmentUrls(Arrays.asList("/file/freight.pdf")); req.setDirection("OTHER");
@@ -36,6 +38,14 @@ class ProjectFreightPolicyTest {
         assertThrows(ServiceException.class, () -> ProjectFreightPolicy.validate(req));
         req.getAllocations().get(1).setProjectId(2L); req.setRequestId("");
         assertThrows(ServiceException.class, () -> ProjectFreightPolicy.validate(req));
+    }
+    @Test void taxRateAllowsEightDecimalPlacesButRejectsNine() {
+        ProjectFreightCreateReqVO req = request("40", "60");
+        req.getAllocations().get(0).setTaxRate(new BigDecimal("13.12345678"));
+        assertDoesNotThrow(() -> ProjectFreightPolicy.validate(req));
+        req.getAllocations().get(0).setTaxRate(new BigDecimal("13.123456789"));
+        ServiceException failure = assertThrows(ServiceException.class, () -> ProjectFreightPolicy.validate(req));
+        assertTrue(failure.getMessage().contains("税率"));
     }
     static ProjectFreightCreateReqVO request(String a, String b) {
         ProjectFreightCreateReqVO req = new ProjectFreightCreateReqVO();

@@ -69,6 +69,42 @@ import static org.mockito.Mockito.when;
 
 class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
 
+    @Test
+    void projectUpdateUsesStoredTaxRateWhenOldClientOnlySendsAmount() {
+        ProjectBaseDO project = projectWithQuantity("1");
+        project.setContractAmount(new BigDecimal("1130.00"));
+        project.setTaxRate(new BigDecimal("13"));
+        project.setNetAmount(new BigDecimal("1000.00000000"));
+        project.setTotalCostAmount(new BigDecimal("400.00"));
+        ProjectBaseSaveReqVO req = updateRequest(project, "1");
+        req.setContractAmount(new BigDecimal("2260.00"));
+        when(projectBaseMapper.selectByIdForUpdate(project.getId())).thenReturn(project);
+
+        projectBaseService.updateProject(req);
+
+        ArgumentCaptor<ProjectBaseDO> saved = ArgumentCaptor.forClass(ProjectBaseDO.class);
+        verify(projectBaseMapper).updateById(saved.capture());
+        assertEquals(new BigDecimal("2260.00"), saved.getValue().getContractAmount());
+        assertEquals(new BigDecimal("13"), saved.getValue().getTaxRate());
+        assertEquals(new BigDecimal("2000.00000000"), saved.getValue().getNetAmount());
+        assertEquals(new BigDecimal("1600.00000000"), saved.getValue().getProfitAmount());
+        assertEquals(new BigDecimal("0.8000"), saved.getValue().getProfitRate());
+    }
+
+    @Test
+    void projectUpdateRejectsResettingSavedTaxRate() {
+        ProjectBaseDO project = projectWithQuantity("1");
+        project.setTaxRate(new BigDecimal("13"));
+        ProjectBaseSaveReqVO req = updateRequest(project, "1");
+        req.setTaxRate(BigDecimal.ZERO);
+        when(projectBaseMapper.selectByIdForUpdate(project.getId())).thenReturn(project);
+
+        ServiceException error = assertThrows(ServiceException.class, () -> projectBaseService.updateProject(req));
+
+        assertTrue(error.getMessage().contains("已保存的正税率不可修改"));
+        verify(projectBaseMapper, never()).updateById(any(ProjectBaseDO.class));
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void returnToFactoryDateIsOptionalAndMappedToResponse(boolean filled) {
@@ -277,6 +313,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testCreateProject_success() {
         ProjectBaseSaveReqVO createReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(null);
             o.setProjectCode("PJ-2026-001");
             setPropertyIfPresent(o, "projectType", "REPAIR");
@@ -298,6 +335,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testCreateProject_mapsProductFields() {
         ProjectBaseSaveReqVO createReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(null);
             o.setProjectCode("PJ-PRODUCT-001");
             setPropertyIfPresent(o, "projectType", "REPAIR");
@@ -326,6 +364,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testCreateProject_mapsProjectTypeAndIgnoresDerivedRequestFields() {
         ProjectBaseSaveReqVO createReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(null);
             o.setProjectCode("PJ-TYPE-001");
             o.setProductQty(BigDecimal.ONE);
@@ -410,6 +449,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @ValueSource(strings = {"-0.01", "1.234", "10000000000000000.00"})
     void testCreateProject_rejectsInvalidContractAmount(String contractAmount) {
         ProjectBaseSaveReqVO createReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(null);
             o.setProjectCode("PJ-AMOUNT-" + contractAmount);
             o.setProductQty(BigDecimal.ONE);
@@ -426,6 +466,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testCreateProject_rejectsMissingProjectType() {
         ProjectBaseSaveReqVO createReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(null);
             o.setProjectCode("PJ-TYPE-MISSING");
             o.setProductQty(BigDecimal.ONE);
@@ -443,6 +484,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @ValueSource(strings = {"", " ", "repair", "UNKNOWN"})
     void testCreateProject_rejectsInvalidProjectType(String projectType) {
         ProjectBaseSaveReqVO createReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(null);
             o.setProjectCode("PJ-TYPE-INVALID-" + projectType.hashCode());
             o.setProductQty(BigDecimal.ONE);
@@ -487,6 +529,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testCreateProject_processForcesOpenedStatus() {
         ProjectBaseSaveReqVO createReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(null);
             o.setProjectCode("PJ-STATUS-001");
             setPropertyIfPresent(o, "projectType", "PROCESS");
@@ -510,6 +553,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @ValueSource(ints = {0, 2})
     void testCreateProject_unexpectedInsertRowsFailsBeforeIndexRefresh(int affectedRows) {
         ProjectBaseSaveReqVO createReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(null);
             o.setProjectCode("PJ-INSERT-ROWS");
             setPropertyIfPresent(o, "projectType", "REPAIR");
@@ -554,6 +598,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testCreateProject_projectCodeDuplicate() {
         ProjectBaseSaveReqVO createReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(null);
             o.setProjectCode("PJ-DUP");
             setPropertyIfPresent(o, "projectType", "REPAIR");
@@ -567,6 +612,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testCreateProject_generatesUuidProjectCodeWhenBlank() {
         ProjectBaseSaveReqVO createReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(null);
             o.setProjectCode(" ");
             setPropertyIfPresent(o, "projectType", "REPAIR");
@@ -592,11 +638,14 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testUpdateProject_success() {
         ProjectBaseDO dbProject = randomPojo(ProjectBaseDO.class, o -> {
+            o.setTaxRate(null);
+            o.setNetAmount(null);
             o.setId(10L);
             o.setProjectCode("PJ-OLD");
             o.setProductQty(BigDecimal.ONE);
         });
         ProjectBaseSaveReqVO updateReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(dbProject.getId());
             o.setProjectCode("PJ-NEW");
             setPropertyIfPresent(o, "projectType", null);
@@ -613,6 +662,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testUpdateProject_notExists() {
         ProjectBaseSaveReqVO updateReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(randomLongId());
             setPropertyIfPresent(o, "projectType", null);
             setPropertyIfPresent(o, "productQty", BigDecimal.ONE);
@@ -624,15 +674,20 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testUpdateProject_projectCodeDuplicate() {
         ProjectBaseDO dbProject = randomPojo(ProjectBaseDO.class, o -> {
+            o.setTaxRate(null);
+            o.setNetAmount(null);
             o.setId(10L);
             o.setProjectCode("PJ-OLD");
             o.setProductQty(BigDecimal.ONE);
         });
         ProjectBaseDO duplicateProject = randomPojo(ProjectBaseDO.class, o -> {
+            o.setTaxRate(null);
+            o.setNetAmount(null);
             o.setId(20L);
             o.setProjectCode("PJ-DUP");
         });
         ProjectBaseSaveReqVO updateReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(dbProject.getId());
             o.setProjectCode("PJ-DUP");
             setPropertyIfPresent(o, "projectType", null);
@@ -647,11 +702,14 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testUpdateProject_keepExistingProjectCodeWhenBlank() {
         ProjectBaseDO dbProject = randomPojo(ProjectBaseDO.class, o -> {
+            o.setTaxRate(null);
+            o.setNetAmount(null);
             o.setId(10L);
             o.setProjectCode("PJ-OLD");
             o.setProductQty(BigDecimal.ONE);
         });
         ProjectBaseSaveReqVO updateReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(dbProject.getId());
             o.setProjectCode(" ");
             setPropertyIfPresent(o, "projectType", null);
@@ -669,12 +727,15 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testUpdateProject_preservesStatus() {
         ProjectBaseDO dbProject = randomPojo(ProjectBaseDO.class, o -> {
+            o.setTaxRate(null);
+            o.setNetAmount(null);
             o.setId(10L);
             o.setProjectCode("PJ-OLD");
             o.setStatus("opened");
             o.setProductQty(BigDecimal.ONE);
         });
         ProjectBaseSaveReqVO updateReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(dbProject.getId());
             o.setProjectCode("PJ-OLD");
             o.setStatus("completed");
@@ -693,6 +754,8 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void testUpdateProject_preservesFinancialAndProgressDerivedFields() {
         ProjectBaseDO dbProject = randomPojo(ProjectBaseDO.class, o -> {
+            o.setTaxRate(null);
+            o.setNetAmount(null);
             o.setId(10L);
             o.setProjectCode("PJ-DERIVED");
             o.setStatus(ProjectMainStatusEnum.OPENED.getStatus());
@@ -705,6 +768,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
             o.setProgressPercent(new BigDecimal("25.0000"));
         });
         ProjectBaseSaveReqVO updateReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(10L);
             o.setProjectCode("PJ-DERIVED");
             setPropertyIfPresent(o, "projectType", null);
@@ -1215,6 +1279,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
 
     private void assertInvalidProductQty(BigDecimal productQty) {
         ProjectBaseSaveReqVO createReqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(null);
             o.setProjectCode("PJ-INVALID-QTY-" + String.valueOf(productQty));
             setPropertyIfPresent(o, "projectType", "REPAIR");
@@ -1325,6 +1390,7 @@ class ProjectBaseServiceImplTest extends BaseMockitoUnitTest {
 
     private ProjectBaseSaveReqVO updateRequest(ProjectBaseDO project, String productQty) {
         ProjectBaseSaveReqVO reqVO = randomPojo(ProjectBaseSaveReqVO.class, o -> {
+            o.setTaxRate(null);
             o.setId(project.getId());
             o.setProjectCode(project.getProjectCode());
             setPropertyIfPresent(o, "projectType", null);

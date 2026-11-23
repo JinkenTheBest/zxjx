@@ -72,6 +72,7 @@ public class ProjectStockFifoReversalService {
                 stockBalanceService.increaseStock(ProjectStockAdjustReqDTO.builder().materialId(original.getMaterialId())
                         .projectId(original.getProjectId()).warehouseCode(original.getWarehouseCode()).unit(batch.getUnit())
                         .qty(use.getQty()).unitPrice(use.getUnitPrice()).amount(use.getAmount())
+                        .taxRate(use.getTaxRate()).netUnitPrice(use.getNetUnitPrice()).netAmount(use.getNetAmount())
                         .bizType(original.getBizType()).bizId(original.getBizId()).bizItemId(original.getBizItemId()).bizNo(original.getBizNo())
                         .operatorUserId(request.getOperatorUserId()).idempotencyKey("reverse:"+original.getIdempotencyKey())
                         .reverseFlag(true).reverseSourceIdempotencyKey(original.getIdempotencyKey()).build());
@@ -169,6 +170,7 @@ public class ProjectStockFifoReversalService {
                 &&decimalEquals(use.getQty().negate(),original.getChangeQty())&&decimalEquals(use.getQty(),reverse.getChangeQty())
                 &&nullableDecimalEquals(use.getUnitPrice(),original.getUnitPrice())&&nullableDecimalEquals(use.getUnitPrice(),reverse.getUnitPrice())
                 &&nullableDecimalEquals(use.getAmount(),original.getAmount())&&nullableDecimalEquals(use.getAmount(),reverse.getAmount())
+                &&ProjectStockFifoFacts.taxMatches(use,original)&&ProjectStockFifoFacts.taxMatches(use,reverse)
                 &&reverse.getCreator()!=null&&reverse.getCreator().matches("[1-9][0-9]{0,18}")&&reverse.getCreateTime()!=null,"冲销数量、价格、金额、方向或操作审计事实不一致");
     }
     private void lockResources(ProjectStockFifoReqDTO request){

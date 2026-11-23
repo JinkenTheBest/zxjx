@@ -32,8 +32,14 @@
           <el-descriptions-item label="入库数量">{{ formatBatchQuantity(detail.inboundQty) }}</el-descriptions-item>
           <el-descriptions-item label="净耗用数量">{{ formatBatchQuantity(detail.consumedQty) }}</el-descriptions-item>
           <el-descriptions-item label="剩余数量">{{ formatBatchQuantity(detail.remainingQty) }}</el-descriptions-item>
-          <el-descriptions-item label="原单价">{{ formatBatchPrice(detail.originalUnitPrice) }}</el-descriptions-item>
+          <el-descriptions-item label="初始含税单价">{{ formatTaxMoney(detail.originalUnitPrice) }}</el-descriptions-item>
+          <el-descriptions-item label="初始税率">{{ detail.originalTaxRate == null ? '—' : `${formatTaxMoney(detail.originalTaxRate)}%` }}</el-descriptions-item>
+          <el-descriptions-item label="初始去税单价">{{ formatTaxMoney(detail.originalNetUnitPrice) }}</el-descriptions-item>
+          <el-descriptions-item label="当前含税单价">{{ formatTaxMoney(detail.effectiveGrossUnitPrice ?? (detail.effectiveNetUnitPrice == null ? detail.effectiveUnitPrice : null)) }}</el-descriptions-item>
+          <el-descriptions-item label="当前税率">{{ detail.effectiveTaxRate == null ? '—' : `${formatTaxMoney(detail.effectiveTaxRate)}%` }}</el-descriptions-item>
+          <el-descriptions-item label="当前去税单价">{{ formatTaxMoney(detail.effectiveNetUnitPrice) }}</el-descriptions-item>
           <el-descriptions-item label="有效单价">{{ formatBatchPrice(detail.effectiveUnitPrice) }}</el-descriptions-item>
+          <el-descriptions-item v-if="detail.effectiveRemainingAmount != null" label="余库有效金额">{{ formatTaxMoney(detail.effectiveRemainingAmount) }}</el-descriptions-item>
           <el-descriptions-item label="当前价格版本">{{ detail.priceVersion }}</el-descriptions-item>
         </el-descriptions>
         <h4>耗用记录（含已冲销）</h4>
@@ -44,20 +50,40 @@
           <el-table-column label="出库业务日期" min-width="130"><template #default="{ row }">{{ formatDisplayDate(row.outboundDate, '未记录') }}</template></el-table-column>
           <el-table-column label="实际出库时间" min-width="170"><template #default="{ row }">{{ formatDisplayDateTime(row.outboundTime, '未记录') }}</template></el-table-column>
           <el-table-column label="数量" min-width="110" align="right"><template #default="{ row }">{{ formatBatchQuantity(row.qty) }}</template></el-table-column>
-          <el-table-column label="耗用单价" min-width="160" align="right"><template #default="{ row }">{{ formatBatchPrice(row.unitPrice) }}</template></el-table-column>
-          <el-table-column label="金额" min-width="130" align="right"><template #default="{ row }"><span :title="row.amount === null ? '尚未定价' : `原始计算金额：${row.amount}`">{{ formatBatchAmount(row.amount) }}</span></template></el-table-column>
+          <el-table-column label="耗用单价（元）" min-width="180" align="right">
+            <template #default="{ row }"><TaxDetailAmounts :gross="row.unitPrice" :net="row.netUnitPrice" :tax-rate="row.taxRate" show-tax-rate /></template>
+          </el-table-column>
+          <el-table-column label="耗用金额（元）" min-width="180" align="right">
+            <template #default="{ row }"><TaxDetailAmounts :gross="row.amount" :net="row.netAmount" /></template>
+          </el-table-column>
           <el-table-column prop="priceVersion" label="价格版本" width="90" />
           <el-table-column label="操作人" min-width="100"><template #default="{ row }">{{ row.operatorName || '未记录' }}</template></el-table-column>
           <el-table-column label="操作时间" min-width="170"><template #default="{ row }">{{ formatDisplayDateTime(row.operateTime, '未记录') }}</template></el-table-column>
           <el-table-column label="冲销操作人" min-width="110"><template #default="{ row }">{{ row.reversal ? row.reversal.operatorName || '未记录' : '—' }}</template></el-table-column>
           <el-table-column label="冲销操作时间" min-width="170"><template #default="{ row }">{{ row.reversal ? formatDisplayDateTime(row.reversal.operateTime, '未记录') : '—' }}</template></el-table-column>
+          <el-table-column label="冲销金额（元）" min-width="180" align="right">
+            <template #default="{ row }">
+              <TaxDetailAmounts v-if="row.reversal" :gross="row.reversal.amount" :net="row.reversal.netAmount" />
+              <span v-else>—</span>
+            </template>
+          </el-table-column>
         </el-table>
         <h4>已生效改价流水</h4>
         <p>以下为本批次已入账的价格变动；申请及审批状态可在仓库“改价记录”查看。</p>
         <el-table :data="detail.priceRevisions" empty-text="本批次暂无已生效的改价">
           <el-table-column prop="version" label="版本" width="80" />
-          <el-table-column label="调整前单价" min-width="190" align="right"><template #default="{ row }"><span class="price-before">{{ formatBatchPrice(row.beforeUnitPrice) }}</span></template></el-table-column>
-          <el-table-column label="调整后单价" min-width="180" align="right"><template #default="{ row }"><span class="price-after">{{ formatBatchPrice(row.afterUnitPrice) }}</span></template></el-table-column>
+          <el-table-column label="调整前单价（元）" min-width="190" align="right">
+            <template #default="{ row }">
+              <TaxDetailAmounts :gross="row.beforeGrossUnitPrice ?? (row.beforeNetUnitPrice == null ? row.beforeUnitPrice : null)" :net="row.beforeNetUnitPrice" :tax-rate="row.beforeTaxRate" show-tax-rate />
+              <span class="price-before">有效 {{ formatBatchPrice(row.beforeUnitPrice) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="调整后单价（元）" min-width="190" align="right">
+            <template #default="{ row }">
+              <TaxDetailAmounts :gross="row.afterGrossUnitPrice ?? (row.afterNetUnitPrice == null ? row.afterUnitPrice : null)" :net="row.afterNetUnitPrice" :tax-rate="row.afterTaxRate" show-tax-rate />
+              <span class="price-after">有效 {{ formatBatchPrice(row.afterUnitPrice) }}</span>
+            </template>
+          </el-table-column>
           <el-table-column label="原因" min-width="180" show-overflow-tooltip><template #default="{ row }">{{ row.reason || '未记录' }}</template></el-table-column>
           <el-table-column label="操作人" min-width="100"><template #default="{ row }">{{ row.operatorName || '未记录' }}</template></el-table-column>
           <el-table-column label="操作时间" min-width="170"><template #default="{ row }">{{ formatDisplayDateTime(row.operateTime, '未记录') }}</template></el-table-column>
@@ -94,7 +120,9 @@ import type { ProjectWarehouseStockVO } from '@/api/project/warehouse/stock'
 import { normalizeWarehouseId } from '@/api/project/warehouse'
 import { checkPermi } from '@/utils/permission'
 import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
-import { formatBatchQuantity, formatBatchPrice, formatBatchAmount, batchError } from './warehouseBatchDisplay'
+import { formatBatchQuantity, formatBatchPrice, batchError } from './warehouseBatchDisplay'
+import { formatTaxMoney } from '@/views/project/shared/taxMoney'
+import TaxDetailAmounts from '@/views/project/shared/TaxDetailAmounts.vue'
 import StockCostAdjustmentForm from '@/views/project/stockCostAdjustment/StockCostAdjustmentForm.vue'
 import PlanApprovalDetailDialog from '@/views/project/planApproval/PlanApprovalDetailDialog.vue'
 import { PurchaseInboundApi } from '@/api/project/purchaseInbound'
@@ -263,6 +291,6 @@ defineExpose({ open })
 .warehouse-batch__pagination :deep(.pagination-container) { margin: 0; }
 .warehouse-batch :deep(.el-table__header th) { height: 40px; color: var(--ui-navy-800); }
 .warehouse-batch :deep(.el-table__row td) { height: 42px; font-variant-numeric: tabular-nums; }
-.warehouse-batch :deep(.el-descriptions__content) { font-variant-numeric: tabular-nums; }
+.warehouse-batch :deep(.el-descriptions__content) { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (max-width: 768px) { .warehouse-batch__pagination { flex-direction: column; align-items: flex-start; overflow-x: auto; } }
 </style>

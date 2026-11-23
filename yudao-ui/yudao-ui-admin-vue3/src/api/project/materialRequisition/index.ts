@@ -70,6 +70,12 @@ export interface ProjectMaterialRequisitionPriceRevision {
   costAdjustmentId: string
   beforeUnitPrice: string
   afterUnitPrice: string
+  beforeGrossUnitPrice?: string | null
+  beforeTaxRate?: string | null
+  beforeNetUnitPrice?: string | null
+  afterGrossUnitPrice?: string | null
+  afterTaxRate?: string | null
+  afterNetUnitPrice?: string | null
   reason: string | null
   operatorUserId: string | null
   operatorName: string | null
@@ -81,6 +87,9 @@ export interface ProjectMaterialRequisitionOutboundAllocation {
   qty: string
   consumedUnitPrice: string
   consumedAmount: string
+  taxRate?: string | null
+  netUnitPrice?: string | null
+  netAmount?: string | null
   consumedPriceVersion: number
   effectiveUnitPrice: string
   effectiveAmount: string

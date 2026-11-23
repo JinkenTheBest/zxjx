@@ -36,6 +36,16 @@ public class FileApiImpl implements FileApi {
     }
 
     @Override
+    public FileValidationRespDTO findUploadedFile(String url, String name, Long userId) {
+        FileDO file = fileService.findUploadedFile(url, name, userId);
+        if (file == null) {
+            return null;
+        }
+        return FileValidationRespDTO.builder().id(file.getId()).name(file.getName())
+                .url(file.getUrl()).type(file.getType()).size(file.getSize()).build();
+    }
+
+    @Override
     public String presignGetUrl(String url, Integer expirationSeconds) {
         return fileService.presignGetUrl(url, expirationSeconds);
     }

@@ -260,10 +260,13 @@
           <el-table-column align="center" label="单位" width="80"><template #default="{ row }">{{ (detail.virtualFlow ? detail.productUnitSnapshot : row.unitSnapshot) || '—' }}</template></el-table-column>
           <el-table-column v-if="detail.virtualFlow" label="项目数量" min-width="110" show-overflow-tooltip><template #default>{{ detail.productQtySnapshot ?? '—' }}</template></el-table-column>
           <el-table-column align="right" :label="detail.virtualFlow ? '送修数量' : '计划数量'" width="120" prop="plannedQuantity" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
-          <el-table-column align="right" label="含税单价" width="120" prop="taxIncludedUnitPrice" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
-          <el-table-column align="right" label="税率" width="100">
-            <template #default="{ row }">{{ formatDecimalDisplay(row.taxRate) }}%</template>
+          <el-table-column align="right" label="参考含税单价" min-width="150" show-overflow-tooltip>
+            <template #default="{ row }">{{ formatTaxMoney(row.taxIncludedUnitPriceText ?? row.taxIncludedUnitPrice) }}</template>
           </el-table-column>
+          <el-table-column align="right" label="参考税率" min-width="120" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.taxRate == null || row.taxRate === '' ? '—' : `${taxRateText(row.taxRate)}%` }}</template>
+          </el-table-column>
+          <el-table-column align="right" label="参考税后单价" prop="netUnitPrice" min-width="150" show-overflow-tooltip :formatter="(_row, _column, value) => formatTaxMoney(value)" />
         </el-table>
           </div>
         </section>
@@ -395,6 +398,7 @@
 
 <script lang="ts" setup>
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import { formatTaxMoney, taxRateText } from '@/views/project/shared/taxMoney'
 import type { FormInstance } from 'element-plus'
 import { formatDisplayDate } from '@/utils/dateDisplay'
 import { formatBusinessName } from '@/views/project/shared/businessDisplay'

@@ -7,15 +7,15 @@
         <div class="form-intro__status"><span>{{ formData.id ? '编辑模式' : '新建模式' }}</span><small>当前仅保存草稿</small></div>
       </header>
 
-      <el-alert v-if="detailErrorMessage" class="form-alert" :closable="false" show-icon :title="detailErrorMessage" type="error">
-        <template #default><el-button link type="primary" @click="retryLoad">重新加载详情</el-button></template>
-      </el-alert>
-      <el-alert v-if="submitErrorMessage" class="form-alert" :closable="false" show-icon :title="submitErrorMessage" type="error">
-        <template #default><span>已保留当前已填写内容，可修正后再次保存。</span></template>
-      </el-alert>
-      <el-alert v-if="warehouseError" class="form-alert" :closable="false" show-icon :title="warehouseError" type="error">
-        <template #default><el-button link type="primary" @click="loadWarehouses">重新加载仓库</el-button></template>
-      </el-alert>
+      <div v-if="detailErrorMessage" class="form-alert" role="alert">
+        <span>{{ detailErrorMessage }}</span>
+        <el-button link type="primary" @click="retryLoad">重新加载详情</el-button>
+      </div>
+      <p v-if="submitErrorMessage" class="form-alert" role="alert">{{ submitErrorMessage }}</p>
+      <div v-if="warehouseError" class="form-alert" role="alert">
+        <span>{{ warehouseError }}</span>
+        <el-button link type="primary" @click="loadWarehouses">重新加载仓库</el-button>
+      </div>
 
       <el-form ref="formRef" v-loading="detailLoading" class="outbound-form" :model="formData" :rules="formRules" label-position="top">
         <div class="form-layout">
@@ -50,36 +50,48 @@
 
             <section class="form-section form-section--items" aria-labelledby="outbound-items-title">
               <div class="section-heading section-heading--items"><span>03</span><div><strong id="outbound-items-title">出库明细</strong><small>逐项填写物料、产品、数量和单价</small></div><el-button data-test="outbound-add-item" plain type="primary" @click="appendItem"><Icon icon="ep:plus" />新增明细</el-button></div>
-              <div class="item-table-shell">
-                <el-table class="item-table" :data="formData.items" empty-text="请至少新增一条出库明细" table-layout="fixed">
-                  <el-table-column align="center" label="序号" type="index" width="64" />
-                  <el-table-column label="物料 *" min-width="210"><template #default="{ row, $index }"><el-form-item class="!mb-0" :error="materialIdErrors[$index]" :prop="`items.${$index}.materialId`" :rules="[{ required: true, message: '请选择物料', trigger: 'change' }]"><MaterialSelect v-model="row.materialId" :data-field="`items.${$index}.materialId`" placeholder="请选择或检索物料" @update:model-value="handleMaterialIdChange(row, $event)" @change="handleOutboundMaterialChange(row, $event)" /></el-form-item></template></el-table-column>
-                  <el-table-column label="出库仓库" min-width="160">
-                    <template #default="{ row, $index }">
-                      <el-form-item class="!mb-0" :error="row.warehouseError" :prop="`items.${$index}.warehouseId`">
-                        <span>{{ row.warehouseName || (warehouseLoading ? '仓库加载中…' : '仓库名称不可用') }}</span>
-                      </el-form-item>
-                    </template>
-                  </el-table-column>
-                  <el-table-column label="当前仓可用库存" min-width="180">
-                    <template #default="{ row }">
-                      <div class="stock-cell" aria-live="polite">
-                        <span v-if="row.stockLoading">库存加载中…</span>
-                        <template v-else-if="row.stockError"><span class="stock-cell__error">{{ row.stockError }}</span><el-button link type="primary" @click="loadRowStock(row)">重试库存</el-button></template>
-                        <span v-else-if="row.availableStock !== undefined">{{ row.availableStock }} {{ row.unit }}</span>
-                        <span v-else>{{ currentWarehouse ? '请选择物料' : '请先核对当前仓库' }}</span>
-                      </div>
-                    </template>
-                  </el-table-column>
-                  <el-table-column label="产品名称 *" min-width="190"><template #default="{ row, $index }"><el-form-item class="!mb-0" :prop="`items.${$index}.productName`" :rules="[{ required: true, message: '请输入产品名称', trigger: 'blur' }]"><el-input v-model="row.productName" :data-field="`items.${$index}.productName`" :disabled="isMaterialFieldLocked(row, 'materialName')" maxlength="128" placeholder="产品名称" /></el-form-item></template></el-table-column>
-                  <el-table-column label="规格型号" min-width="150"><template #default="{ row, $index }"><el-input v-model="row.specModel" :data-field="`items.${$index}.specModel`" :disabled="isMaterialFieldLocked(row, 'specModel')" maxlength="128" placeholder="选填" /></template></el-table-column>
-                  <el-table-column label="单位" width="110"><template #default="{ row, $index }"><el-input v-model="row.unit" :data-field="`items.${$index}.unit`" :disabled="isMaterialFieldLocked(row, 'unit')" maxlength="32" placeholder="单位" /></template></el-table-column>
-                  <el-table-column label="数量 *" min-width="170"><template #default="{ row, $index }"><el-form-item class="!mb-0" :prop="`items.${$index}.qty`" :rules="[{ required: true, message: '请输入出库数量', trigger: 'blur' }, { validator: validateQuantity, trigger: 'blur' }]"><el-input v-model="row.qty" :data-field="`items.${$index}.qty`" inputmode="decimal" placeholder="请输入数量" /></el-form-item></template></el-table-column>
-                  <el-table-column label="单价" min-width="155"><template #default="{ row, $index }"><el-input v-model="row.unitPrice" :data-field="`items.${$index}.unitPrice`" :disabled="isMaterialFieldLocked(row, 'referencePrice')" inputmode="decimal" placeholder="0.00"><template #prepend>¥</template></el-input></template></el-table-column>
-                  <el-table-column label="明细备注" min-width="180"><template #default="{ row, $index }"><el-input v-model="row.remark" :data-field="`items.${$index}.remark`" maxlength="500" placeholder="选填" /></template></el-table-column>
-                  <el-table-column align="center" fixed="right" label="操作" width="88"><template #default="{ $index }"><el-button :data-test="`outbound-remove-item-${$index}`" link type="danger" @click="removeItem($index)">删除</el-button></template></el-table-column>
-                </el-table>
-              </div>
+              <section v-for="(row, index) in formData.items" :key="row.formKey" class="outbound-item" :aria-label="`出库明细第 ${index + 1} 项`">
+                <div class="outbound-item__heading">
+                  <strong>明细 {{ index + 1 }}</strong>
+                  <el-button :data-test="`outbound-remove-item-${index}`" link type="danger" @click="removeItem(index)">删除</el-button>
+                </div>
+                <div class="outbound-item__fields">
+                  <el-form-item label="物料" :error="materialIdErrors[index]" :prop="`items.${index}.materialId`" :rules="[{ required: true, message: '请选择物料', trigger: 'change' }]">
+                    <MaterialSelect :model-value="row.materialId" :data-field="`items.${index}.materialId`" placeholder="请选择或检索物料" @update:model-value="handleMaterialIdChange(row, $event)" @change="handleOutboundMaterialChange(row, $event)" />
+                  </el-form-item>
+                  <el-form-item label="出库仓库" :error="row.warehouseError" :prop="`items.${index}.warehouseId`">
+                    <span>{{ row.warehouseName || (warehouseLoading ? '仓库加载中…' : '仓库名称不可用') }}</span>
+                  </el-form-item>
+                  <el-form-item label="当前仓可用库存">
+                    <div class="stock-cell" aria-live="polite">
+                      <span v-if="row.stockLoading">库存加载中…</span>
+                      <template v-else-if="row.stockError"><span class="stock-cell__error">{{ row.stockError }}</span><el-button link type="primary" @click="loadRowStock(row)">重试库存</el-button></template>
+                      <span v-else-if="row.availableStock !== undefined">{{ row.availableStock }} {{ row.unit }}</span>
+                      <span v-else>{{ currentWarehouse ? '请选择物料' : '请先核对当前仓库' }}</span>
+                    </div>
+                  </el-form-item>
+                  <el-form-item label="产品名称" :prop="`items.${index}.productName`" :rules="[{ required: true, message: '请输入产品名称', trigger: 'blur' }]">
+                    <el-input v-model="row.productName" :data-field="`items.${index}.productName`" :disabled="isMaterialFieldLocked(row, 'materialName')" maxlength="128" placeholder="产品名称" />
+                  </el-form-item>
+                  <el-form-item label="规格型号">
+                    <el-input v-model="row.specModel" :data-field="`items.${index}.specModel`" :disabled="isMaterialFieldLocked(row, 'specModel')" maxlength="128" placeholder="选填" />
+                  </el-form-item>
+                  <el-form-item label="单位">
+                    <el-input v-model="row.unit" :data-field="`items.${index}.unit`" :disabled="isMaterialFieldLocked(row, 'unit')" maxlength="32" placeholder="单位" />
+                  </el-form-item>
+                  <el-form-item label="数量" :prop="`items.${index}.qty`" :rules="[{ required: true, message: '请输入出库数量', trigger: 'blur' }, { validator: validateQuantity, trigger: 'blur' }]">
+                    <el-input v-model="row.qty" :data-field="`items.${index}.qty`" inputmode="decimal" placeholder="请输入数量" />
+                  </el-form-item>
+                  <TaxMoneyFields v-model:tax-rate="row.taxRate" :amount="formatTaxMoney(row.unitPrice, 2)" :locked="row.taxRateLocked" :disabled="formLoading" net-label="税后单价">
+                    <el-form-item label="含税单价">
+                      <el-input v-model="row.unitPrice" :data-field="`items.${index}.unitPrice`" :disabled="isMaterialFieldLocked(row, 'referencePrice')" inputmode="decimal" placeholder="0.00"><template #prepend>¥</template></el-input>
+                    </el-form-item>
+                  </TaxMoneyFields>
+                  <el-form-item label="明细备注" class="outbound-item__remark">
+                    <el-input v-model="row.remark" :data-field="`items.${index}.remark`" maxlength="500" placeholder="选填" />
+                  </el-form-item>
+                </div>
+              </section>
               <div class="table-help"><strong>{{ formData.items.length }} 项明细</strong></div>
             </section>
 
@@ -111,6 +123,8 @@ import { ProjectCustomerApi, type ProjectCustomerSimpleVO } from '@/api/project/
 import { ProjectWarehouseApi, type ProjectWarehouseVO } from '@/api/project/warehouse'
 import { ProjectWarehouseStockApi } from '@/api/project/warehouse/stock'
 import { formatDisplayDate } from '@/utils/dateDisplay'
+import TaxMoneyFields from '@/views/project/shared/TaxMoneyFields.vue'
+import { formatTaxMoney, isTaxRateLocked, taxRateError, taxRateText } from '@/views/project/shared/taxMoney'
 import {
   ProjectProductOutboundApi,
   normalizePositiveLong,
@@ -127,9 +141,13 @@ import {
   createSubmitLock
 } from './outboundActions.mjs'
 
-type EditableOutboundItem = Omit<ProjectProductOutboundRespItemVO, 'materialId' | 'outboundId'> & {
+type EditableOutboundItem = Omit<ProjectProductOutboundRespItemVO, 'materialId' | 'outboundId' | 'taxRate'> & {
+  formKey: number
   materialId?: string
   outboundId?: string
+  taxRate: string
+  taxRateLocked: boolean
+  pendingMaterialId?: string
   selectedMaterial?: ProjectMaterialVO
   warehouseError?: string
   availableStock?: number | string
@@ -165,6 +183,7 @@ const submitErrorMessage = ref('')
 const detailSourceId = ref<string>()
 const currentWarehouseId = ref('')
 const currentWarehouse = ref<ProjectWarehouseVO>()
+let formItemKey = 0
 const formData = reactive<OutboundFormData>(createEmptyForm())
 const submitOnce = createSubmitLock()
 const openSession = createOpenSession()
@@ -251,7 +270,12 @@ const loadWarehouses = async () => {
   }
 }
 const handleMaterialIdChange = (row: EditableOutboundItem, value: unknown) => {
-  row.materialId = normalizePositiveLong(value) || ''
+  const materialId = normalizePositiveLong(value) || ''
+  if (materialId === row.materialId) return
+  if (isMaterialFieldLocked(row, 'referencePrice')) row.unitPrice = ''
+  row.materialId = materialId
+  row.pendingMaterialId = materialId || undefined
+  row.selectedMaterial = undefined
   return loadRowStock(row)
 }
 
@@ -284,7 +308,7 @@ const formRules: FormRules = {
 }
 
 function createEmptyItem(): EditableOutboundItem {
-  return { materialId: '', warehouseId: currentWarehouseId.value, warehouseName: currentWarehouse.value?.name, warehouseCode: currentWarehouse.value?.code, productName: '', specModel: '', unit: '', qty: '', unitPrice: '', remark: '' }
+  return { formKey: ++formItemKey, materialId: '', warehouseId: currentWarehouseId.value, warehouseName: currentWarehouse.value?.name, warehouseCode: currentWarehouse.value?.code, productName: '', specModel: '', unit: '', qty: '', unitPrice: '', taxRate: '0', taxRateLocked: false, remark: '' }
 }
 
 type MaterialAutofillField = 'materialName' | 'specModel' | 'unit' | 'referencePrice'
@@ -294,8 +318,11 @@ const materialFieldValue = (material: ProjectMaterialVO | undefined, field: Mate
 }
 const isMaterialFieldLocked = (row: EditableOutboundItem, field: MaterialAutofillField) => Boolean(materialFieldValue(row.selectedMaterial, field))
 const handleOutboundMaterialChange = (row: EditableOutboundItem, material?: ProjectMaterialVO) => {
+  if (!material || normalizePositiveLong(material.id) !== row.materialId) return
   row.selectedMaterial = material
-  if (!material) return
+  // Reopening a saved row loads its material label without replacing the document price.
+  if (row.pendingMaterialId !== row.materialId) return
+  row.pendingMaterialId = undefined
   const fields = [
     ['materialName', 'productName'],
     ['specModel', 'specModel'],
@@ -382,7 +409,14 @@ const open = async ({ mode, id, warehouseId }: { mode: 'create' | 'update'; id?:
             vehicleNo: outbound.vehicleNo ?? '',
             remark: outbound.remark ?? '',
             customData: outbound.customData ? { ...outbound.customData } : {},
-            items: outbound.items.map((item) => ({ ...item, materialId: normalizePositiveLong(item.materialId), warehouseId: normalizePositiveLong(item.warehouseId) || '' }))
+            items: outbound.items.map((item) => ({
+              ...item,
+              formKey: ++formItemKey,
+              materialId: normalizePositiveLong(item.materialId),
+              warehouseId: normalizePositiveLong(item.warehouseId) || '',
+              taxRate: taxRateText(item.taxRate),
+              taxRateLocked: isTaxRateLocked(item.taxRate)
+            }))
           })
           try {
             assertSafeEditableOutbound(formData, currentWarehouseId.value)
@@ -435,6 +469,11 @@ const submitForm = async () => {
       const invalidMaterialIndex = formData.items.findIndex((item) => !normalizePositiveLong(item.materialId))
       if (invalidMaterialIndex >= 0) {
         materialIdErrors.value[invalidMaterialIndex] = '请选择有效物料'
+        return
+      }
+      const invalidTaxIndex = formData.items.findIndex((item) => taxRateError(item.taxRate))
+      if (invalidTaxIndex >= 0) {
+        message.warning(`成品出库草稿未保存，第 ${invalidTaxIndex + 1} 项${taxRateError(formData.items[invalidTaxIndex].taxRate)}`)
         return
       }
       formData.projectId = normalizedProjectId
@@ -524,10 +563,7 @@ defineExpose({ open })
 .form-intro__status { display: grid; min-width: 94px; margin-left: auto; gap: 4px; padding-left: 18px; border-left: 1px solid var(--ui-border); text-align: right; }
 .form-intro__status span { color: var(--ui-navy-800); font-size: 12px; font-weight: 700; }
 .form-intro__status small { color: var(--ui-text-secondary); font-size: 11px; }
-.form-alert { margin: 0; }
-.form-alert :deep(.el-alert__content) { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.form-alert :deep(.el-alert__title) { line-height: 1.5; }
-.form-alert :deep(.el-alert__description) { margin: 0; }
+.form-alert { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0; color: var(--el-color-danger); line-height: 1.5; overflow-wrap: anywhere; }
 .outbound-form { min-width: 0; padding-bottom: 2px; }
 .form-layout { display: grid; grid-template-columns: minmax(0, 1fr) 248px; align-items: start; gap: 16px; }
 .form-main { min-width: 0; }
@@ -550,10 +586,12 @@ defineExpose({ open })
 .outbound-form :deep(.el-input__wrapper), .outbound-form :deep(.el-select__wrapper), .outbound-form :deep(.el-textarea__inner) { box-shadow: 0 0 0 1px var(--ui-border) inset; transition: box-shadow 160ms ease, background-color 160ms ease; }
 .outbound-form :deep(.el-input__wrapper:hover), .outbound-form :deep(.el-select__wrapper:hover), .outbound-form :deep(.el-textarea__inner:hover) { box-shadow: 0 0 0 1px #b8c9dd inset; }
 .outbound-form :deep(.el-input__wrapper:focus-within), .outbound-form :deep(.el-select__wrapper:focus-within), .outbound-form :deep(.el-textarea__inner:focus) { box-shadow: 0 0 0 2px rgb(52 136 244 / 22%) inset, 0 0 0 1px var(--ui-blue-500) inset; }
-.item-table-shell { overflow-x: auto; border-radius: var(--ui-radius-sm); }
-.item-table { min-width: 1260px; --el-table-header-bg-color: #f3f7fa; --el-table-row-hover-bg-color: #f8fbfd; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); }
-.item-table :deep(th.el-table__cell) { color: var(--ui-navy-800); font-weight: 700; }
-.item-table :deep(.el-form-item) { margin-bottom: 0; }
+.outbound-item { min-width: 0; padding: 14px 16px 0; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); }
+.outbound-item + .outbound-item { margin-top: 12px; }
+.outbound-item__heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; color: var(--ui-navy-800); font-size: 13px; }
+.outbound-item__fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); column-gap: 14px; }
+.outbound-item__fields > :deep(.el-form-item) { min-width: 0; overflow-wrap: anywhere; }
+.outbound-item__remark { grid-column: 1 / -1; }
 .stock-cell { display: grid; gap: 4px; color: var(--ui-text-secondary); font-size: 12px; }
 .stock-cell__error { color: var(--ui-danger); }
 .table-help { display: flex; align-items: center; justify-content: flex-end; margin: 12px 0 0; line-height: 1.5; }

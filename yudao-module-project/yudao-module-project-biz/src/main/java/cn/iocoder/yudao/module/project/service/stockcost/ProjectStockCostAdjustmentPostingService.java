@@ -62,26 +62,34 @@ public class ProjectStockCostAdjustmentPostingService {
         }
         require(postingMapper.visibleFacts(tenant,a.getId())==0,"待入账申请已存在财务事实，禁止自动补写");
         require(batch.getPriceVersion()<Integer.MAX_VALUE,"价格版本超出保存范围");
+        if(a.getTaxRate()==null)a.setTaxRate(BigDecimal.ZERO);
         LocalDateTime now=LocalDateTime.now().withNano(0);
         BigDecimal prior=batch.getEffectiveUnitPrice();
+        BigDecimal target=ProjectStockCostAdjustmentCalculator.targetPrice(a);
+        a.setBeforeGrossUnitPrice(ProjectStockCostAdjustmentCalculator.grossPrice(batch));
+        a.setBeforeTaxRate(batch.getEffectiveTaxRate());
+        a.setBeforeNetUnitPrice(batch.getEffectiveNetUnitPrice());
         a.setBeforeUnitPrice(prior);a.setBeforeAmount(ProjectStockCostAdjustmentCalculator.product(batch.getInboundQty(),prior));
-        a.setAfterAmount(ProjectStockCostAdjustmentCalculator.product(batch.getInboundQty(),a.getTargetUnitPrice()));
+        a.setAfterAmount(ProjectStockCostAdjustmentCalculator.product(batch.getInboundQty(),target));
         a.setDifferenceAmount(a.getAfterAmount().subtract(a.getBeforeAmount()));a.setRemainingQty(batch.getRemainingQty());
         a.setBeforeRemainingAmount(ProjectStockCostAdjustmentCalculator.product(batch.getRemainingQty(),prior));
-        a.setAfterRemainingAmount(ProjectStockCostAdjustmentCalculator.product(batch.getRemainingQty(),a.getTargetUnitPrice()));
+        a.setAfterRemainingAmount(ProjectStockCostAdjustmentCalculator.product(batch.getRemainingQty(),target));
         voucher(tenant,a,"RED",batch.getInboundQty().negate(),prior,a.getBeforeAmount().negate(),c.getOperatorUserId(),now);
-        voucher(tenant,a,"BLUE",batch.getInboundQty(),a.getTargetUnitPrice(),a.getAfterAmount(),c.getOperatorUserId(),now);
+        voucher(tenant,a,"BLUE",batch.getInboundQty(),target,a.getAfterAmount(),c.getOperatorUserId(),now);
         for(ProjectMaterialRequisitionDO r:locked.requisitions.values()){
             ProjectStockCostImpactDO impact=calculate(a,r,locked);
             impact.setOperatorUserId(c.getOperatorUserId());
-            costs.revise(tenant,r,impact,a.getReason(),false);
+            boolean legacy=ProjectStockCostAdjustmentCalculator.hasLegacyBooking(locked.allocations.get(r.getId()),locked.batches);
+            costs.revise(tenant,r,impact,a.getReason(),false,legacy);
             impact.setOperatorUserId(c.getOperatorUserId());impact.setOperateTime(now);stamp(impact,tenant,c.getOperatorUserId(),now);
             require(impactMapper.insert(impact)==1,"影响明细保存失败");
         }
         ProjectStockBatchPriceRevisionDO revision=ProjectStockBatchPriceRevisionDO.builder().batchId(batch.getId()).version(batch.getPriceVersion()+1)
-                .costAdjustmentId(a.getId()).beforeUnitPrice(prior).afterUnitPrice(a.getTargetUnitPrice()).reason(a.getReason()).build();
+                .costAdjustmentId(a.getId()).beforeUnitPrice(prior).afterUnitPrice(target)
+                .beforeGrossUnitPrice(a.getBeforeGrossUnitPrice()).beforeTaxRate(a.getBeforeTaxRate()).beforeNetUnitPrice(a.getBeforeNetUnitPrice())
+                .afterGrossUnitPrice(a.getTargetUnitPrice()).afterTaxRate(a.getTaxRate()).afterNetUnitPrice(a.getNetTargetUnitPrice()).reason(a.getReason()).build();
         stamp(revision,tenant,c.getOperatorUserId(),now);require(priceRevisionMapper.insert(revision)==1,"批次价格审计保存失败");
-        require(postingMapper.changePrice(tenant,batch.getId(),batch.getPriceVersion(),prior,a.getTargetUnitPrice(),String.valueOf(c.getOperatorUserId()))==1,"批次有效价格更新失败");
+        require(postingMapper.changePrice(tenant,batch.getPriceVersion(),revision,String.valueOf(c.getOperatorUserId()))==1,"批次有效价格更新失败");
         a.setStatus("posted");a.setFinanceUserId(c.getOperatorUserId());a.setFinanceTime(now);
         require(adjustmentMapper.updateById(a)==1,"财务入账状态保存失败");
         Map<String,Object> after=BeanUtil.beanToMap(a);
@@ -99,6 +107,7 @@ public class ProjectStockCostAdjustmentPostingService {
     }
     private Result replay(Long tenant,ProjectStockCostAdjustmentDO a){
         require(a.getFinanceUserId()!=null && a.getFinanceTime()!=null && a.getBeforeUnitPrice()!=null,"原入账审计缺失");
+        BigDecimal target=ProjectStockCostAdjustmentCalculator.targetPrice(a);
         List<ProjectStockCostImpactDO> impacts=postingMapper.impacts(tenant,a.getId());
         verifyPostingAudit(tenant,a,impacts);
         ProjectStockCostAdjustmentFacts.Locked locked=facts.lock(tenant,a,impacts);
@@ -108,27 +117,31 @@ public class ProjectStockCostAdjustmentPostingService {
             require(!Boolean.TRUE.equals(v.getDeleted()) && types.add(v.getVoucherType()) && (red || "BLUE".equals(v.getVoucherType()))
                     && Objects.equals(v.getBatchId(),a.getBatchId()) && Objects.equals(v.getSourceDocumentId(),a.getSourceDocumentId()) && Objects.equals(v.getSourceItemId(),a.getSourceItemId())
                     && Objects.equals(v.getSourceDocumentNo(),a.getSourceDocumentNo()) && Objects.equals(v.getOperatorUserId(),a.getFinanceUserId()) && Objects.equals(v.getOperateTime(),a.getFinanceTime())
-                    && eq(v.getQuantity(),red?a.getInboundQty().negate():a.getInboundQty()) && eq(v.getUnitPrice(),red?a.getBeforeUnitPrice():a.getTargetUnitPrice())
+                    && eq(v.getQuantity(),red?a.getInboundQty().negate():a.getInboundQty()) && eq(v.getUnitPrice(),red?a.getBeforeUnitPrice():target)
+                    && (a.getTaxRate()==null || voucherTaxMatches(a,v,red))
                     && eq(v.getAmount(),v.getQuantity().multiply(v.getUnitPrice())),"原红蓝凭证与入账快照不一致");}
         List<ProjectStockBatchPriceRevisionDO> revisions=postingMapper.revisions(tenant,a.getId());
         require(revisions.size()==1,"原价格修订不完整");ProjectStockBatchPriceRevisionDO revision=revisions.get(0);
         require(!Boolean.TRUE.equals(revision.getDeleted()) && Objects.equals(revision.getBatchId(),a.getBatchId()) && Objects.equals(revision.getVersion(),a.getCheckedPriceVersion()+1)
-                && eq(revision.getBeforeUnitPrice(),a.getBeforeUnitPrice()) && eq(revision.getAfterUnitPrice(),a.getTargetUnitPrice()) && Objects.equals(revision.getReason(),a.getReason())
+                && eq(revision.getBeforeUnitPrice(),a.getBeforeUnitPrice()) && eq(revision.getAfterUnitPrice(),target) && Objects.equals(revision.getReason(),a.getReason())
+                && (a.getTaxRate()==null || revisionTaxMatches(a,revision))
                 && Objects.equals(revision.getCreator(),a.getFinanceUserId().toString()) && Objects.equals(revision.getCreateTime(),a.getFinanceTime()),"原价格修订与入账快照不一致");
-        require(eq(a.getBeforeAmount(),a.getInboundQty().multiply(a.getBeforeUnitPrice())) && eq(a.getAfterAmount(),a.getInboundQty().multiply(a.getTargetUnitPrice()))
+        require(eq(a.getBeforeAmount(),a.getInboundQty().multiply(a.getBeforeUnitPrice())) && eq(a.getAfterAmount(),a.getInboundQty().multiply(target))
                 && eq(a.getDifferenceAmount(),a.getAfterAmount().subtract(a.getBeforeAmount())) && eq(a.getBeforeRemainingAmount(),a.getRemainingQty().multiply(a.getBeforeUnitPrice()))
-                && eq(a.getAfterRemainingAmount(),a.getRemainingQty().multiply(a.getTargetUnitPrice())),"原调整金额快照不一致");
+                && eq(a.getAfterRemainingAmount(),a.getRemainingQty().multiply(target)),"原调整金额快照不一致");
         for(ProjectStockCostImpactDO i:impacts){
             ProjectMaterialRequisitionDO r=locked.requisitions.get(i.getRequisitionId());BigDecimal qty=BigDecimal.ZERO;
             for(ProjectStockBatchConsumptionDO c:locked.allocations.get(r.getId()))if(Objects.equals(c.getBatchId(),a.getBatchId()))qty=qty.add(c.getQty());
             require(!Boolean.TRUE.equals(i.getDeleted()) && Objects.equals(i.getSourceId(),r.getId()) && Objects.equals(i.getProjectId(),r.getProjectId())
                     && Objects.equals(i.getOwnerType(),r.getProjectId()==null?"company":"project") && Objects.equals(i.getSourceType(),r.getProjectId()==null?"MATERIAL_REQUISITION":"material_requisition")
                     && eq(i.getConsumedQty(),qty) && qty.signum()>0 && Objects.equals(i.getOperatorUserId(),a.getFinanceUserId()) && Objects.equals(i.getOperateTime(),a.getFinanceTime())
-                    && eq(i.getAfterCalculationAmount(),i.getBeforeCalculationAmount().add(qty.multiply(a.getTargetUnitPrice().subtract(a.getBeforeUnitPrice()))))
-                    && eq(i.getBeforeAmount(),ProjectStockCostAdjustmentCalculator.booking(Collections.singletonList(i.getBeforeCalculationAmount())))
-                    && eq(i.getAfterAmount(),ProjectStockCostAdjustmentCalculator.booking(Collections.singletonList(i.getAfterCalculationAmount())))
+                    && eq(i.getAfterCalculationAmount(),i.getBeforeCalculationAmount().add(qty.multiply(target.subtract(a.getBeforeUnitPrice()))))
+                    && (eq(i.getBeforeAmount(),ProjectStockCostAdjustmentCalculator.legacyBooking(i.getBeforeCalculationAmount()))
+                        || a.getTaxRate()!=null && eq(i.getBeforeAmount(),ProjectStockCostAdjustmentCalculator.booking(Collections.singletonList(i.getBeforeCalculationAmount()))))
+                    && eq(i.getAfterAmount(),a.getTaxRate()==null?ProjectStockCostAdjustmentCalculator.legacyBooking(i.getAfterCalculationAmount())
+                        :ProjectStockCostAdjustmentCalculator.booking(Collections.singletonList(i.getAfterCalculationAmount())))
                     && eq(i.getDifferenceAmount(),i.getAfterAmount().subtract(i.getBeforeAmount())),"原领料影响快照不一致");
-            costs.revise(tenant,r,i,a.getReason(),true);
+            costs.revise(tenant,r,i,a.getReason(),true,false);
         }
         return Result.REPLAYED;
     }
@@ -145,6 +158,10 @@ public class ProjectStockCostAdjustmentPostingService {
         for(String key:Arrays.asList("inboundQty","originalUnitPrice","targetUnitPrice","checkedUnitPrice","beforeUnitPrice","beforeAmount","afterAmount","differenceAmount","remainingQty","beforeRemainingAmount","afterRemainingAmount")){
             require(saved.get(key)!=null && header.get(key)!=null && eq((BigDecimal)header.get(key),new BigDecimal(saved.get(key).toString())),"原入账金额与操作审计不一致");
         }
+        for(String key:Arrays.asList("taxRate","netTargetUnitPrice","checkedGrossUnitPrice","checkedTaxRate","checkedNetUnitPrice","beforeGrossUnitPrice","beforeTaxRate","beforeNetUnitPrice")){
+            Object value=saved.get(key);
+            require(sameDecimal((BigDecimal)header.get(key),value==null?null:new BigDecimal(value.toString())),"原入账价税与操作审计不一致");
+        }
         Object raw=saved.get("affectedRequisitionIds");require(raw instanceof List,"原影响集合审计缺失");
         Set<String> expected=new TreeSet<>(),actual=new TreeSet<>();
         for(Object id:(List<?>)raw)require(id instanceof String && ((String)id).matches("[1-9][0-9]*") && expected.add((String)id),"原影响集合审计异常");
@@ -152,11 +169,29 @@ public class ProjectStockCostAdjustmentPostingService {
         require(expected.equals(actual),"原领料影响集合缺失或存在额外记录");
     }
     private void voucher(Long tenant,ProjectStockCostAdjustmentDO a,String type,BigDecimal qty,BigDecimal price,BigDecimal amount,Long operator,LocalDateTime now){
+        boolean red="RED".equals(type);
+        BigDecimal net=red?a.getBeforeNetUnitPrice():a.getNetTargetUnitPrice();
         ProjectStockCostVoucherDO v=ProjectStockCostVoucherDO.builder().adjustmentId(a.getId()).voucherNo("SC-"+a.getId()+"-"+type).voucherType(type)
                 .sourceDocumentId(a.getSourceDocumentId()).sourceDocumentNo(a.getSourceDocumentNo()).sourceItemId(a.getSourceItemId()).batchId(a.getBatchId())
-                .quantity(qty).unitPrice(price).amount(amount).operatorUserId(operator).operateTime(now).build();
+                .quantity(qty).unitPrice(price).amount(amount).grossUnitPrice(red?a.getBeforeGrossUnitPrice():a.getTargetUnitPrice())
+                .taxRate(red?a.getBeforeTaxRate():a.getTaxRate()).netUnitPrice(net).netAmount(net==null?null:qty.multiply(net))
+                .operatorUserId(operator).operateTime(now).build();
         stamp(v,tenant,operator,now);require(voucherMapper.insert(v)==1,"红蓝凭证保存失败");
     }
+    private boolean voucherTaxMatches(ProjectStockCostAdjustmentDO a,ProjectStockCostVoucherDO voucher,boolean red){
+        BigDecimal net=red?a.getBeforeNetUnitPrice():a.getNetTargetUnitPrice();
+        return eq(voucher.getGrossUnitPrice(),red?a.getBeforeGrossUnitPrice():a.getTargetUnitPrice())
+                && sameDecimal(voucher.getTaxRate(),red?a.getBeforeTaxRate():a.getTaxRate())
+                && sameDecimal(voucher.getNetUnitPrice(),net)
+                && sameDecimal(voucher.getNetAmount(),net==null?null:voucher.getQuantity().multiply(net));
+    }
+    private boolean revisionTaxMatches(ProjectStockCostAdjustmentDO a,ProjectStockBatchPriceRevisionDO revision){
+        return eq(a.getBeforeGrossUnitPrice(),revision.getBeforeGrossUnitPrice()) && eq(a.getTargetUnitPrice(),revision.getAfterGrossUnitPrice())
+                && sameDecimal(a.getBeforeTaxRate(),revision.getBeforeTaxRate()) && eq(a.getTaxRate(),revision.getAfterTaxRate())
+                && sameDecimal(a.getBeforeNetUnitPrice(),revision.getBeforeNetUnitPrice())
+                && sameDecimal(a.getNetTargetUnitPrice(),revision.getAfterNetUnitPrice());
+    }
+    private boolean sameDecimal(BigDecimal a,BigDecimal b){return a==null?b==null:eq(a,b);}
     private void stamp(ProjectCreateOnlyDO value,Long tenant,Long operator,LocalDateTime now){value.setTenantId(tenant);value.setDeleted(false);value.setCreator(String.valueOf(operator));value.setCreateTime(now);}
     private void audit(ProjectStockCostAdjustmentDO a,Long operator,String action,String name,Map<String,Object> before,Map<String,Object> after){
         require(operationLogs.createOperationLog(ProjectOperationLogCreateReqDTO.builder().objectCode("project_stock_cost_adjustment").bizId(a.getId())

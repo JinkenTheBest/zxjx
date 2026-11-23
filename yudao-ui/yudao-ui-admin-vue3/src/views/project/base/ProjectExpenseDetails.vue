@@ -3,7 +3,7 @@
     <header><Icon icon="ep:coin" /><h3>支出明细</h3></header>
     <p class="project-expenses__hint">按已入账成本展示，包含冲销记录；报工数量和工序进度请查看报工统计。历史未计价的人工金额显示“—”。</p>
     <div class="project-expenses__summary">
-      <div><span>项目总成本</span><strong>{{ formatDecimalDisplay(totalCostAmount, '—') }}</strong><small>元</small></div>
+      <div><span>项目总成本</span><strong>{{ formatTaxMoney(totalCostAmount, 2, true) }}</strong><small>元</small></div>
     </div>
     <p v-if="!canQuery" class="project-expenses__hint">当前账号没有成本台账查看权限。</p>
     <template v-else>
@@ -25,8 +25,8 @@
             <div v-if="row.sourceNo && row.sourceDescription && row.sourceNo !== row.sourceDescription" class="project-expenses__source">{{ row.sourceDescription }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="金额（元）" align="right" min-width="120">
-          <template #default="{ row }">{{ row.sourceType === 'work_report' && row.costType === 'labor' ? '—' : formatDecimalDisplay(row.amount, '—') }}</template>
+        <el-table-column label="金额（元）" align="right" min-width="120" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.sourceType === 'work_report' && row.costType === 'labor' ? '—' : formatTaxMoney(row.amount) }}</template>
         </el-table-column>
       </el-table>
       <Pagination v-if="total > 0" v-model:page="pageNo" v-model:limit="pageSize" :total="total" @pagination="load" />
@@ -36,7 +36,7 @@
 </template>
 
 <script setup lang="ts">
-import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import { formatTaxMoney } from '../shared/taxMoney'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ProjectCostLedgerApi, type ProjectCostLedgerVO } from '@/api/project/costLedger'
 import { checkPermi } from '@/utils/permission'

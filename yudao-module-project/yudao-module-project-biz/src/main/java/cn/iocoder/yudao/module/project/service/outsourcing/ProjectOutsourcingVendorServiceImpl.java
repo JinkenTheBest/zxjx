@@ -52,8 +52,6 @@ public class ProjectOutsourcingVendorServiceImpl implements ProjectOutsourcingVe
     private static final int REMARK_MAX_CODE_POINTS = 500;
     private static final int REQUEST_ID_MAX_CODE_POINTS = 100;
     private static final int REASON_MAX_CODE_POINTS = 500;
-    private static final BigDecimal MIN_TAX_RATE = BigDecimal.ZERO;
-    private static final BigDecimal MAX_TAX_RATE = new BigDecimal("100");
 
     @Resource
     private ProjectOutsourcingVendorMapper vendorMapper;
@@ -80,6 +78,7 @@ public class ProjectOutsourcingVendorServiceImpl implements ProjectOutsourcingVe
         validateVendorCodeUnique(null, vendorCode);
 
         ProjectOutsourcingVendorDO vendor = buildVendor(request, vendorCode, vendorName);
+        vendor.setDefaultTaxRate(BigDecimal.ZERO);
         vendor.setStatus(ProjectOutsourcingVendorStatusEnum.ACTIVE.getStatus());
         int insertedRows;
         try {
@@ -308,7 +307,6 @@ public class ProjectOutsourcingVendorServiceImpl implements ProjectOutsourcingVe
         vendor.setContactName(request.getContactName());
         vendor.setContactPhone(request.getContactPhone());
         vendor.setTaxNumber(request.getTaxNumber());
-        vendor.setDefaultTaxRate(request.getDefaultTaxRate());
         vendor.setRemark(request.getRemark());
         return vendor;
     }
@@ -324,16 +322,6 @@ public class ProjectOutsourcingVendorServiceImpl implements ProjectOutsourcingVe
         request.setTaxNumber(normalizeOptionalText(
                 request.getTaxNumber(), "taxNumber", TAX_NUMBER_MAX_CODE_POINTS));
         request.setRemark(normalizeOptionalText(request.getRemark(), "remark", REMARK_MAX_CODE_POINTS));
-        BigDecimal defaultTaxRate = request.getDefaultTaxRate();
-        if (defaultTaxRate == null) {
-            throw new IllegalArgumentException("defaultTaxRate cannot be null");
-        }
-        if (defaultTaxRate.compareTo(MIN_TAX_RATE) < 0 || defaultTaxRate.compareTo(MAX_TAX_RATE) > 0) {
-            throw new IllegalArgumentException("defaultTaxRate must be between 0 and 100");
-        }
-        if (defaultTaxRate.scale() > 4) {
-            throw new IllegalArgumentException("defaultTaxRate scale cannot exceed 4");
-        }
     }
 
     private ProjectOutsourcingVendorDO getVendorForUpdate(Long vendorId) {
@@ -438,7 +426,6 @@ public class ProjectOutsourcingVendorServiceImpl implements ProjectOutsourcingVe
         snapshot.put("contactName", vendor.getContactName());
         snapshot.put("contactPhone", vendor.getContactPhone());
         snapshot.put("taxNumber", vendor.getTaxNumber());
-        snapshot.put("defaultTaxRate", vendor.getDefaultTaxRate());
         snapshot.put("remark", vendor.getRemark());
         return snapshot;
     }

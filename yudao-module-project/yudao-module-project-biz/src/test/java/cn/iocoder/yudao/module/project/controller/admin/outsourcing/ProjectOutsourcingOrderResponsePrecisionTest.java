@@ -36,6 +36,18 @@ class ProjectOutsourcingOrderResponsePrecisionTest {
     }
 
     @Test
+    void referenceTaxRateAndNetUsePlainDecimalStrings() throws Exception {
+        ProjectOutsourcingOrderRespVO.Item item = new ProjectOutsourcingOrderRespVO.Item();
+        item.setTaxRate(new BigDecimal("0.00000001"));
+        item.setNetUnitPrice(new BigDecimal("99999999999999.99000000"));
+
+        ObjectMapper mapper = JsonUtils.getObjectMapper();
+        JsonNode json = mapper.readTree(mapper.writeValueAsString(item));
+        assertEquals("0.00000001", json.path("taxRate").textValue());
+        assertEquals("99999999999999.99000000", json.path("netUnitPrice").textValue());
+    }
+
+    @Test
     void exactUnitPriceTextRoundTripsWithoutChangingTheExistingNumericField() throws Exception {
         BigDecimal historicalPrice = new BigDecimal("80000000000000.01");
         ProjectOutsourcingOrderRespVO.Item item = new ProjectOutsourcingOrderRespVO.Item();

@@ -226,7 +226,7 @@
             <el-table-column align="right" label="费用金额" prop="amount" width="160">
               <template #default="{ row }">
                 <span class="cost-ledger-table__amount">
-                  {{ row.sourceType === 'work_report' && row.costType === 'labor' ? '—' : formatDecimalDisplay(row.amount, '—') }}
+                  {{ row.sourceType === 'work_report' && row.costType === 'labor' ? '—' : formatTaxMoney(row.amount) }}
                 </span>
               </template>
             </el-table-column>
@@ -253,7 +253,7 @@
 </template>
 
 <script lang="ts" setup>
-import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import { formatTaxMoney } from '../shared/taxMoney'
 import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
 import { costSourceOptions, costTypeOptions, formatBusinessName, formatCostSource, formatCostType } from '@/views/project/shared/businessDisplay'
 import type { FormInstance } from 'element-plus'

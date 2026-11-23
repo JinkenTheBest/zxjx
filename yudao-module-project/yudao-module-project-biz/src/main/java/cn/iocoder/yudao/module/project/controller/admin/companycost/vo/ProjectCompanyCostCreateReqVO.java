@@ -10,6 +10,7 @@ public class ProjectCompanyCostCreateReqVO {
     private LocalDate occurDate;
     private String costType;
     private BigDecimal amount;
+    private BigDecimal taxRate;
     private String purpose;
     private String remark;
 }

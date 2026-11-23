@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.project.dal.dataobject.finance.*;
 import cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO;
 import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostLedgerMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.finance.*;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.service.companycost.ProjectMonthlyExpenseCompanyCostService;
 import cn.iocoder.yudao.module.project.service.cost.*;
 import cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpenseAllocationCalculator.*;
@@ -31,7 +32,7 @@ import static cn.iocoder.yudao.module.project.service.finance.ProjectMonthlyExpe
 @Slf4j
 public class ProjectMonthlyExpenseAllocationService {
     private static final String NODE="月度费用分摊";
-    private static final BigDecimal ZERO=BigDecimal.ZERO.setScale(2);
+    private static final BigDecimal ZERO=BigDecimal.ZERO.setScale(ProjectTaxMoney.DETAIL_SCALE);
     @Resource private ProjectMonthlyExpenseMapper expenseMapper;
     @Resource private ProjectMonthlyExpenseGroupMapper groupMapper;
     @Resource private ProjectMonthlyExpenseAllocationMapper allocationMapper;
@@ -95,7 +96,7 @@ public class ProjectMonthlyExpenseAllocationService {
         }
         Map<Long,ProjectAllocation> current=new TreeMap<>();
         for(ProjectAllocation row:result.getAllocations()) {
-            scope.getProject(row.getProjectId());amount(row.getAmount(),NODE+"项目入账");
+            scope.getProject(row.getProjectId());effectiveAmount(row.getAmount(),NODE+"项目入账");
             current.put(row.getProjectId(),row);
         }
         Long tailId=result.getAllocations().stream().filter(row->Objects.equals(row.getProjectCode(),result.getTailProjectCode()))
@@ -104,7 +105,7 @@ public class ProjectMonthlyExpenseAllocationService {
         long version=Math.addExact(group.getVersion(),1L);
         SortedSet<Long> ids=new TreeSet<>(previous.keySet());ids.addAll(current.keySet());
         for(Long id:ids)saveFact(group,month,version,previous.get(id),current.get(id),scope.getProject(id));
-        // 月费归集按实际目的地沿用现有18,2精度，不对跨项目可表达的月合计另设上限。
+        // 仅按实际入账目的地校验整数容量，月度合计支持跨项目累加。
         companyService.sync(group.getId(),group.getExpenseMonth(),group.getExpenseType(),result.getCompanyAmount(),operator);
         group.setConfirmedTotalAmount(total);group.setTotalBasis(result.getTotalBasis());
         group.setProjectAmount(result.getProjectAmount());group.setCompanyAmount(result.getCompanyAmount());
@@ -122,7 +123,7 @@ public class ProjectMonthlyExpenseAllocationService {
                     || !Objects.equals(record.getExpenseType(),group.getExpenseType())
                     || (!"confirmed".equals(record.getStatus()) && !"pending".equals(record.getStatus())))
                 throw invalidParamException(NODE+"失败：月份类型内存在不一致的费用记录");
-            if("confirmed".equals(record.getStatus()))total=total.add(amount(record.getTotalAmount(),NODE));
+            if("confirmed".equals(record.getStatus()))total=total.add(effectiveTotal(record,NODE));
         }
         return total;
     }

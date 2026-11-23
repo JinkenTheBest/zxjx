@@ -19,6 +19,8 @@ export interface ProjectProcessTemplateVO {
 
 export interface ProjectProcessTemplateItemVO {
   initialLaborAmount?: string
+  taxRate?: string
+  netInitialLaborAmount?: string | null
   targetQty?: string
   planStartDate?: string
   planFinishDate?: string

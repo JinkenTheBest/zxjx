@@ -32,7 +32,14 @@ export interface WarehouseBatchRow {
   consumedQty: string
   remainingQty: string
   originalUnitPrice: string | null
+  originalTaxRate?: string | null
+  originalNetUnitPrice?: string | null
   effectiveUnitPrice: string | null
+  effectiveGrossUnitPrice?: string | null
+  effectiveTaxRate?: string | null
+  effectiveNetUnitPrice?: string | null
+  effectiveAdjustmentId?: string | null
+  effectiveRemainingAmount?: string | null
   priceVersion: number
   operatorUserId: string | null
   operatorName: string | null
@@ -57,12 +64,18 @@ export interface WarehouseBatchDetail extends WarehouseBatchRow {
     qty: string
     unitPrice: string | null
     amount: string | null
+    taxRate?: string | null
+    netUnitPrice?: string | null
+    netAmount?: string | null
     reversal: {
       stockLedgerId: string
       reverseSourceId: string
       qty: string
       unitPrice: string | null
       amount: string | null
+      taxRate?: string | null
+      netUnitPrice?: string | null
+      netAmount?: string | null
       operatorUserId: string | null
       operatorName: string | null
       operateTime: string
@@ -78,6 +91,12 @@ export interface WarehouseBatchDetail extends WarehouseBatchRow {
     costAdjustmentId: string
     beforeUnitPrice: string
     afterUnitPrice: string
+    beforeGrossUnitPrice?: string | null
+    beforeTaxRate?: string | null
+    beforeNetUnitPrice?: string | null
+    afterGrossUnitPrice?: string | null
+    afterTaxRate?: string | null
+    afterNetUnitPrice?: string | null
     reason: string | null
     operatorUserId: string | null
     operatorName: string | null

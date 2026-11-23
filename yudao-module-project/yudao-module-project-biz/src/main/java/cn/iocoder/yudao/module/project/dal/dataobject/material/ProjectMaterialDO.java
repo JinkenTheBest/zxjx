@@ -49,6 +49,8 @@ public class ProjectMaterialDO extends TenantBaseDO {
     private BigDecimal availableStock;
 
     private BigDecimal referencePrice;
+    private BigDecimal taxRate;
+    private BigDecimal netReferencePrice;
 
     private String warningLevel;
 

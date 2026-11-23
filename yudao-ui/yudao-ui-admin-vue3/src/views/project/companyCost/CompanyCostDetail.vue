@@ -7,7 +7,12 @@
         <el-descriptions :column="2" border>
           <el-descriptions-item label="记录编号">{{ record.id }}</el-descriptions-item>
           <el-descriptions-item label="费用日期">{{ formatDisplayDate(record.occurDate) }}</el-descriptions-item>
-          <el-descriptions-item label="金额">{{ record.amount }} 元</el-descriptions-item>
+          <template v-if="record.sourceType === 'MANUAL'">
+            <el-descriptions-item label="含税金额（元）"><span class="company-cost-text">{{ formatTaxMoney(record.amount) }}</span></el-descriptions-item>
+            <el-descriptions-item label="税率">{{ record.taxRate == null ? '—' : `${formatTaxMoney(record.taxRate)}%` }}</el-descriptions-item>
+            <el-descriptions-item label="税后金额（元）"><span class="company-cost-text">{{ formatTaxMoney(record.netAmount) }}</span></el-descriptions-item>
+          </template>
+          <el-descriptions-item label="有效入账金额（元）"><span class="company-cost-text">{{ formatTaxMoney(record.effectiveAmount ?? record.netAmount ?? record.amount) }}</span></el-descriptions-item>
           <el-descriptions-item label="来源">{{ companyCostSourceLabel(record.sourceType) }}</el-descriptions-item>
           <el-descriptions-item label="录入人">{{ record.operatorName || record.operatorUserId }}</el-descriptions-item>
           <el-descriptions-item label="录入时间">{{ formatDisplayDateTime(record.createTime) }}</el-descriptions-item>
@@ -25,6 +30,7 @@
 import { CompanyCostApi, companyCostSourceLabel, companyCostSourceReference, companyCostSourceTarget, companyCostSourcePermission, companyCostTypeLabel, type CompanyCostVO } from '@/api/project/companyCost'
 import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
 import { checkPermi } from '@/utils/permission'
+import { formatTaxMoney } from '@/views/project/shared/taxMoney'
 import MonthlyExpenseDetail from '../monthlyExpense/MonthlyExpenseDetail.vue'
 const visible = ref(false), loading = ref(false), error = ref(''), record = ref<CompanyCostVO>()
 const monthlyRef = ref<InstanceType<typeof MonthlyExpenseDetail>>()

@@ -72,12 +72,13 @@ public class ProjectStatsServiceImpl implements ProjectStatsService {
     private void refreshCost(Long projectId) {
         ProjectBaseDO project = validateProjectExists(projectId);
         BigDecimal cost = defaultDecimal(projectCostLedgerMapper.sumAmountByProjectId(projectId));
-        BigDecimal profit = ProjectProfitCalculator.amount(project.getContractAmount(), cost);
+        BigDecimal revenue = project.getEffectiveContractAmount();
+        BigDecimal profit = ProjectProfitCalculator.amount(revenue, cost);
         int updatedRows = projectBaseMapper.updateById(ProjectBaseDO.builder()
                 .id(projectId)
                 .totalCostAmount(cost)
                 .profitAmount(profit)
-                .profitRate(ProjectProfitCalculator.storedGrossRate(project.getContractAmount(), profit))
+                .profitRate(ProjectProfitCalculator.storedGrossRate(revenue, profit))
                 .build());
         if (updatedRows != 1) throw new IllegalStateException("项目成本及利润汇总更新失败");
     }
@@ -100,11 +101,12 @@ public class ProjectStatsServiceImpl implements ProjectStatsService {
     @Transactional(rollbackFor = Exception.class)
     public void recalculateProjectProfit(Long projectId) {
         ProjectBaseDO project = validateProjectExists(projectId);
-        BigDecimal profitAmount = ProjectProfitCalculator.amount(project.getContractAmount(), project.getTotalCostAmount());
+        BigDecimal revenue = project.getEffectiveContractAmount();
+        BigDecimal profitAmount = ProjectProfitCalculator.amount(revenue, project.getTotalCostAmount());
         int updatedRows = projectBaseMapper.updateById(ProjectBaseDO.builder()
                 .id(projectId)
                 .profitAmount(profitAmount)
-                .profitRate(ProjectProfitCalculator.storedGrossRate(project.getContractAmount(), profitAmount))
+                .profitRate(ProjectProfitCalculator.storedGrossRate(revenue, profitAmount))
                 .build());
         if (updatedRows != 1) throw new IllegalStateException("项目利润汇总更新失败");
     }

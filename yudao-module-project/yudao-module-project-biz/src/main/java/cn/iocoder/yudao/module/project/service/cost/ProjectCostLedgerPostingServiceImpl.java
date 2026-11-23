@@ -208,6 +208,9 @@ public class ProjectCostLedgerPostingServiceImpl implements ProjectCostLedgerPos
                 || reqDTO.getAmount() == null || reqDTO.getOccurDate() == null) {
             throw invalid("cost ledger projectId, sourceId, amount and occurDate must not be null");
         }
+        if (!ProjectCostFactPolicy.fitsLedgerAmount(reqDTO.getAmount())) {
+            throw invalid("成本入账失败：金额最多保留16位整数和8位小数");
+        }
         if (!COST_TYPES.contains(reqDTO.getCostType())) {
             throw invalid("cost ledger costType is not supported: " + reqDTO.getCostType());
         }

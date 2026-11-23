@@ -126,9 +126,9 @@
         </section>
         <template v-if="detail">
           <div class="project-base-detail__summary">
-            <article><span>项目金额</span><strong>{{ formatDecimalDisplay(detail.contractAmount, '-') }}</strong><small>元</small></article>
+            <article><span>有效项目金额</span><strong>{{ formatTaxMoney(detail.effectiveContractAmount ?? detail.netAmount ?? detail.contractAmountText ?? detail.contractAmount) }}</strong><small>元</small></article>
             <article><span>验收进度</span><strong>{{ formatDecimalDisplay(detail.acceptanceProgressPercent, '—') }}%</strong><small>{{ getProjectStatusLabel(detail.status) }}</small></article>
-            <article><span>项目利润</span><strong>{{ formatDecimalDisplay(detail.profitAmount, '—') }}</strong><small>毛利率 {{ formatProfitRate(detail.profitRate) }} · 项目金额减总成本</small></article>
+            <article><span>项目利润</span><strong>{{ formatTaxMoney(detail.profitAmount, 2, true) }}</strong><small>毛利率 {{ formatTaxMoneyPercent(detail.profitRate) }} · 项目金额减总成本</small></article>
           </div>
           <section class="project-base-detail__section">
             <header><Icon icon="ep:document" /><h3>项目基础信息</h3></header>
@@ -148,7 +148,10 @@
           <section class="project-base-detail__section">
             <header><Icon icon="ep:trend-charts" /><h3>经营与计划</h3></header>
             <dl class="project-base-detail-grid">
-              <div><dt>总成本</dt><dd>{{ formatDecimalDisplay(detail.totalCostAmount, '-') }}</dd></div>
+              <div><dt>总成本</dt><dd>{{ formatTaxMoney(detail.totalCostAmount, 2, true) }}</dd></div>
+              <div><dt>含税项目金额</dt><dd>{{ formatTaxMoney(detail.contractAmountText ?? detail.contractAmount) }}</dd></div>
+              <div><dt>税率</dt><dd>{{ taxRateText(detail.taxRate) }}%</dd></div>
+              <div><dt>税后项目金额</dt><dd>{{ formatTaxMoney(detail.netAmount) }}</dd></div>
               <div><dt>开工日期</dt><dd>{{ formatDate(detail.startDate) }}</dd></div>
               <div><dt>回厂日期</dt><dd>{{ formatDate(detail.returnToFactoryDate) }}</dd></div>
               <div><dt>计划完工</dt><dd>{{ formatDate(detail.planFinishDate) }}</dd></div>
@@ -186,7 +189,7 @@
       </div>
     </Dialog>
 
-    <Dialog v-model="createDialogVisible" class="project-base-form-dialog" :title="formTitle" width="960px">
+    <Dialog v-model="createDialogVisible" class="project-base-form-dialog" :title="formTitle" width="min(960px, calc(100vw - 32px))">
       <div class="project-base-form-intro">
         <div><span>{{ formMode === 'create' ? 'NEW PROJECT' : 'PROJECT UPDATE' }}</span><strong>{{ formTitle }}</strong></div>
         <p>系统联动金额和验收进度仅展示，不允许在此手工覆盖。</p>
@@ -243,14 +246,16 @@
             <el-form-item label="计划完工日期" prop="planFinishDate" :error="projectDateOrderError">
               <el-date-picker v-model="createForm.planFinishDate" class="!w-100%" data-field="planFinishDate" type="date" value-format="YYYY-MM-DD" placeholder="请选择计划完工日期" />
             </el-form-item>
-            <el-form-item :error="fieldErrors.contractAmount" label="项目金额" prop="contractAmount">
-              <el-input v-model="createForm.contractAmount" data-field="contractAmount" inputmode="decimal" placeholder="可留空，最多两位小数" />
-            </el-form-item>
+            <TaxMoneyFields v-model:tax-rate="createForm.taxRate" :amount="createForm.contractAmount" :locked="taxRateLocked" :disabled="createSaving" net-label="税后项目金额">
+              <el-form-item :error="fieldErrors.contractAmount" label="含税项目金额" prop="contractAmount">
+                <el-input v-model="createForm.contractAmount" data-field="contractAmount" inputmode="decimal" placeholder="可留空，最多两位小数" />
+              </el-form-item>
+            </TaxMoneyFields>
           </div>
           <div v-if="createForm.id" class="project-base-derived-grid" aria-label="系统计算字段">
-            <article><span>总成本</span><strong>{{ formatDecimalDisplay(derivedFields.totalCostAmount, '-') }}</strong></article>
-            <article><span>项目利润</span><strong>{{ formatDecimalDisplay(derivedFields.profitAmount, '—') }}</strong></article>
-            <article><span>毛利率</span><strong>{{ formatProfitRate(derivedFields.profitRate) }}</strong></article>
+            <article><span>总成本</span><strong>{{ formatTaxMoney(derivedFields.totalCostAmount, 2, true) }}</strong></article>
+            <article><span>项目利润</span><strong>{{ formatTaxMoney(derivedFields.profitAmount, 2, true) }}</strong></article>
+            <article><span>毛利率</span><strong>{{ formatTaxMoneyPercent(derivedFields.profitRate) }}</strong></article>
             <article><span>验收进度</span><strong>{{ formatDecimalDisplay(derivedFields.acceptanceProgressPercent, '0') }}%</strong></article>
           </div>
         </section>
@@ -324,7 +329,7 @@
 .project-base-detail__summary article { display: flex; min-height: 88px; align-items: baseline; align-content: center; flex-wrap: wrap; gap: 6px; padding: 16px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); }
 .project-base-detail__summary article:first-child { border-top: 3px solid var(--ui-gold-600); }
 .project-base-detail__summary span { width: 100%; color: var(--ui-text-secondary); font-size: 12px; }
-.project-base-detail__summary strong { color: var(--ui-navy-900); font-family: 'DIN Alternate', 'Microsoft YaHei', sans-serif; font-size: 22px; }
+.project-base-detail__summary strong { min-width: 0; color: var(--ui-navy-900); font-family: 'DIN Alternate', 'Microsoft YaHei', sans-serif; font-size: 22px; overflow-wrap: anywhere; }
 .project-base-detail__summary small { color: var(--ui-text-secondary); font-size: 11px; }
 .project-base-detail__section, .project-base-form__section { padding: 18px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); background: var(--ui-surface); }
 .project-base-detail__section > header { display: flex; align-items: center; gap: 8px; margin-bottom: 15px; color: var(--ui-blue-600); }
@@ -348,7 +353,7 @@
 .project-base-form :deep(.el-form-item) { margin-bottom: 16px; }
 .project-base-derived-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 4px; }
 .project-base-derived-grid article { padding: 13px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-canvas); }
-.project-base-derived-grid span { display: block; color: var(--ui-text-secondary); font-size: 11px; } .project-base-derived-grid strong { display: block; margin-top: 5px; color: var(--ui-navy-900); font-size: 16px; }
+.project-base-derived-grid span { display: block; color: var(--ui-text-secondary); font-size: 11px; } .project-base-derived-grid strong { display: block; margin-top: 5px; color: var(--ui-navy-900); font-size: 16px; overflow-wrap: anywhere; }
 .project-base-form-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .project-base-form-footer > span { color: var(--ui-text-secondary); font-size: 12px; } .project-base-form-footer > div { display: flex; gap: 10px; }
 :deep(.project-base-form-dialog .el-dialog__footer) { position: sticky; z-index: 3; bottom: 0; border-top: 1px solid var(--ui-border); background: rgb(255 255 255 / 96%); backdrop-filter: blur(8px); }
@@ -361,6 +366,8 @@
 
 <script lang="ts" setup>
 import { formatDecimalDisplay } from '@/utils/numberDisplay'
+import TaxMoneyFields from '../shared/TaxMoneyFields.vue'
+import { formatTaxMoney, formatTaxMoneyPercent, isTaxRateLocked, taxRateError, taxRateText } from '../shared/taxMoney'
 import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
 import { formatBusinessName } from '@/views/project/shared/businessDisplay'
 import type { FormInstance } from 'element-plus'
@@ -392,9 +399,6 @@ const message = useMessage()
 const canUpdate = computed(() => checkPermi(['project:base:update']))
 const MAX_PRODUCT_QUANTITY = 99_999_999_999_999
 const toFormString = (value: unknown) => value == null ? '' : String(value)
-const formatProfitRate = (value: ProjectBaseVO['profitRate']) =>
-  value == null || value === '' ? '—' : `${formatDecimalDisplay(value, '—', 2)}%`
-
 const formatDate = (value: unknown) => formatDisplayDate(value, value == null || value === '' ? '—' : '日期异常')
 const formatDateTime = (value: unknown) => formatDisplayDateTime(value, value == null || value === '' ? '—' : '日期异常')
 
@@ -449,6 +453,7 @@ interface ProjectBaseFormData {
   returnToFactoryDate?: string | null
   planFinishDate?: string
   contractAmount: string
+  taxRate: string
   customData: Record<string, unknown>
   remark: string
 }
@@ -456,11 +461,12 @@ const formMode = ref<ProjectBaseFormMode>('create')
 const isCreating = computed(() => formMode.value === 'create')
 const formTitle = computed(() => isCreating.value ? '新建项目' : '编辑项目')
 const customFieldsValid = ref(true)
+const taxRateLocked = ref(false)
 const fieldErrors = reactive({ projectName: '', projectType: '', customerId: '', productQty: '', contractAmount: '', customData: '' })
 const createForm = reactive<ProjectBaseFormData>({
   projectName: '', projectType: undefined, customerId: '', productName: '', specModel: '',
   productQty: '1', productUnit: '台', startDate: undefined, returnToFactoryDate: null, planFinishDate: undefined,
-  contractAmount: '', customData: {}, remark: ''
+  contractAmount: '', taxRate: '0', customData: {}, remark: ''
 })
 const originalProjectDates = ref<Pick<ProjectBaseFormData, 'startDate' | 'planFinishDate'>>({})
 const projectDateOrderError = computed(() => {
@@ -484,8 +490,9 @@ const resetCreateForm = () => {
   Object.assign(createForm, {
     id: undefined, projectName: '', projectType: undefined, customerId: '', productName: '',
     specModel: '', productQty: isCreating.value ? '1' : '', productUnit: '台', startDate: undefined, returnToFactoryDate: null, planFinishDate: undefined,
-    contractAmount: '', customData: {}, remark: ''
+    contractAmount: '', taxRate: '0', customData: {}, remark: ''
   })
+  taxRateLocked.value = false
   customFieldsValid.value = true
   Object.assign(fieldErrors, { projectName: '', projectType: '', customerId: '', productQty: '', contractAmount: '', customData: '' })
   Object.assign(derivedFields, { totalCostAmount: '', profitAmount: '', profitRate: '', acceptanceProgressPercent: '' })
@@ -508,7 +515,7 @@ const openEditDialog = async (id: string) => {
   createSaving.value = true
   try {
     const [data] = await Promise.all([ProjectBaseApi.getProject(id), loadCustomers()])
-    const contractAmount = toFormString(data.contractAmount).trim()
+    const contractAmount = toFormString(data.contractAmountText ?? data.contractAmount).trim()
     originalProjectDates.value = {
       startDate: formatDisplayDate(data.startDate, '') || undefined,
       planFinishDate: formatDisplayDate(data.planFinishDate, '') || undefined
@@ -518,10 +525,11 @@ const openEditDialog = async (id: string) => {
       customerId: data.customerId == null ? '' : String(data.customerId), productName: data.productName || '', specModel: data.specModel || '',
       productQty: toFormString(data.productQty), productUnit: data.productUnit || '',
       ...originalProjectDates.value,
-      contractAmount: /^0+(?:\.0+)?$/.test(contractAmount) ? '' : contractAmount,
+      contractAmount, taxRate: taxRateText(data.taxRate),
       returnToFactoryDate: formatDisplayDate(data.returnToFactoryDate, '') || null,
       customData: data.customData ? { ...data.customData } : {}, remark: data.remark || ''
     })
+    taxRateLocked.value = isTaxRateLocked(data.taxRate)
     Object.assign(derivedFields, {
       totalCostAmount: toFormString(data.totalCostAmount), profitAmount: toFormString(data.profitAmount),
       profitRate: toFormString(data.profitRate), acceptanceProgressPercent: data.acceptanceProgressPercent || ''
@@ -541,6 +549,7 @@ const isDecimalWithinLimit = (value: unknown, maxIntegerDigits: number, maxFract
 }
 
 const validateForm = () => {
+  createErrorMessage.value = ''
   Object.assign(fieldErrors, { projectName: '', projectType: '', customerId: '', productQty: '', contractAmount: '', customData: '' })
   if (!createForm.projectName.trim()) fieldErrors.projectName = '请填写项目名称'
   if (!createForm.customerId) fieldErrors.customerId = '请选择客户'
@@ -550,7 +559,11 @@ const validateForm = () => {
   if (contractAmount && !isDecimalWithinLimit(contractAmount, 16, 2, true)) fieldErrors.contractAmount = '项目金额不能小于 0，最多 16 位整数和 2 位小数'
   if (!customFieldsValid.value) fieldErrors.customData = '请先修正自定义字段中的空名称或重复名称'
   const errors = Object.entries({ ...fieldErrors, planFinishDate: projectDateOrderError.value }).filter(([, error]) => error)
-  if (errors.length === 0) return true
+  if (errors.length === 0) {
+    if (!taxRateError(createForm.taxRate)) return true
+    createFormRef.value?.scrollToField('contractAmount')
+    return false
+  }
   createErrorMessage.value = errors.map(([, error]) => error).join('；')
   createFormRef.value?.scrollToField(errors[0][0])
   return false
@@ -566,6 +579,7 @@ const submitForm = async () => {
     startDate: createForm.startDate || undefined, planFinishDate: createForm.planFinishDate || undefined,
     returnToFactoryDate: createForm.returnToFactoryDate || null,
     contractAmount: contractAmount || undefined,
+    taxRate: createForm.taxRate.trim() || '0',
     customData: Object.keys(createForm.customData).length ? { ...createForm.customData } : undefined,
     remark: createForm.remark.trim() || undefined
   }

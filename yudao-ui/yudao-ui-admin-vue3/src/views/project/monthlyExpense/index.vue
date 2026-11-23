@@ -20,9 +20,9 @@
         <el-table v-loading="loading" :data="list" row-key="id" class="monthly-expense-table" empty-text="暂无月度费用记录">
           <el-table-column label="费用月份" prop="expenseMonth" min-width="115" />
           <el-table-column label="费用类型" min-width="120"><template #default="{ row }">{{ monthlyExpenseTypeLabel(row.expenseType) }}</template></el-table-column>
-          <el-table-column label="本笔金额（元）" prop="totalAmount" align="right" min-width="180" show-overflow-tooltip />
+          <el-table-column label="本笔金额（元）" align="right" min-width="180" show-overflow-tooltip><template #default="{ row }">{{ formatTaxMoney(monthlyExpenseEffectiveAmount(row)) }}</template></el-table-column>
           <el-table-column label="确认状态" width="110"><template #default="{ row }"><el-tag :type="row.status === 'confirmed' ? 'success' : 'info'" effect="plain">{{ monthlyExpenseStatusLabel(row.status) }}</el-tag></template></el-table-column>
-          <el-table-column label="当月同类型已确认总额（元）" prop="monthlyTotalAmount" align="right" min-width="235" show-overflow-tooltip />
+          <el-table-column label="当月同类型已确认总额（元）" align="right" min-width="235" show-overflow-tooltip><template #default="{ row }">{{ formatTaxMoney(row.monthlyTotalAmount, 2, true) }}</template></el-table-column>
           <el-table-column label="录入人" min-width="110" show-overflow-tooltip><template #default="{ row }">{{ row.creatorName || '未提供' }}</template></el-table-column>
           <el-table-column label="录入时间" min-width="175" show-overflow-tooltip><template #default="{ row }">{{ formatDisplayDateTime(row.createTime) }}</template></el-table-column>
           <el-table-column label="确认人" min-width="110" show-overflow-tooltip><template #default="{ row }">{{ row.status === 'confirmed' ? row.confirmUserName || '未提供' : '—' }}</template></el-table-column>
@@ -38,9 +38,10 @@
 </template>
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { MonthlyExpenseApi, monthlyExpenseTypeLabel, monthlyExpenseStatusLabel, type MonthlyExpenseQuery, type MonthlyExpenseRecord } from '@/api/project/monthlyExpense'
+import { MonthlyExpenseApi, monthlyExpenseEffectiveAmount, monthlyExpenseTypeLabel, monthlyExpenseStatusLabel, type MonthlyExpenseQuery, type MonthlyExpenseRecord } from '@/api/project/monthlyExpense'
 import { formatDisplayDateTime } from '@/utils/dateDisplay'
 import { checkPermi } from '@/utils/permission'
+import { formatTaxMoney } from '@/views/project/shared/taxMoney'
 import MonthlyExpenseForm from './MonthlyExpenseForm.vue'
 import MonthlyExpenseDetail from './MonthlyExpenseDetail.vue'
 

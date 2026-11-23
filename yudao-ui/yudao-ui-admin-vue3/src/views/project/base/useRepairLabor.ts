@@ -2,6 +2,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RepairLaborApi, type RepairLaborRow, type RepairLaborSummary } from '@/api/project/repairLabor'
 import { getSimpleDeptList } from '@/api/system/dept'
 import { getSimpleUserList } from '@/api/system/user'
+import { taxRateError } from '@/views/project/shared/taxMoney'
 
 const today = () => {
   const date = new Date()
@@ -17,6 +18,7 @@ export function useRepairLabor(projectId: () => string, hasPermission: () => boo
   const rows = ref<RepairLaborRow[]>([]), summary = ref<RepairLaborSummary>()
   const page = ref(1), total = ref(0), loading = ref(false), error = ref('')
   const formOpen = ref(false), amount = ref(''), feeDate = ref(today()), formError = ref('')
+  const taxRate = ref('0')
   const saving = ref(false), notice = ref('')
   const ownerDeptId = ref(''), ownerUserId = ref(''), ownersLoading = ref(false)
   const deptOptions = ref<{ id: string; name: string }[]>([])
@@ -41,6 +43,7 @@ export function useRepairLabor(projectId: () => string, hasPermission: () => boo
   const open = async () => {
     if (!canAdd.value || saving.value) return
     amount.value = ''; feeDate.value = today(); formError.value = ''; notice.value = ''
+    taxRate.value = '0'
     requestId = crypto.randomUUID(); formOpen.value = true
     ownerDeptId.value = ''; ownerUserId.value = ''; deptOptions.value = []; users.value = []
     ownersLoading.value = true
@@ -63,13 +66,17 @@ export function useRepairLabor(projectId: () => string, hasPermission: () => boo
     if (!/^\d{1,16}(\.\d{1,2})?$/.test(amount.value)) {
       formError.value = '维修普通工费新增失败：请填写非负金额，最多16位整数和2位小数'; return
     }
+    const rateIssue = taxRateError(taxRate.value)
+    if (rateIssue) {
+      formError.value = `维修普通工费新增失败：${rateIssue}`; return
+    }
     const date = new Date(`${feeDate.value}T00:00:00`)
     if (!/^\d{4}-\d{2}-\d{2}$/.test(feeDate.value) || Number.isNaN(date.getTime()) || feeDate.value < today()
       || `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` !== feeDate.value) {
       formError.value = '维修普通工费新增失败：费用日期只能选择今天及以后'; return
     }
     const id = projectId()
-    const payload = { projectId: id, ownerDeptId: ownerDeptId.value, ownerUserId: ownerUserId.value, amount: amount.value, feeDate: feeDate.value, requestId }
+    const payload = { projectId: id, ownerDeptId: ownerDeptId.value, ownerUserId: ownerUserId.value, amount: amount.value, taxRate: taxRate.value.trim() || '0', feeDate: feeDate.value, requestId }
     saving.value = true
     try {
       await RepairLaborApi.create(payload)
@@ -87,5 +94,5 @@ export function useRepairLabor(projectId: () => string, hasPermission: () => boo
     void load()
   }, { immediate: true })
   onBeforeUnmount(() => { disposed = true; sequence++ })
-  return { rows, summary, page, total, loading, error, formOpen, amount, feeDate, formError, saving, notice, canAdd, today, open, save, load, ownerDeptId, ownerUserId, deptOptions, userOptions, ownersLoading }
+  return { rows, summary, page, total, loading, error, formOpen, amount, taxRate, feeDate, formError, saving, notice, canAdd, today, open, save, load, ownerDeptId, ownerUserId, deptOptions, userOptions, ownersLoading }
 }

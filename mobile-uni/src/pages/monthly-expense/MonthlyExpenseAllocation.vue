@@ -2,6 +2,7 @@
 import type { MonthlyExpenseMonthly } from '@/api/monthlyExpense'
 import { monthlyExpenseTypeLabel } from '@/api/monthlyExpense'
 import { formatNumber } from '@/domain/businessDisplay'
+import { formatTaxTotal } from '@/domain/taxAmount'
 import { formatMonthlyMonth, formatMonthlyRatio } from './useMonthlyExpense'
 
 defineProps<{ monthly?: MonthlyExpenseMonthly | null }>()
@@ -14,11 +15,11 @@ const showProject = (title: string, content: string) => uni.showModal({ title, c
     <template v-else>
       <text class="allocation-caption">{{ formatMonthlyMonth(monthly.expenseMonth) }} · {{ monthlyExpenseTypeLabel(monthly.expenseType) }}</text>
       <view class="allocation-totals">
-        <view><text>同月同类型已确认总额</text><text data-field="confirmedTotalAmount">{{ formatNumber(monthly.confirmedTotalAmount) }} 元</text></view>
-        <view><text>当月工费基数合计</text><text data-field="totalBasis">{{ formatNumber(monthly.totalBasis) }} 元</text></view>
-        <view><text>项目分摊合计</text><text data-field="projectAmount">{{ formatNumber(monthly.projectAmount) }} 元</text></view>
-        <view><text>公司成本转入金额</text><text data-field="companyAmount">{{ formatNumber(monthly.companyAmount) }} 元</text></view>
-        <view><text>有效归集合计</text><text data-field="allocatedTotal">{{ formatNumber(monthly.allocatedTotal) }} 元</text></view>
+        <view><text>同月同类型已确认总额</text><text data-field="confirmedTotalAmount">{{ formatTaxTotal(monthly.confirmedTotalAmount) }} 元</text></view>
+        <view><text>当月工费基数合计</text><text data-field="totalBasis">{{ formatTaxTotal(monthly.totalBasis) }} 元</text></view>
+        <view><text>项目分摊合计</text><text data-field="projectAmount">{{ formatTaxTotal(monthly.projectAmount) }} 元</text></view>
+        <view><text>公司成本转入金额</text><text data-field="companyAmount">{{ formatTaxTotal(monthly.companyAmount) }} 元</text></view>
+        <view><text>有效归集合计</text><text data-field="allocatedTotal">{{ formatTaxTotal(monthly.allocatedTotal) }} 元</text></view>
       </view>
       <text v-if="!monthly.allocations.length" class="allocation-note">当月无符合条件项目，已确认费用转入公司成本。</text>
       <view v-for="row in monthly.allocations" :key="row.projectId" :data-project-id="row.projectId" class="allocation-project">

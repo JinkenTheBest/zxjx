@@ -18,7 +18,7 @@ export const getApplicationApprovalTrace = async (kind: ApplicationKind, applica
   const id = normalizeLongId(applicationId)
   if (!id) throw new Error('审批流程读取：申请编号无效')
   const sourceType = sourceTypes[kind]
-  const route = !sourceContext && (kind === 'cost' || kind === 'material') ? `my-${sourceType}` : sourceType
+  const route = sourceContext ? sourceType : `my-${sourceType}`
   const result = await request<ApplicationApprovalTrace>({ url: `/project/approval/trace/${route}`, query: { id }, businessNode: '审批流程读取' })
   if (!result || typeof result.started !== 'boolean' || result.sourceType !== sourceType || !Array.isArray(result.activityNodes)
     || result.status != null && typeof result.status !== 'number') throw new Error('审批流程读取：服务返回的流程信息不完整，请重新读取')

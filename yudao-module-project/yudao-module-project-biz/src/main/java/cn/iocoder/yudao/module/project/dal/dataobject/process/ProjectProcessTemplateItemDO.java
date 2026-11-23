@@ -41,6 +41,8 @@ public class ProjectProcessTemplateItemDO extends TenantBaseDO {
 
     /** 整道工序固定总费用，不是单价。 */
     private BigDecimal initialLaborAmount;
+    private BigDecimal taxRate;
+    private BigDecimal netInitialLaborAmount;
     private BigDecimal targetQty;
     @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private java.time.LocalDate planStartDate;

@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.project.controller.admin.process.vo;
 
+import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -49,8 +51,12 @@ public class ProjectProcessTaskRespVO implements cn.iocoder.yudao.module.project
     private BigDecimal weightPercent;
 
     @Schema(description = "生成时整道工序初始总工费")
-    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+    @JsonSerialize(using = PurchasePriceSerializer.class)
     private BigDecimal initialLaborAmount;
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal taxRate;
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal netInitialLaborAmount;
 
     @Schema(description = "生成时目标产出数量")
     @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
@@ -109,6 +115,8 @@ public class ProjectProcessTaskRespVO implements cn.iocoder.yudao.module.project
     @Schema(description = "Remark")
     private String remark;
 
+    @JsonSerialize(using = PurchasePriceSerializer.class)
     private BigDecimal additionalLaborAmount;
+    @JsonSerialize(using = PurchasePriceSerializer.class)
     private BigDecimal totalLaborAmount;
 }

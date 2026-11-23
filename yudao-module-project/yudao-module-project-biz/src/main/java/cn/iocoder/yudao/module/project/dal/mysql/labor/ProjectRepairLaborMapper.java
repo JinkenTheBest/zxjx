@@ -26,7 +26,7 @@ public interface ProjectRepairLaborMapper extends BaseMapperX<ProjectRepairLabor
 
     default BigDecimal sumByProjectId(Long projectId) {
         ProjectRepairLaborDO aggregate = selectOne(new QueryWrapper<ProjectRepairLaborDO>()
-                .select("COALESCE(SUM(amount), 0) AS amount").eq("project_id", projectId));
+                .select("COALESCE(SUM(COALESCE(net_amount, amount)), 0) AS amount").eq("project_id", projectId));
         return aggregate.getAmount();
     }
 }

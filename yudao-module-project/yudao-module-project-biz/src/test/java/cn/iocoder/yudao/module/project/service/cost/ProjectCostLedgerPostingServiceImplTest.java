@@ -73,7 +73,7 @@ class ProjectCostLedgerPostingServiceImplTest extends BaseMockitoUnitTest {
         ProjectCostLedgerPostReqDTO req = ProjectCostLedgerPostReqDTO.builder()
                 .idempotencyKey(sourceType + ":" + SOURCE_ID)
                 .projectId(PROJECT_ID).sourceType(sourceType).sourceId(SOURCE_ID)
-                .costType(costType).amount(new BigDecimal("400.00"))
+                .costType(costType).amount(new BigDecimal("400.12345678"))
                 .occurDate(OCCUR_DATE).build();
         assignInsertedId(108L);
         when(projectMapper.selectByIdForUpdate(PROJECT_ID))
@@ -82,11 +82,22 @@ class ProjectCostLedgerPostingServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(108L, service.post(req));
 
         ProjectCostLedgerDO inserted = captureInserted();
-        assertDecimal("400.00", inserted.getAmount());
+        assertDecimal("400.12345678", inserted.getAmount());
         assertNull(inserted.getWorkHours());
         assertEquals(sourceType + ":" + SOURCE_ID, inserted.getIdempotencyKey());
         assertEquals(1L, inserted.getTenantId());
         verify(projectStatsService).recalculateProjectCost(PROJECT_ID);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1.000000001", "10000000000000000.00"})
+    void testPost_rejectsAmountsThatCannotFitTheLedgerExactly(String amount) {
+        ProjectCostLedgerPostReqDTO request = original("overflow", "outsourcing_service", amount);
+
+        ServiceException failure = assertThrows(ServiceException.class, () -> service.post(request));
+
+        assertTrue(failure.getMessage().startsWith("成本入账失败："));
+        verify(ledgerMapper, never()).insert(any(ProjectCostLedgerDO.class));
     }
 
     @Test
@@ -367,6 +378,7 @@ class ProjectCostLedgerPostingServiceImplTest extends BaseMockitoUnitTest {
 
     @ParameterizedTest
     @CsvSource({
+            "outsourcing_service,100.12345678,-100.12345678",
             "outsourcing_loss,80.00,-80.00",
             "outsourcing_adjustment,80.00,-80.00",
             "outsourcing_adjustment,-12.34,12.34"

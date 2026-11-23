@@ -68,6 +68,9 @@ public class ProjectBaseSaveReqVO {
     @Digits(integer = 16, fraction = 2, message = "合同金额最多 16 位整数且 2 位小数")
     private BigDecimal contractAmount;
 
+    @Schema(description = "项目金额税率（百分数）", example = "13")
+    private BigDecimal taxRate;
+
     @Schema(description = "已收金额", example = "30000.00")
     private BigDecimal receivedAmount;
 

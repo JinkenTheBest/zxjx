@@ -6,7 +6,7 @@
 </template>
 
 <script setup lang="ts">
-import { formatGroupedDecimalDisplay } from '@/utils/numberDisplay'
+import { formatGroupedTaxMoneyTotal } from '../shared/taxMoney'
 import type { EChartsOption } from 'echarts'
 import type { ProjectReportQueryRespVO } from '@/api/project/report'
 import { Echart } from '@/components/Echart'
@@ -38,11 +38,12 @@ const chart = computed(() => {
   if (points.some(point => !point.label || point.label === '—'
     || point.rawValue == null || String(point.rawValue).trim() === ''
     || !['string', 'number'].includes(typeof point.rawValue) || !Number.isFinite(point.value))) return undefined
+  const formatAmount = (_value: unknown, dataIndex: number) => `${formatGroupedTaxMoneyTotal(points[dataIndex]?.rawValue)} 元`
   const isRing = code === 'cost_structure' && points.every(point => point.value >= 0) && points.some(point => point.value > 0)
   if (isRing) {
     const options: EChartsOption = {
       color: ['#2878e8', '#5398ed', '#80b4f2', '#adcff7', '#1b55a8', '#7399c7'],
-      tooltip: { trigger: 'item', renderMode: 'richText', valueFormatter: value => `${formatGroupedDecimalDisplay(value)} 元` },
+      tooltip: { trigger: 'item', renderMode: 'richText', valueFormatter: formatAmount },
       legend: { type: 'scroll', bottom: 10, textStyle: { color: '#627087' } },
       series: [{ name: definition.title, type: 'pie', radius: ['44%', '68%'], center: ['50%', '44%'], label: { show: false }, data: points.map(point => ({ name: point.label, value: point.value })) }]
     }
@@ -50,7 +51,7 @@ const chart = computed(() => {
   }
   const options: EChartsOption = {
     color: ['#2878e8'],
-    tooltip: { trigger: 'axis', renderMode: 'richText', valueFormatter: value => `${formatGroupedDecimalDisplay(value)} 元` },
+    tooltip: { trigger: 'axis', renderMode: 'richText', valueFormatter: formatAmount },
     grid: { left: 18, right: 24, top: 24, bottom: points.length > 10 ? 56 : 24, containLabel: true },
     xAxis: { type: 'category', data: points.map(point => point.label), axisLabel: { color: '#627087', width: 100, overflow: 'truncate' }, axisLine: { lineStyle: { color: '#e4e9f0' } }, axisTick: { show: false } },
     yAxis: { type: 'value', axisLabel: { color: '#627087' }, splitLine: { lineStyle: { color: '#edf1f6' } } },

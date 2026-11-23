@@ -15,6 +15,7 @@ public final class ProjectStockCostAdjustmentCommandDTO {
         private Long sourceItemId;
         private Long warehouseId;
         private BigDecimal targetUnitPrice;
+        private BigDecimal taxRate;
         private String reason;
     }
     @Data public static class Submit {

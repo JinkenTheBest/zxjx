@@ -34,6 +34,7 @@ public class ProjectStockInitializationReqVO {
     @DecimalMax(value = "9999999999999999.99999999", message = "库存初始化失败：初始单价最多16位整数和8位小数")
     @Digits(integer = 16, fraction = 8, message = "库存初始化失败：初始单价最多16位整数和8位小数")
     private BigDecimal unitPrice;
+    private BigDecimal taxRate;
 
     @AssertTrue(message = "库存初始化失败：请填写名称，旧物料编号与名称不能同时提交")
     public boolean isMaterialIdentityValid() {

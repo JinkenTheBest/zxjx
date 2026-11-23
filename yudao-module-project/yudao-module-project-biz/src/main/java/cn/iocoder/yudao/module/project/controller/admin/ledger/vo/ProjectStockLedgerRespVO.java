@@ -75,6 +75,12 @@ public class ProjectStockLedgerRespVO implements cn.iocoder.yudao.module.project
 
     @Schema(description = "Amount", example = "10.00")
     private BigDecimal amount;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer.class)
+    private BigDecimal taxRate;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer.class)
+    private BigDecimal netUnitPrice;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer.class)
+    private BigDecimal netAmount;
 
     @Schema(description = "Whether this ledger reverses another ledger", example = "true")
     private Boolean reverseFlag;

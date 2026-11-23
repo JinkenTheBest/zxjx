@@ -53,6 +53,49 @@ class ProjectReportQueryServiceImplTest extends BaseMockitoUnitTest {
     private ProjectReportPresentationRegistry projectReportPresentationRegistry;
 
     @ParameterizedTest
+    @CsvSource({"contains,轴,轴承,true", "eq,轴承,轴承,true", "ne,轴承,螺母,true",
+            "eq,轴承,螺母,false", "ne,轴承,轴承,false"})
+    void materialFiltersApplyToProjectAndMaterialTogether(String operator, String value,
+                                                            String materialName, boolean expected) {
+        when(projectListViewDefMapper.selectByViewCode("material")).thenReturn(reportDef("material"));
+        when(projectListColumnDefMapper.selectListByViewId(10L)).thenReturn(Collections.singletonList(
+                column("project_name", "项目名称", true, true, false, 10)));
+        when(projectReportExportService.exportMaterialReport(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            java.util.function.BiPredicate<cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO,
+                    cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO> predicate =
+                    invocation.getArgument(1);
+            cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO project =
+                    cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO.builder()
+                            .projectName("维修项目").projectCode("P1").build();
+            cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO material =
+                    cn.iocoder.yudao.module.project.dal.dataobject.material.ProjectMaterialDO.builder()
+                            .materialName(materialName).materialCode("M1").build();
+            assertEquals(expected, predicate.test(project, material));
+            assertFalse(predicate.test(cn.iocoder.yudao.module.project.dal.dataobject.project.ProjectBaseDO.builder()
+                    .projectName("其他项目").build(), material));
+            assertFalse(predicate.test(null, material));
+            assertFalse(predicate.test(project, null));
+            return new ProjectReportExportResult("material.xls", "数据", Arrays.asList(
+                    new ProjectReportExportRowRespVO().setProjectName("维修项目")
+                            .setAttributes(Collections.singletonMap("amount", "80")),
+                    new ProjectReportExportRowRespVO().setProjectName("维修项目")
+                            .setAttributes(Collections.singletonMap("amount", "20"))));
+        });
+        ProjectReportQueryReqVO request = new ProjectReportQueryReqVO().setReportCode("material")
+                .setFilters(Arrays.asList(
+                        new ProjectReportQueryReqVO.FilterReqVO().setFieldCode("project_name")
+                                .setOperator("contains").setValue("维修"),
+                        new ProjectReportQueryReqVO.FilterReqVO().setFieldCode("material_name")
+                                .setOperator(operator).setValue(value),
+                        new ProjectReportQueryReqVO.FilterReqVO().setFieldCode("amount")
+                                .setOperator("gt").setValue("50")));
+        assertEquals(1L, projectReportQueryService.queryReport(request).getTotal());
+        verify(projectReportExportService).exportMaterialReport(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"receipt-trend", " RECEIPT_TREND ", "customer-trend", "CUSTOMER_TREND"})
     void closedReceiptDefinitionsAreRejectedBeforeReadingDefinitionsOrRows(String code) {
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
@@ -135,6 +178,82 @@ class ProjectReportQueryServiceImplTest extends BaseMockitoUnitTest {
     private ProjectReportExportRowRespVO profitRow(String name, BigDecimal rate) {
         return new ProjectReportExportRowRespVO().setDimension("项目").setProjectName(name)
                 .setAttributes(Collections.singletonMap("profit_rate", rate));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"eq,freight", "ne,labor"})
+    void expenseSummaryUsesTheFilteredCostTypeWithoutCountingBothViews(String operator, String value) {
+        when(projectListViewDefMapper.selectByViewCode("expense")).thenReturn(reportDef("expense"));
+        when(projectListColumnDefMapper.selectListByViewId(10L)).thenReturn(Arrays.asList(
+                column("cost_type", "费用类型", true, true, false, 10),
+                column("amount", "费用金额", true, true, true, 20)));
+        when(projectReportExportService.exportReport(eq(new ProjectReportExportReqVO().setReportCode("expense"))))
+                .thenReturn(new ProjectReportExportResult("test.xls", "数据", Arrays.asList(
+                        new ProjectReportExportRowRespVO().setDimension("项目")
+                                .setAttributes(reportFields("amount", new BigDecimal("143.80"), "apply_count", 3)),
+                        new ProjectReportExportRowRespVO().setDimension("费用类型")
+                                .setAttributes(reportFields("cost_type", "freight", "amount", new BigDecimal("42.80"), "apply_count", 1)),
+                        new ProjectReportExportRowRespVO().setDimension("费用类型")
+                                .setAttributes(reportFields("cost_type", "labor", "amount", new BigDecimal("101.00"), "apply_count", 2)))));
+        org.springframework.test.util.ReflectionTestUtils.setField(projectReportQueryService,
+                "projectReportPresentationRegistry", new ProjectReportPresentationRegistry());
+
+        ProjectReportQueryReqVO request = new ProjectReportQueryReqVO().setReportCode("expense");
+        ProjectReportQueryRespVO unfiltered = projectReportQueryService.queryReport(request);
+        assertEquals("143.80", unfiltered.getSummaryCards().get(0).getValue());
+        assertEquals("涉及项目", unfiltered.getSummaryCards().get(2).getTitle());
+        assertEquals(1L, unfiltered.getSummaryCards().get(2).getValue());
+
+        ProjectReportQueryRespVO filtered = projectReportQueryService.queryReport(request.setFilters(Collections.singletonList(
+                new ProjectReportQueryReqVO.FilterReqVO().setFieldCode("cost_type").setOperator(operator).setValue(value))));
+        assertEquals(1L, filtered.getTotal());
+        assertEquals("42.80", filtered.getSections().get(0).getRows().get(0).get("amount"));
+        assertEquals("42.80", filtered.getSummaryCards().get(0).getValue());
+        assertEquals("1", filtered.getSummaryCards().get(1).getValue());
+        assertEquals(2, filtered.getSummaryCards().size());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"project_name,选中项目", "projectCode,PJ-001"})
+    void projectFilterRebuildsStatusAndProgressDistributions(String field, String value) {
+        when(projectListViewDefMapper.selectByViewCode("project-progress")).thenReturn(reportDef("project-progress"));
+        when(projectListColumnDefMapper.selectListByViewId(10L)).thenReturn(Arrays.asList(
+                column("project_name", "项目名称", true, true, false, 10),
+                column("project_code", "项目编号", true, true, false, 20),
+                column("status", "项目状态", true, true, false, 30)));
+        when(projectReportExportService.exportReport(eq(new ProjectReportExportReqVO().setReportCode("project-progress"))))
+                .thenReturn(new ProjectReportExportResult("test.xls", "数据", Arrays.asList(
+                        new ProjectReportExportRowRespVO().setDimension("进度区间").setItemName("100")
+                                .setAttributes(reportFields("project_count", 2L)),
+                        new ProjectReportExportRowRespVO().setDimension("项目状态").setItemName("已完成")
+                                .setAttributes(reportFields("status", "已完成", "project_count", 2L)),
+                        new ProjectReportExportRowRespVO().setDimension("项目").setProjectCode("PJ-001").setProjectName("选中项目")
+                                .setAttributes(reportFields("status", "已完成", "progress_percent", new BigDecimal("100"))),
+                        new ProjectReportExportRowRespVO().setDimension("项目").setProjectCode("PJ-002").setProjectName("其他项目")
+                                .setAttributes(reportFields("status", "已完成", "progress_percent", new BigDecimal("100"))))));
+        org.springframework.test.util.ReflectionTestUtils.setField(projectReportQueryService,
+                "projectReportPresentationRegistry", new ProjectReportPresentationRegistry());
+
+        ProjectReportQueryReqVO request = new ProjectReportQueryReqVO().setReportCode("project-progress")
+                .setFilters(Collections.singletonList(new ProjectReportQueryReqVO.FilterReqVO()
+                        .setFieldCode(field).setOperator("eq").setValue(value)));
+        ProjectReportQueryRespVO filtered = projectReportQueryService.queryReport(request);
+
+        assertEquals(1L, filtered.getTotal());
+        assertEquals(1L, filtered.getSummaryCards().get(2).getValue());
+        assertEquals("已完成", filtered.getSections().get(1).getRows().get(0).get("status"));
+        assertEquals(1L, filtered.getSections().get(1).getRows().get(0).get("project_count"));
+        Map<Object, Object> progressCounts = filtered.getSections().get(2).getRows().stream()
+                .collect(Collectors.toMap(row -> row.get("item_name"), row -> row.get("project_count")));
+        assertEquals(reportFields("0-25", 0L, "25-50", 0L, "50-75", 0L, "75-100", 0L, "100", 1L), progressCounts);
+    }
+
+    private Map<String, Object> reportFields(Object... fields) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (int i = 0; i < fields.length; i += 2) {
+            result.put((String) fields[i], fields[i + 1]);
+        }
+        return result;
     }
 
     @Test

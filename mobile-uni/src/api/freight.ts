@@ -15,12 +15,15 @@ export interface FreightAllocation {
   projectCode?: string
   projectName?: string
   allocatedAmount: string
+  taxRate?: string | null
+  netAllocatedAmount?: string | null
 }
 export interface Freight {
   id: string
   occurDate: unknown
   direction: 'INBOUND' | 'OUTBOUND' | string
   totalAmount: string
+  effectiveTotalAmount?: string | null
   attachmentUrls: string[]
   allocations: FreightAllocation[]
   operatorUserId: string
@@ -30,7 +33,7 @@ export interface Freight {
 type RawAllocation = Omit<FreightAllocation, 'id' | 'projectId'> & { id?: unknown; projectId: unknown }
 type RawFreight = Omit<Freight, 'id' | 'allocations' | 'operatorUserId'> & { id: unknown; allocations?: RawAllocation[]; operatorUserId: unknown }
 export interface FreightQuery { pageNo: number; pageSize: number; projectId?: string; direction?: string; startDate?: string; endDate?: string }
-export interface FreightCreate { requestId: string; occurDate: string; direction: string; totalAmount: string; attachmentUrls: string[]; allocations: Array<{ projectId: string; allocatedAmount: string }> }
+export interface FreightCreate { requestId: string; occurDate: string; direction: string; totalAmount: string; attachmentUrls: string[]; allocations: Array<{ projectId: string; allocatedAmount: string; taxRate: string }> }
 
 const allocation = (value: RawAllocation): FreightAllocation => ({ ...value, id: normalizeLongId(value.id), projectId: id(value.projectId, '运费项目分配读取') })
 const record = (value: RawFreight): Freight => ({

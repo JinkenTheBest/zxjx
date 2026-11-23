@@ -100,6 +100,7 @@ import BasicInfo from './BasicInfo.vue'
 import FormDesign from './FormDesign.vue'
 import ProcessDesign from './ProcessDesign.vue'
 import ExtraSettings from './ExtraSettings.vue'
+import { synchronizeBpmnProcessIdentity } from './bpmnProcessIdentity'
 import { useTagsView } from '@/hooks/web/useTagsView'
 
 const router = useRouter()
@@ -194,6 +195,7 @@ const deptList = ref<DeptApi.DeptVO[]>([])
 
 /** 初始化数据 */
 const actionType = route.params.type as string
+let copySourceKey: string | undefined
 const initData = async () => {
   if (actionType === 'definition') {
     // 情况一：流程定义场景（恢复）
@@ -218,18 +220,9 @@ const initData = async () => {
       formData.value.startUserIds?.length > 0 ? 1 : formData.value?.startDeptIds?.length > 0 ? 2 : 0
 
     // 特殊：复制场景
-    if (route.params.type === 'copy') {
+    if (actionType === 'copy') {
       delete formData.value.id
-      if (formData.value.bpmnXml) {
-        formData.value.bpmnXml = formData.value.bpmnXml.replaceAll(
-          formData.value.name,
-          formData.value.name + '副本'
-        )
-        formData.value.bpmnXml = formData.value.bpmnXml.replaceAll(
-          formData.value.key,
-          formData.value.key + '_copy'
-        )
-      }
+      copySourceKey = formData.value.key
       formData.value.name += '副本'
       formData.value.key += '_copy'
       tagsView.setTitle('复制流程')
@@ -307,6 +300,23 @@ const validateAllSteps = async () => {
   }
 }
 
+const buildModelPayload = () => {
+  const modelData = { ...formData.value }
+  if (
+    ['copy', 'update'].includes(actionType) &&
+    modelData.type === BpmModelType.BPMN &&
+    modelData.bpmnXml
+  ) {
+    modelData.bpmnXml = synchronizeBpmnProcessIdentity(
+      modelData.bpmnXml,
+      modelData.key,
+      modelData.name,
+      copySourceKey
+    )
+  }
+  return modelData
+}
+
 /** 保存操作 */
 const handleSave = async () => {
   try {
@@ -314,9 +324,7 @@ const handleSave = async () => {
     await validateAllSteps()
 
     // 更新表单数据
-    const modelData = {
-      ...formData.value
-    }
+    const modelData = buildModelPayload()
 
     if (actionType === 'definition') {
       // 情况一：流程定义场景（恢复）
@@ -361,9 +369,7 @@ const handleDeploy = async () => {
     await validateAllSteps()
 
     // 更新表单数据
-    const modelData = {
-      ...formData.value
-    }
+    const modelData = buildModelPayload()
 
     // 先保存所有数据
     if (formData.value.id) {

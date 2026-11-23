@@ -159,6 +159,7 @@ public class ProjectStockBatchTraceService {
             throw failure("原始耗用价格、金额或价格版本缺失");
         }
         if (consumption.getQty() == null || consumption.getQty().signum() <= 0
+                || !ProjectStockFifoFacts.taxMatches(consumption,outbound)
                 || (!unknown && consumption.getQty().multiply(consumption.getUnitPrice()).compareTo(consumption.getAmount()) != 0)) {
             throw failure("原始耗用数量或金额不一致");
         }

@@ -4,7 +4,20 @@
     <el-alert v-if="detail.decisionReason" :title="detail.decisionReason" :closable="false" type="info" />
     <section class="stock-cost-detail__overview" aria-label="本次单价调整">
       <div class="stock-cost-detail__material"><strong>{{ detail.materialName }}</strong><span>{{ detail.warehouseName }} · 调整 {{ formatCostQuantity(detail.inboundQty) }} {{ detail.unit }}</span></div>
-      <div class="stock-cost-detail__prices"><div><span>原入库单价 / 元</span><strong class="price-before">{{ formatCostPrice(detail.originalUnitPrice) }}</strong></div><span class="stock-cost-detail__arrow">→</span><div><span>{{ detail.status === 'posted' ? '本次入账单价 / 元' : '申请调整单价 / 元' }}</span><strong class="price-after">{{ formatCostPrice(detail.targetUnitPrice) }}</strong></div></div>
+      <div class="stock-cost-detail__prices">
+        <div>
+          <span>{{ detail.status === 'posted' ? '本次调整前有效单价 / 元' : '当前有效单价 / 元' }}</span>
+          <strong class="price-before">{{ formatCostPrice(detail.status === 'posted' ? detail.beforeUnitPrice : detail.currentUnitPrice) }}</strong>
+          <TaxDetailAmounts v-if="detail.status === 'posted'" :gross="detail.beforeGrossUnitPrice ?? (detail.beforeNetUnitPrice == null ? detail.beforeUnitPrice : null)" :net="detail.beforeNetUnitPrice" :tax-rate="detail.beforeTaxRate" show-tax-rate />
+          <TaxDetailAmounts v-else :gross="detail.currentGrossUnitPrice ?? (detail.currentNetUnitPrice == null ? detail.currentUnitPrice : null)" :net="detail.currentNetUnitPrice" :tax-rate="detail.currentTaxRate" show-tax-rate />
+        </div>
+        <span class="stock-cost-detail__arrow">→</span>
+        <div>
+          <span>{{ detail.status === 'posted' ? '本次入账有效单价 / 元' : '申请有效单价 / 元' }}</span>
+          <strong class="price-after">{{ formatTargetUnitPrice(detail) }}</strong>
+          <TaxDetailAmounts :gross="detail.targetUnitPrice" :net="detail.netTargetUnitPrice" :tax-rate="detail.taxRate" show-tax-rate />
+        </div>
+      </div>
       <div v-if="detail.status === 'posted'" class="stock-cost-detail__booked"><span>本批调整前金额 <strong>{{ formatCostAmount(detail.beforeAmount) }}</strong> 元</span><span>本批调整后金额 <strong>{{ formatCostAmount(detail.afterAmount) }}</strong> 元</span><span>入账差额 <strong>{{ formatCostAmount(detail.differenceAmount) }}</strong> 元</span></div>
       <p class="stock-cost-detail__reason"><strong>调整原因：</strong>{{ detail.reason }}</p>
     </section>
@@ -34,13 +47,21 @@
       <div><dt>单位</dt><dd>{{ detail.unit }}</dd></div>
       <div><dt>原入库数量</dt><dd>{{ formatCostQuantity(detail.inboundQty) }}</dd></div>
       <div><dt>调整数量</dt><dd>{{ formatCostQuantity(detail.inboundQty) }}</dd></div>
-      <div><dt>原入库单价</dt><dd class="price-before">{{ formatCostPrice(detail.originalUnitPrice) }}</dd></div>
-      <div><dt>正式单价</dt><dd class="price-after">{{ formatCostPrice(detail.targetUnitPrice) }}</dd></div>
+      <div><dt>原入库含税单价</dt><dd class="price-before">{{ formatCostPrice(detail.originalUnitPrice) }}</dd></div>
+      <div><dt>正式含税单价</dt><dd :title="formatCostPrice(detail.targetUnitPrice)">{{ formatCostPrice(detail.targetUnitPrice) }}</dd></div>
+      <div><dt>本单税率</dt><dd>{{ formatCostTaxRate(detail.taxRate) }}</dd></div>
+      <div><dt>正式去税单价</dt><dd>{{ formatTaxMoney(detail.netTargetUnitPrice) }}</dd></div>
       <div><dt>当前有效单价</dt><dd :class="detail.currentPriceVersion > 0 ? 'price-after' : 'price-before'">{{ formatCostPrice(detail.currentUnitPrice) }}</dd></div>
       <div><dt>当前价格版本</dt><dd>{{ detail.currentPriceVersion }}</dd></div>
       <div><dt>核对轮次</dt><dd>{{ detail.checkRound }}</dd></div>
       <div><dt>核对单价 / 版本</dt><dd>{{ formatCostPrice(detail.checkedUnitPrice) }} / {{ detail.checkedPriceVersion ?? '—' }}</dd></div>
+      <div><dt>核对时含税单价</dt><dd>{{ formatTaxMoney(detail.checkedGrossUnitPrice ?? (detail.checkedNetUnitPrice == null ? detail.checkedUnitPrice : null)) }}</dd></div>
+      <div><dt>核对时税率</dt><dd>{{ formatCostTaxRate(detail.checkedTaxRate) }}</dd></div>
+      <div><dt>核对时去税单价</dt><dd>{{ formatTaxMoney(detail.checkedNetUnitPrice) }}</dd></div>
       <div><dt>调整前有效单价</dt><dd :class="{ 'price-before': detail.beforeUnitPrice !== null }">{{ formatCostPrice(detail.beforeUnitPrice) }}</dd></div>
+      <div><dt>调整前含税单价</dt><dd>{{ formatTaxMoney(detail.beforeGrossUnitPrice ?? (detail.beforeNetUnitPrice == null ? detail.beforeUnitPrice : null)) }}</dd></div>
+      <div><dt>调整前税率</dt><dd>{{ formatCostTaxRate(detail.beforeTaxRate) }}</dd></div>
+      <div><dt>调整前去税单价</dt><dd>{{ formatTaxMoney(detail.beforeNetUnitPrice) }}</dd></div>
       <div><dt>差异金额</dt><dd :title="rawAmount(detail.differenceAmount)">{{ formatCostAmount(detail.differenceAmount) }}</dd></div>
       <div><dt>调整前金额</dt><dd :title="rawAmount(detail.beforeAmount)">{{ formatCostAmount(detail.beforeAmount) }}</dd></div>
       <div><dt>调整后金额</dt><dd :title="rawAmount(detail.afterAmount)">{{ formatCostAmount(detail.afterAmount) }}</dd></div>
@@ -69,8 +90,18 @@
           <div v-else class="stock-cost-detail__vouchers">
             <article v-for="voucher in detail.vouchers" :key="voucher.id" class="stock-cost-voucher" :class="voucher.voucherType === 'RED' ? 'stock-cost-voucher--red' : 'stock-cost-voucher--blue'">
               <header><strong>{{ voucher.voucherType === 'RED' ? '红字 · 冲销原成本' : '蓝字 · 正式价入账' }}</strong><span>{{ voucher.voucherNo }}</span></header>
-              <div class="stock-cost-voucher__amount"><span>计价金额 / 元</span><strong :title="rawAmount(voucher.amount)">{{ formatCostAmount(voucher.amount) }}</strong></div>
-              <dl><div><dt>原入库单号</dt><dd>{{ voucher.sourceDocumentNo }}</dd></div><div><dt>计价数量</dt><dd>{{ formatCostQuantity(voucher.quantity) }}</dd></div><div><dt>单价 / 元</dt><dd :class="voucher.voucherType === 'RED' ? 'price-before' : 'price-after'">{{ formatCostPrice(voucher.unitPrice) }}</dd></div><div><dt>操作人</dt><dd>{{ voucher.operatorName || '未记录' }}</dd></div><div><dt>入账时间</dt><dd>{{ formatDisplayDateTime(voucher.operateTime, '未记录') }}</dd></div></dl>
+              <div class="stock-cost-voucher__amount"><span>有效计价金额 / 元</span><strong :title="rawAmount(voucher.amount)">{{ formatTaxMoney(voucher.amount) }}</strong></div>
+              <dl>
+                <div><dt>原入库单号</dt><dd>{{ voucher.sourceDocumentNo }}</dd></div>
+                <div><dt>计价数量</dt><dd>{{ formatCostQuantity(voucher.quantity) }}</dd></div>
+                <div><dt>有效单价 / 元</dt><dd :class="voucher.voucherType === 'RED' ? 'price-before' : 'price-after'">{{ formatCostPrice(voucher.unitPrice) }}</dd></div>
+                <div><dt>含税单价 / 元</dt><dd>{{ formatTaxMoney(voucher.grossUnitPrice ?? (voucher.netUnitPrice == null ? voucher.unitPrice : null)) }}</dd></div>
+                <div><dt>税率</dt><dd>{{ formatCostTaxRate(voucher.taxRate) }}</dd></div>
+                <div><dt>去税单价 / 元</dt><dd>{{ formatTaxMoney(voucher.netUnitPrice) }}</dd></div>
+                <div><dt>去税金额 / 元</dt><dd :title="rawAmount(voucher.netAmount ?? null)">{{ formatTaxMoney(voucher.netAmount) }}</dd></div>
+                <div><dt>操作人</dt><dd>{{ voucher.operatorName || '未记录' }}</dd></div>
+                <div><dt>入账时间</dt><dd>{{ formatDisplayDateTime(voucher.operateTime, '未记录') }}</dd></div>
+              </dl>
             </article>
           </div>
         </section>
@@ -108,8 +139,10 @@
 
 <script setup lang="ts">
 import type { StockCostAdjustmentDetail } from '@/api/project/stockCostAdjustment'
-import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
-import { formatCostQuantity, formatCostPrice, formatCostAmount } from './stockCostAdjustmentDisplay'
+import { formatDisplayDateTime } from '@/utils/dateDisplay'
+import { formatTaxMoney } from '@/views/project/shared/taxMoney'
+import TaxDetailAmounts from '@/views/project/shared/TaxDetailAmounts.vue'
+import { formatCostQuantity, formatCostPrice, formatCostAmount, formatCostTaxRate, formatTargetUnitPrice } from './stockCostAdjustmentDisplay'
 import StockCostAdjustmentActions from './StockCostAdjustmentActions.vue'
 import StockCostImpactRequisition from './StockCostImpactRequisition.vue'
 import ProjectApprovalTracePanel from '@/views/project/shared/ProjectApprovalTracePanel.vue'
@@ -119,16 +152,21 @@ const approvalTrace = computed(() => ({ started: !!props.detail.processInstanceI
 const emit = defineEmits<{ completed: [] }>()
 const rawAmount = (value: string | null) => value === null ? undefined : '原始计算金额：' + value
 const statusNames: Record<string, string> = { draft: '草稿', warehouse_pending: '待仓库核对', finance_pending: '待财务审核', posted: '已入账', rejected: '已拒绝', POSTED: '已入账', RECHECK_REQUIRED: '需重新核对', approve: '通过', reject: '拒绝' }
-const fields: Array<[string, string, 'text' | 'quantity' | 'price' | 'amount']> = [
+const fields: Array<[string, string, 'text' | 'quantity' | 'price' | 'amount' | 'tax']> = [
   ['adjustmentNo', '调整单号', 'text'], ['sourceDocumentNo', '原入库单号', 'text'],
   ['warehouseName', '仓库', 'text'], ['materialCode', '存货编码', 'text'], ['materialName', '存货名称', 'text'],
   ['specModel', '规格型号', 'text'], ['unit', '单位', 'text'], ['inboundQty', '调整数量', 'quantity'],
-  ['originalUnitPrice', '原入库单价', 'price'], ['targetUnitPrice', '正式单价', 'price'],
+  ['originalUnitPrice', '原入库单价', 'price'], ['targetUnitPrice', '正式含税单价', 'price'],
+  ['taxRate', '本单税率', 'tax'], ['netTargetUnitPrice', '税后正式单价', 'price'],
   ['checkedUnitPrice', '核对单价', 'price'], ['latestUnitPrice', '最新核对依据单价', 'price'],
+  ['checkedGrossUnitPrice', '核对时含税单价', 'price'], ['checkedTaxRate', '核对时税率', 'tax'],
+  ['checkedNetUnitPrice', '核对时税后单价', 'price'],
   ['checkRound', '核对轮次', 'text'], ['checkedPriceVersion', '核对价格版本', 'text'],
   ['latestPriceVersion', '最新价格版本', 'text'], ['status', '状态', 'text'], ['result', '处理结果', 'text'],
   ['decision', '办理决定', 'text'], ['reason', '调整原因', 'text'], ['decisionReason', '处理说明', 'text'],
-  ['beforeUnitPrice', '调整前有效单价', 'price'], ['beforeAmount', '调整前金额', 'amount'],
+  ['beforeUnitPrice', '调整前有效单价', 'price'], ['beforeGrossUnitPrice', '调整前含税单价', 'price'],
+  ['beforeTaxRate', '调整前税率', 'tax'], ['beforeNetUnitPrice', '调整前税后单价', 'price'],
+  ['beforeAmount', '调整前金额', 'amount'],
   ['afterAmount', '调整后金额', 'amount'], ['differenceAmount', '差异金额', 'amount'],
   ['remainingQty', '入账时库存数量', 'quantity'], ['beforeRemainingAmount', '库存调整前金额', 'amount'],
   ['afterRemainingAmount', '库存调整后金额', 'amount']
@@ -138,8 +176,13 @@ const snapshotValue = (value: unknown, kind: typeof fields[number][2]): string =
   if (typeof value !== 'string') return '记录格式异常'
   try {
     if (kind === 'quantity') return formatCostQuantity(value)
-    if (kind === 'price') return formatCostPrice(value)
-    if (kind === 'amount') return formatCostAmount(value)
+    if (kind === 'price') return formatCostPrice(formatTaxMoney(value))
+    if (kind === 'amount') {
+      const amount = formatTaxMoney(value)
+      if (amount === '—') throw new Error('调整记录金额格式异常')
+      return amount
+    }
+    if (kind === 'tax') return formatCostTaxRate(value)
     return statusNames[value] || value
   } catch (cause) {
     console.error('成本调整日志展示失败：记录格式异常', cause)
@@ -155,10 +198,14 @@ const operationLogs = computed(() => props.detail.logs.map(log => {
   const compactRows = rows.filter(row => {
     // 按原始值比较，避免金额显示四舍五入后掩盖实际变化。
     if ((row.beforeRaw ?? null) === (row.afterRaw ?? null)) return false
-    return log.actionType !== 'stock_cost_create' || ['originalUnitPrice', 'targetUnitPrice', 'inboundQty', 'status', 'reason'].includes(row.key)
+    return log.actionType !== 'stock_cost_create' || ['originalUnitPrice', 'targetUnitPrice', 'netTargetUnitPrice', 'taxRate', 'inboundQty', 'status', 'reason'].includes(row.key)
   })
-  const targetChange = compactRows.find(row => row.key === 'targetUnitPrice')
-  const priceChange = targetChange ? { before: targetChange.before === '—' ? snapshotValue(log.afterSnapshot.originalUnitPrice, 'price') : targetChange.before, after: targetChange.after } : undefined
+  const oldTarget = log.beforeSnapshot.netTargetUnitPrice ?? log.beforeSnapshot.targetUnitPrice
+  const target = log.afterSnapshot.netTargetUnitPrice ?? log.afterSnapshot.targetUnitPrice
+  const priceChange = target != null && oldTarget !== target ? {
+    before: snapshotValue(oldTarget ?? log.afterSnapshot.originalUnitPrice, 'price'),
+    after: snapshotValue(target, 'price')
+  } : undefined
   return { ...log, rows, compactRows, statusChange: compactRows.find(row => row.key === 'status'), priceChange, visibleRows: rows }
 }))
 watch(() => props.detail.id, () => { detailTab.value = 'impact' })

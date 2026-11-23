@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.project.service.approval;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.instance.BpmApprovalDetailRespVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskApproveReqVO;
@@ -22,6 +23,7 @@ import cn.iocoder.yudao.module.project.dal.mysql.cost.ProjectCostApplyMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.material.ProjectMaterialRequisitionMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.plan.ProjectPlanApprovalMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectBizTypeConstants;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.apache.ibatis.exceptions.PersistenceException;
 import org.flowable.common.engine.api.FlowableOptimisticLockingException;
 import org.flowable.task.api.Task;
@@ -44,6 +46,7 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PLAN_APPR
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PLAN_APPROVAL_REASON_TOO_LONG;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -165,11 +168,16 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
                 .thenReturn(ProjectPlanApprovalDO.builder()
                         .id(300L)
                         .planNo("JH-001")
+                        .planType("outsourcing")
                         .projectId(22L)
                         .applicantUserId(32L)
                         .applicantDeptId(42L)
                         .status("processing")
                         .processInstanceId("process-3")
+                        .amount(new BigDecimal("113.00"))
+                        .taxRate(new BigDecimal("13"))
+                        .netAmount(new BigDecimal("100.00000000"))
+                        .budget(new BigDecimal("9999999999999999.99"))
                         .build());
 
         PageResult<ProjectApprovalTaskRespVO> result = projectApprovalCenterService.getTodoTaskPage(userId, reqVO);
@@ -179,6 +187,10 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("plan_approval", result.getList().get(0).getApplicationType());
         assertEquals(300L, result.getList().get(0).getApplicationId());
         assertEquals("JH-001", result.getList().get(0).getApplicationNo());
+        JsonNode listRow = JsonUtils.parseTree(JsonUtils.toJsonString(result.getList().get(0)));
+        assertEquals("100.00000000", listRow.path("amountText").asText());
+        assertEquals("9999999999999999.99", listRow.path("budgetText").asText());
+        assertTrue(listRow.path("grossAmount").isMissingNode());
         assertEquals("task-2", result.getList().get(1).getTaskId());
         assertEquals("material_requisition", result.getList().get(1).getApplicationType());
         assertEquals(200L, result.getList().get(1).getApplicationId());
@@ -248,6 +260,9 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
                 .projectId(20L)
                 .approvalStatus("processing")
                 .processInstanceId("process-1")
+                .amount(new BigDecimal("375.46"))
+                .taxRate(new BigDecimal("4.37715606"))
+                .netAmount(new BigDecimal("359.71472511"))
                 .build());
         when(projectCostApplyMapper.selectVersionChain(eq(90L))).thenReturn(Arrays.asList(
                 ProjectCostApplyDO.builder()
@@ -260,6 +275,9 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
                         .projectId(20L)
                         .approvalStatus("processing")
                         .processInstanceId("process-1")
+                        .amount(new BigDecimal("375.46"))
+                        .taxRate(new BigDecimal("4.37715606"))
+                        .netAmount(new BigDecimal("359.71472511"))
                         .build(),
                 ProjectCostApplyDO.builder()
                         .id(90L)
@@ -269,6 +287,9 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
                         .projectId(20L)
                         .approvalStatus("superseded")
                         .processInstanceId("process-old")
+                        .amount(new BigDecimal("207.86"))
+                        .taxRate(new BigDecimal("4.37715606"))
+                        .netAmount(new BigDecimal("199.14319172"))
                         .build()));
         BpmApprovalDetailRespVO approvalDetail = new BpmApprovalDetailRespVO();
         when(bpmProcessInstanceService.getApprovalDetail(eq(userId), any())).thenReturn(approvalDetail);
@@ -304,6 +325,16 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(90L, result.getVersionChain().get(1).getApplicationId());
         assertEquals(Boolean.FALSE, result.getVersionChain().get(1).getLatestFlag());
         assertEquals("superseded", result.getVersionChain().get(1).getApprovalStatus());
+        JsonNode detail = JsonUtils.parseTree(JsonUtils.toJsonString(result));
+        assertEquals("359.71472511", detail.path("application").path("amountText").asText());
+        assertEquals("375.46", detail.path("application").path("grossAmount").asText());
+        assertEquals("4.37715606", detail.path("application").path("taxRate").asText());
+        assertEquals("359.71472511", detail.path("application").path("netAmount").asText());
+        JsonNode superseded = detail.path("versionChain").get(1);
+        assertEquals("199.14319172", superseded.path("amountText").asText());
+        assertEquals("207.86", superseded.path("grossAmount").asText());
+        assertEquals("4.37715606", superseded.path("taxRate").asText());
+        assertEquals("199.14319172", superseded.path("netAmount").asText());
         assertEquals(aiResult.getBizType(), result.getAiResult().getBizType());
         assertEquals(aiResult.getBizId(), result.getAiResult().getBizId());
         assertEquals(aiResult.getRiskLevel(), result.getAiResult().getRiskLevel());
@@ -396,6 +427,11 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
                         .applicantDeptId(42L)
                         .status("processing")
                         .processInstanceId("process-3")
+                        .amount(new BigDecimal("125.00"))
+                        .taxRate(new BigDecimal("0.00000001"))
+                        .netAmount(new BigDecimal("124.99999999"))
+                        .budget(new BigDecimal("9999999999999999.99"))
+                        .budgetTaxRate(BigDecimal.ZERO)
                         .build());
         when(bpmProcessInstanceService.getApprovalDetail(eq(userId), any()))
                 .thenReturn(new BpmApprovalDetailRespVO());
@@ -414,6 +450,57 @@ class ProjectApprovalCenterServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("processing", result.getApplication().getApprovalStatus());
         assertEquals(0, result.getVersionChain().size());
         assertEquals(null, result.getAiResult());
+        JsonNode item = JsonUtils.parseTree(JsonUtils.toJsonString(result.getApplication()));
+        assertEquals("124.99999999", item.path("amountText").asText());
+        assertEquals("125.00", item.path("grossAmount").asText());
+        assertEquals("0.00000001", item.path("taxRate").asText());
+        assertEquals("124.99999999", item.path("netAmount").asText());
+        assertEquals("9999999999999999.99", item.path("budget").asText());
+        assertEquals("0", item.path("budgetTaxRate").asText());
+        assertTrue(item.path("netBudget").isMissingNode());
+        assertEquals("9999999999999999.99", item.path("effectiveBudget").asText());
+    }
+
+    @Test
+    void testGetTaskDetail_returnsRawPurchaseBudgetFromBeforeBudgetTaxWasRemoved() {
+        Long userId = 10L;
+        when(projectPlanApprovalMapper.selectByProcessInstanceId("purchase-process"))
+                .thenReturn(ProjectPlanApprovalDO.builder().id(321L).planNo("采购-预算").planType(" PURCHASE ")
+                        .status("processing").processInstanceId("purchase-process")
+                        .budget(new BigDecimal("113.75")).budgetTaxRate(new BigDecimal("13"))
+                        .netBudget(new BigDecimal("100.66371681")).build());
+        when(bpmProcessInstanceService.getApprovalDetail(eq(userId), any())).thenReturn(new BpmApprovalDetailRespVO());
+        when(bpmTaskService.getTaskListByProcessInstanceId("purchase-process", true)).thenReturn(Collections.emptyList());
+
+        ProjectApprovalTaskDetailRespVO result = projectApprovalCenterService.getTaskDetail(userId,
+                "purchase-process", "purchase-task");
+
+        JsonNode application = JsonUtils.parseTree(JsonUtils.toJsonString(result)).path("application");
+        assertEquals("113.75", application.path("budget").asText());
+        assertEquals("113.75", application.path("effectiveBudget").asText());
+        assertTrue(application.path("budgetTaxRate").isMissingNode());
+        assertTrue(application.path("netBudget").isMissingNode());
+    }
+
+    @Test
+    void testGetTaskDetail_returnsRawOutsourcingBudgetAndKeepsHistoricalTax() {
+        Long userId = 10L;
+        when(projectPlanApprovalMapper.selectByProcessInstanceId("outsourcing-process"))
+                .thenReturn(ProjectPlanApprovalDO.builder().id(322L).planNo("外协-预算").planType("outsourcing")
+                        .status("processing").processInstanceId("outsourcing-process")
+                        .budget(new BigDecimal("149.63")).budgetTaxRate(new BigDecimal("13"))
+                        .netBudget(new BigDecimal("100.00000000")).build());
+        when(bpmProcessInstanceService.getApprovalDetail(eq(userId), any())).thenReturn(new BpmApprovalDetailRespVO());
+        when(bpmTaskService.getTaskListByProcessInstanceId("outsourcing-process", true)).thenReturn(Collections.emptyList());
+
+        ProjectApprovalTaskDetailRespVO result = projectApprovalCenterService.getTaskDetail(userId,
+                "outsourcing-process", "outsourcing-task");
+
+        JsonNode application = JsonUtils.parseTree(JsonUtils.toJsonString(result)).path("application");
+        assertEquals("149.63", application.path("budget").asText());
+        assertEquals("149.63", application.path("effectiveBudget").asText());
+        assertEquals("13", application.path("budgetTaxRate").asText());
+        assertEquals("100.00000000", application.path("netBudget").asText());
     }
 
     @Test

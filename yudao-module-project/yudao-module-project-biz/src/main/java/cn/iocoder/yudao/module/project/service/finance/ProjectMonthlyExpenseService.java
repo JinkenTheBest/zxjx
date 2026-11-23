@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.project.controller.admin.finance.monthlyexpense.vo.*;
 import cn.iocoder.yudao.module.project.dal.dataobject.finance.*;
 import cn.iocoder.yudao.module.project.dal.mysql.finance.*;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogCreateReqDTO;
 import cn.iocoder.yudao.module.project.service.operationlog.ProjectOperationLogService;
 import lombok.extern.slf4j.Slf4j;
@@ -41,30 +42,35 @@ public class ProjectMonthlyExpenseService {
             identity(operator,node);requestId(request.getRequestId(),node);
             YearMonth month=month(request.getExpenseMonth(),node);type(request.getExpenseType(),node);
             BigDecimal amount=amount(request.getTotalAmount(),node);
+            BigDecimal rate=ProjectTaxMoney.rate(request.getTaxRate(),node+"失败");
             Map<String,Object> payload=new LinkedHashMap<>();
             payload.put("expenseMonth",month.toString());payload.put("expenseType",request.getExpenseType());
             payload.put("totalAmount",amount.toPlainString());
+            // 税率为零的录入与旧请求等价，可重放既有防重记录。
+            if(rate.signum()>0)putRate(payload,"taxRate",rate);
             lockService.lockMonths(Collections.singletonList(month));
             ProjectMonthlyExpenseCommandDO retry=commandMapper.selectRequest(operator,CREATE,request.getRequestId());
             if(retry!=null)return replay(retry,payload,node);
             ProjectMonthlyExpenseGroupDO group=groupMapper.selectGroup(month.toString(),request.getExpenseType());
             if(group==null) {
                 group=new ProjectMonthlyExpenseGroupDO();group.setExpenseMonth(month.toString());
-                group.setExpenseType(request.getExpenseType());group.setConfirmedTotalAmount(BigDecimal.ZERO.setScale(2));
-                group.setVersion(0L);group.setTotalBasis(BigDecimal.ZERO.setScale(2));
-                group.setProjectAmount(BigDecimal.ZERO.setScale(2));group.setCompanyAmount(BigDecimal.ZERO.setScale(2));
+                group.setExpenseType(request.getExpenseType());group.setConfirmedTotalAmount(BigDecimal.ZERO);
+                group.setVersion(0L);group.setTotalBasis(BigDecimal.ZERO);
+                group.setProjectAmount(BigDecimal.ZERO);group.setCompanyAmount(BigDecimal.ZERO);
                 group.setTenantId(TenantContextHolder.getRequiredTenantId());
                 if(groupMapper.insert(group)!=1 || group.getId()==null)throw invalidParamException(node+"失败：月份类型分组未保存");
             }
             ProjectMonthlyExpenseDO record=new ProjectMonthlyExpenseDO();record.setGroupId(group.getId());
             record.setExpenseMonth(month.toString());record.setExpenseType(request.getExpenseType());
             record.setTotalAmount(amount);record.setStatus("pending");record.setOperatorUserId(operator);
+            record.setTaxRate(rate);record.setNetTotalAmount(ProjectTaxMoney.net(amount,rate));
             record.setTenantId(TenantContextHolder.getRequiredTenantId());
             requireGroup(record,group,node);
             if(expenseMapper.insert(record)!=1 || record.getId()==null)throw invalidParamException(node+"失败：待确认记录未保存");
             Long auditId=audit(record,operator,deptId,CREATE,"新增月度费用",Collections.emptyMap(),snapshot(record,group),node);
             saveCommand(record,operator,CREATE,request.getRequestId(),payload,auditId,node);
-            log.info("月度费用录入完成：记录编号={}，月份={}，类型={}，待确认金额={}，未入账",record.getId(),month,record.getExpenseType(),amount);
+            log.info("月度费用录入完成：记录编号={}，月份={}，类型={}，含税金额={}，待确认有效金额={}，未入账",
+                    record.getId(),month,record.getExpenseType(),amount,effectiveTotal(record,node));
             return record.getId();
         });
     }
@@ -81,6 +87,10 @@ public class ProjectMonthlyExpenseService {
                     Collections.singletonList(month(reference.getExpenseMonth(),node)),Collections.emptyList());
             Map<String,Object> payload=new LinkedHashMap<>();payload.put("id",request.getId().toString());
             payload.put("totalAmount",amount.toPlainString());payload.put("expectedTotalAmount",expected.toPlainString());
+            BigDecimal requestedRate=optionalRate(request.getTaxRate(),node);
+            BigDecimal expectedRate=optionalRate(request.getExpectedTaxRate(),node);
+            putRate(payload,"taxRate",requestedRate);
+            putExpected(payload,expectedRate,request.getExpectedAllocationVersion());
             ProjectMonthlyExpenseCommandDO retry=commandMapper.selectRequest(operator,UPDATE,request.getRequestId());
             if(retry!=null){replay(retry,payload,node);return null;}
             ProjectMonthlyExpenseDO record=expenseMapper.selectCurrent(request.getId());requireRecord(record,node);
@@ -93,13 +103,17 @@ public class ProjectMonthlyExpenseService {
             if(record.getTotalAmount()==null || record.getTotalAmount().compareTo(expected)!=0)
                 throw invalidParamException(node+"失败：金额已被修改，请主动刷新后重新填写");
             ProjectMonthlyExpenseGroupDO group=groupMapper.selectById(record.getGroupId());requireGroup(record,group,node);
+            requireExpectedTaxAndVersion(record,group,expectedRate,request.getExpectedAllocationVersion(),node);
+            BigDecimal rate=ProjectTaxMoney.resolveRate(record.getTaxRate(),requestedRate,node+"失败");
             Map<String,Object> before=snapshot(record,group);
-            record.setTotalAmount(amount);
+            record.setTotalAmount(amount);record.setTaxRate(rate);
+            record.setNetTotalAmount(ProjectTaxMoney.net(amount,rate));
             if(expenseMapper.updateById(record)!=1)throw invalidParamException(node+"失败：费用金额未保存");
             if("confirmed".equals(record.getStatus()))allocationService.apply(group,scope,operator,false);
             Long auditId=audit(record,operator,deptId,UPDATE,"修改月度费用",before,snapshot(record,group),node);
             saveCommand(record,operator,UPDATE,request.getRequestId(),payload,auditId,node);
-            log.info("月度费用修改完成：记录编号={}，原金额={}，新金额={}，状态={}",record.getId(),expected,amount,record.getStatus());
+            log.info("月度费用修改完成：记录编号={}，原含税金额={}，新含税金额={}，新有效金额={}，状态={}",
+                    record.getId(),expected,amount,effectiveTotal(record,node),record.getStatus());
             return null;
         });
     }
@@ -116,6 +130,8 @@ public class ProjectMonthlyExpenseService {
                     Collections.singletonList(month(reference.getExpenseMonth(),node)),Collections.emptyList());
             Map<String,Object> payload=new LinkedHashMap<>();payload.put("id",request.getId().toString());
             payload.put("expectedTotalAmount",expected.toPlainString());
+            BigDecimal expectedRate=optionalRate(request.getExpectedTaxRate(),node);
+            putExpected(payload,expectedRate,request.getExpectedAllocationVersion());
             ProjectMonthlyExpenseCommandDO retry=commandMapper.selectRequest(operator,CONFIRM,request.getRequestId());
             if(retry!=null){replay(retry,payload,node);return null;}
             ProjectMonthlyExpenseDO record=expenseMapper.selectCurrent(request.getId());requireRecord(record,node);
@@ -127,15 +143,34 @@ public class ProjectMonthlyExpenseService {
             if(record.getTotalAmount()==null || record.getTotalAmount().compareTo(expected)!=0)
                 throw invalidParamException(node+"失败：金额已被修改，请主动刷新后重新填写");
             ProjectMonthlyExpenseGroupDO group=groupMapper.selectById(record.getGroupId());requireGroup(record,group,node);
+            requireExpectedTaxAndVersion(record,group,expectedRate,request.getExpectedAllocationVersion(),node);
             Map<String,Object> before=snapshot(record,group);
             record.setStatus("confirmed");record.setConfirmUserId(operator);record.setConfirmTime(LocalDateTime.now());
             if(expenseMapper.updateById(record)!=1)throw invalidParamException(node+"失败：确认状态未保存");
             allocationService.apply(group,scope,operator,false);
             Long auditId=audit(record,operator,deptId,CONFIRM,"确认月度费用",before,snapshot(record,group),node);
             saveCommand(record,operator,CONFIRM,request.getRequestId(),payload,auditId,node);
-            log.info("月度费用确认完成：记录编号={}，确认金额={}，分摊版本={}",record.getId(),expected,group.getVersion());
+            log.info("月度费用确认完成：记录编号={}，含税金额={}，确认有效金额={}，分摊版本={}",
+                    record.getId(),expected,effectiveTotal(record,node),group.getVersion());
             return null;
         });
+    }
+    private static BigDecimal optionalRate(BigDecimal value,String node) {
+        return value==null?null:ProjectTaxMoney.rate(value,node+"失败");
+    }
+    private static void putRate(Map<String,Object> payload,String key,BigDecimal rate) {
+        if(rate!=null)payload.put(key,rate.stripTrailingZeros().toPlainString());
+    }
+    private static void putExpected(Map<String,Object> payload,BigDecimal rate,String version) {
+        putRate(payload,"expectedTaxRate",rate);
+        if(version!=null)payload.put("expectedAllocationVersion",version);
+    }
+    private static void requireExpectedTaxAndVersion(ProjectMonthlyExpenseDO record,ProjectMonthlyExpenseGroupDO group,
+            BigDecimal rate,String version,String node) {
+        if(rate!=null && rate.compareTo(ProjectTaxMoney.rate(record.getTaxRate(),node+"失败"))!=0)
+            throw invalidParamException(node+"失败：税率已变化，请刷新后重新核对");
+        if(version!=null && !version.equals(group.getVersion().toString()))
+            throw invalidParamException(node+"失败：月度分摊版本已变化，请刷新后重新核对");
     }
     private Long replay(ProjectMonthlyExpenseCommandDO command,Map<String,Object> payload,String node) {
         if(!Objects.equals(command.getTenantId(),TenantContextHolder.getRequiredTenantId())

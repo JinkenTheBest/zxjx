@@ -104,6 +104,8 @@ class ProjectOutsourcingOrderServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private ProjectOutsourcingPlanGateService planGateService;
     @Mock
+    private ProjectOutsourcingProjectProductService projectProductService;
+    @Mock
     private ProjectOutsourcingStatePolicy statePolicy;
     @Spy
     private ProjectOutsourcingOrderPolicy orderPolicy = new ProjectOutsourcingOrderPolicy();
@@ -111,6 +113,53 @@ class ProjectOutsourcingOrderServiceImplTest extends BaseMockitoUnitTest {
     private ProjectOutsourcingRequestHasher requestHasher;
     @Mock
     private ProjectOperationLogService operationLogService;
+
+    @Test
+    void repairDraftRetainsLineIdentityAndRejectsChangingItsSavedTaxRate() {
+        ProjectOutsourcingOrderDO current = draftOrder();
+        current.setOrderType("REPAIR");
+        current.setVirtualFlow(true);
+        current.setProductUnitSnapshot("台");
+        ProjectOutsourcingOrderItemDO savedInput = ProjectOutsourcingOrderItemDO.builder()
+                .id(301L).itemRole("INPUT").taxRate(new BigDecimal("13.00000000")).build();
+        ProjectOutsourcingOrderItemDO savedOutput = ProjectOutsourcingOrderItemDO.builder()
+                .id(302L).itemRole("OUTPUT").taxRate(BigDecimal.ZERO).returnOfItemId(301L).build();
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(current);
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(current);
+        when(vendorMapper.selectByIdForUpdate(VENDOR_ID)).thenReturn(activeVendor(VENDOR_ID, "V", "维修商"));
+        when(itemMapper.selectListByOrderIdForUpdate(ORDER_ID)).thenReturn(Arrays.asList(savedInput, savedOutput));
+        when(orderMapper.updateById(any(ProjectOutsourcingOrderDO.class))).thenReturn(1);
+        when(itemMapper.updateById(any(ProjectOutsourcingOrderItemDO.class))).thenReturn(1);
+
+        ProjectOutsourcingOrderSaveDTO request = saveRequest();
+        request.setId(ORDER_ID);
+        request.setOrderType("REPAIR");
+        ProjectOutsourcingOrderItemDTO input = request.getItems().get(0);
+        input.setId(301L);
+        input.setMaterialId(null);
+        input.setSettlementBasis("REPAIRED_RETURN");
+        input.setTaxIncludedUnitPrice(new BigDecimal("113"));
+        input.setTaxRate(null);
+        ProjectOutsourcingOrderItemDTO output = request.getItems().get(1);
+        output.setId(302L);
+        output.setReturnOfItemId(301L);
+        output.setMaterialId(null);
+        output.setSettlementBasis("FIXED");
+        output.setPlannedQuantity(input.getPlannedQuantity());
+        output.setTaxRate(BigDecimal.ZERO);
+        service.updateOrder(request, OPERATOR_ID);
+
+        Map<Long, ProjectOutsourcingOrderItemDO> written = capturedUpdatedItems(2);
+        assertEquals(new BigDecimal("100.00000000"), written.get(301L).getNetUnitPrice());
+        assertEquals(savedInput.getTaxRate(), written.get(301L).getTaxRate());
+        assertEquals(301L, written.get(302L).getReturnOfItemId());
+        verify(itemMapper, never()).insert(any(ProjectOutsourcingOrderItemDO.class));
+
+        input.setTaxRate(BigDecimal.ZERO);
+        ServiceException failure = assertThrows(ServiceException.class, () -> service.updateOrder(request, OPERATOR_ID));
+        assertTrue(failure.getMessage().contains("已保存的正税率不可修改"));
+        verify(itemMapper, times(2)).updateById(any(ProjectOutsourcingOrderItemDO.class));
+    }
 
     @Test
     void testCreateOrder_derivesDraftIdentityAndLocksTargetPlanThenVendor() {

@@ -40,10 +40,9 @@ public class ProjectOutsourcingOrderItemReqVO {
     @Digits(integer = 14, fraction = 2, message = "Tax-included unit price format is invalid")
     private BigDecimal taxIncludedUnitPrice;
 
-    @NotNull(message = "Tax rate cannot be empty")
-    @DecimalMin(value = "0", message = "Tax rate cannot be negative")
-    @DecimalMax(value = "100", message = "Tax rate cannot exceed 100")
-    @Digits(integer = 3, fraction = 4, message = "Tax rate format is invalid")
+    @DecimalMin(value = "0", message = "外协维修订单参考税率不能为负数")
+    @DecimalMax(value = "100", message = "外协维修订单参考税率不能超过100%")
+    @Digits(integer = 3, fraction = 8, message = "外协维修订单参考税率最多8位小数")
     private BigDecimal taxRate;
 
 }

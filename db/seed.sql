@@ -2674,7 +2674,6 @@ JOIN (
   UNION ALL SELECT 'project_outsourcing_vendor_create', 'base', 'contact_name', 'input', '联系人', '请输入联系人', 0, 0, 40
   UNION ALL SELECT 'project_outsourcing_vendor_create', 'base', 'contact_phone', 'input', '联系电话', '请输入联系电话', 0, 0, 50
   UNION ALL SELECT 'project_outsourcing_vendor_create', 'base', 'tax_number', 'input', '纳税人识别号', '请输入纳税人识别号', 0, 0, 60
-  UNION ALL SELECT 'project_outsourcing_vendor_create', 'base', 'default_tax_rate', 'number-input', '默认税率', '请输入默认税率', 1, 0, 70
   UNION ALL SELECT 'project_outsourcing_vendor_create', 'base', 'remark', 'textarea', '备注', '请输入备注', 0, 0, 80
   UNION ALL SELECT 'project_outsourcing_order_create', 'base', 'order_no', 'input', '外协单号', '请输入外协单号', 1, 0, 10
   UNION ALL SELECT 'project_outsourcing_order_create', 'base', 'project_id', 'project-select', '项目', '请选择项目', 1, 0, 20
@@ -2738,7 +2737,6 @@ JOIN (
   UNION ALL SELECT 'project_outsourcing_vendor_list', 'status', '状态', 100, NULL, 'center', 1, 30
   UNION ALL SELECT 'project_outsourcing_vendor_list', 'contact_name', '联系人', 120, NULL, 'left', 0, 40
   UNION ALL SELECT 'project_outsourcing_vendor_list', 'contact_phone', '联系电话', 150, NULL, 'left', 0, 50
-  UNION ALL SELECT 'project_outsourcing_vendor_list', 'default_tax_rate', '默认税率', 110, NULL, 'right', 1, 60
   UNION ALL SELECT 'project_outsourcing_order_list', 'order_no', '外协单号', 160, 'left', 'left', 1, 10
   UNION ALL SELECT 'project_outsourcing_order_list', 'project_id', '项目', 160, NULL, 'right', 0, 20
   UNION ALL SELECT 'project_outsourcing_order_list', 'vendor_name_snapshot', '外协供应商', 200, NULL, 'left', 1, 30

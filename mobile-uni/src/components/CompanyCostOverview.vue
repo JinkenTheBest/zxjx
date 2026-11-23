@@ -6,6 +6,7 @@ import { decidePermission } from '@/platform/permissions'
 import { authState } from '@/stores/auth'
 import { navigateTo } from '@/platform/navigation'
 import { eventValue, formatDate, formatNumber } from '@/domain/businessDisplay'
+import { effectiveAmount, formatTaxTotal } from '@/domain/taxAmount'
 import BusinessDatePicker from './BusinessDatePicker.vue'
 import BusinessPicker from './BusinessPicker.vue'
 const sourceOptions = [{ label: '全部来源', value: '' }, { label: '手工登记', value: 'MANUAL' }, { label: '公司领料', value: 'MATERIAL_REQUISITION' }, { label: '月度费用转入', value: 'MONTHLY_EXPENSE' }]
@@ -50,13 +51,13 @@ defineExpose({ refresh: load })
     <view v-if="error" class="error">{{ error }}<button @click="load">重新加载</button></view>
     <text v-else-if="loading" class="note">正在读取公司支出…</text>
     <template v-else-if="summary">
-      <text class="note">公司成本合计 · {{ appliedRange }}</text><view class="total">{{ formatNumber(summary.totalAmount) }} <text>元 · {{ summary.totalCount }} 笔</text></view>
+      <text class="note">公司成本合计 · {{ appliedRange }}</text><view class="total">{{ formatTaxTotal(summary.totalAmount) }} <text>元 · {{ summary.totalCount }} 笔</text></view>
       <text class="subtitle">支出分类</text>
       <view class="categories">
-      <view v-for="item in summary.categories" :key="item.costType" class="category"><text>{{ companyCostCategoryLabel(item.costType) }}</text><view><text>{{ formatNumber(item.totalAmount) }} 元</text><text class="note">{{ item.totalCount }} 笔</text></view></view>
+      <view v-for="item in summary.categories" :key="item.costType" class="category"><text>{{ companyCostCategoryLabel(item.costType) }}</text><view><text>{{ formatTaxTotal(item.totalAmount) }} 元</text><text class="note">{{ item.totalCount }} 笔</text></view></view>
       </view>
       <text v-if="!summary.categories.length" class="note">当前范围暂无公司支出。</text>
-      <template v-if="!compact"><text class="subtitle">支出明细</text><view v-for="row in rows" :key="row.id" class="record" @click="open(row.id)"><view class="heading"><text>{{ companyCostCategoryLabel(row.costType) }}</text><text>{{ formatNumber(row.amount) }} 元</text></view><text class="note">{{ formatDate(row.occurDate) }} · {{ companyCostSourceLabel(row.sourceType) }}</text><text class="note">{{ row.purpose || '未填写用途' }}</text><text class="detail-link">查看详情 ›</text></view><view class="pages"><button :disabled="page <= 1 || loading" @click="page--; load()">上一页</button><text>第 {{ page }} 页</text><button :disabled="page * 10 >= total || loading" @click="page++; load()">下一页</button></view></template>
+      <template v-if="!compact"><text class="subtitle">支出明细</text><view v-for="row in rows" :key="row.id" class="record" @click="open(row.id)"><view class="heading"><text>{{ companyCostCategoryLabel(row.costType) }}</text><text>{{ formatNumber(effectiveAmount(row.amount, row.netAmount)) }} 元</text></view><text class="note">{{ formatDate(row.occurDate) }} · {{ companyCostSourceLabel(row.sourceType) }}</text><text class="note">{{ row.purpose || '未填写用途' }}</text><text class="detail-link">查看详情 ›</text></view><view class="pages"><button :disabled="page <= 1 || loading" @click="page--; load()">上一页</button><text>第 {{ page }} 页</text><button :disabled="page * 10 >= total || loading" @click="page++; load()">下一页</button></view></template>
     </template>
   </view>
 </template>
@@ -66,4 +67,5 @@ defineExpose({ refresh: load })
 .company-filters>view{min-width:0}.company-filters button{width:100%;min-width:0;white-space:nowrap}.company-filters .date{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:#fff}
 
 .compact{border:1rpx solid var(--zx-color-border);border-left:5rpx solid #c99228;background:linear-gradient(120deg,#fffaf0,#fff 60%)}.compact .total{margin:12rpx 0 20rpx;font-size:40rpx}.compact .subtitle{margin:0 0 16rpx;font-size:23rpx;color:var(--zx-color-muted);font-weight:400}.compact .categories{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18rpx 24rpx;border-top:1rpx solid var(--zx-color-border);padding-top:20rpx}.compact .category{display:block;min-width:0;padding:0;border:0;font-size:23rpx;overflow-wrap:anywhere}.compact .category>text{color:var(--zx-color-muted)}.compact .category>view{display:flex;align-items:baseline;flex-wrap:wrap;gap:8rpx;margin-top:6rpx;text-align:left}.compact .category>view>text:first-child{font-weight:600;font-variant-numeric:tabular-nums}.compact .category .note{margin:0;font-size:20rpx}
+.record .heading>text:last-child,.category>view{min-width:0;text-align:right;overflow-wrap:anywhere}
 </style>

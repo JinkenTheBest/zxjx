@@ -21,7 +21,7 @@ public interface ProjectOutsourcingReconciliationMapper extends BaseMapperX<Proj
 
     String COLUMNS = "id, reconciliation_no, order_id, project_id, status, active_slot, "
             + "service_gross_amount, service_net_amount, service_tax_amount, company_loss_cost, "
-            + "vendor_loss_deduction, adjustment_amount, payable_amount, final_payable_amount, "
+            + "vendor_loss_deduction, adjustment_amount, payable_amount, final_payable_amount, final_tax_rate, final_net_payable_amount, "
             + "receipt_snapshot_json, request_id, confirmed_by, "
             + "confirmed_at, reverse_request_id, reversed_by, reversed_at, reverse_reason, remark, "
             + "creator, create_time, updater, update_time, deleted, tenant_id";

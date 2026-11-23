@@ -17,6 +17,7 @@ public class ProjectFreightCreateReqVO {
     public static class Allocation {
         private Long projectId;
         private BigDecimal allocatedAmount;
+        private BigDecimal taxRate;
     }
 }
 

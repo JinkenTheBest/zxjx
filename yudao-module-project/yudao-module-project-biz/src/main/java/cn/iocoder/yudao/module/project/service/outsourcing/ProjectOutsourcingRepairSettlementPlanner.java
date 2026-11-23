@@ -22,6 +22,7 @@ public class ProjectOutsourcingRepairSettlementPlanner {
 
     public Plan prepare(ProjectOutsourcingReconciliationDO document, List<ProjectOutsourcingOrderItemDO> items,
                         Map<Long, BigDecimal> issued, Map<Long, BigDecimal> receiptQuantities, String adjustmentReason) {
+        boolean finalSettlement = document.getFinalPayableAmount() != null;
         Map<Long, BigDecimal> returned = ProjectOutsourcingRepairQuantityPolicy.confirmedByInput(items, receiptQuantities);
         Map<Long, ProjectOutsourcingOrderItemDO> outputs = new HashMap<>();
         for (ProjectOutsourcingOrderItemDO item : items) {
@@ -30,6 +31,7 @@ public class ProjectOutsourcingRepairSettlementPlanner {
         List<ProjectOutsourcingReconciliationChargeDO> charges = new ArrayList<>();
         List<ProjectOutsourcingSettlementCalculator.MoneyLine> moneyLines = new ArrayList<>();
         List<ProjectOutsourcingReconciliationCancelSnapshotDO> snapshots = new ArrayList<>();
+        boolean preciseReference = false;
         for (ProjectOutsourcingOrderItemDO input : items) {
             if (!"INPUT".equals(input.getItemRole())) continue;
             BigDecimal sent = issued.getOrDefault(input.getId(), BigDecimal.ZERO);
@@ -41,8 +43,11 @@ public class ProjectOutsourcingRepairSettlementPlanner {
             if (output == null) throw invalidParamException("外协维修对账失败：缺少产品返回配对");
             BigDecimal good = receiptQuantities.getOrDefault(output.getId(), BigDecimal.ZERO);
             if (good.signum() > 0) {
-                ProjectOutsourcingSettlementCalculator.MoneyLine money = calculator.calculateServiceLine(
-                        good, input.getTaxIncludedUnitPrice(), input.getTaxRate());
+                boolean hasTaxSnapshot = finalSettlement && input.getNetUnitPrice() != null;
+                preciseReference |= hasTaxSnapshot;
+                ProjectOutsourcingSettlementCalculator.MoneyLine money = hasTaxSnapshot
+                        ? calculator.calculateReferenceServiceLine(good, input.getTaxIncludedUnitPrice(), input.getTaxRate())
+                        : calculator.calculateServiceLine(good, input.getTaxIncludedUnitPrice(), input.getTaxRate());
                 charges.add(ProjectOutsourcingReconciliationChargeDO.builder().reconciliationId(document.getId())
                         .chargeType("SERVICE_FEE").orderItemId(input.getId()).settlementBasis("REPAIRED_RETURN")
                         .quantity(good).taxIncludedUnitPrice(input.getTaxIncludedUnitPrice()).taxRate(input.getTaxRate())
@@ -61,14 +66,15 @@ public class ProjectOutsourcingRepairSettlementPlanner {
                     .taxAmount(BigDecimal.ZERO).remark(adjustmentReason).build());
         }
         ProjectOutsourcingSettlementCalculator.Summary summary =
-                calculator.summarize(moneyLines, BigDecimal.ZERO, BigDecimal.ZERO, adjustment);
+                calculator.summarize(moneyLines, BigDecimal.ZERO, BigDecimal.ZERO, adjustment, preciseReference);
         BigDecimal finalPayableAmount = document.getFinalPayableAmount();
         if (finalPayableAmount != null) {
             summary = new ProjectOutsourcingSettlementCalculator.Summary(summary.getServiceGrossAmount(),
                     summary.getServiceNetAmount(), summary.getServiceTaxAmount(), summary.getCompanyLossCost(),
-                    summary.getVendorLossDeduction(), summary.getAdjustmentAmount(), finalPayableAmount);
+                    summary.getVendorLossDeduction(), summary.getAdjustmentAmount(), document.getEffectivePayableAmount());
         }
-        return new Plan(charges, snapshots, summary, finalPayableAmount);
+        return new Plan(charges, snapshots, summary, finalPayableAmount, document.getFinalTaxRate(),
+                document.getFinalNetPayableAmount());
     }
 
     private void addCancellation(List<ProjectOutsourcingReconciliationCancelSnapshotDO> snapshots, Long id,
@@ -85,5 +91,7 @@ public class ProjectOutsourcingRepairSettlementPlanner {
         private final List<ProjectOutsourcingReconciliationCancelSnapshotDO> cancelSnapshots;
         private final ProjectOutsourcingSettlementCalculator.Summary summary;
         private final BigDecimal finalPayableAmount;
+        private final BigDecimal finalTaxRate;
+        private final BigDecimal finalNetPayableAmount;
     }
 }

@@ -42,6 +42,7 @@ import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectAcceptanceRecord
 import cn.iocoder.yudao.module.project.dal.mysql.quality.ProjectReworkRecordMapper;
 import cn.iocoder.yudao.module.project.dal.mysql.report.ProjectWorkReportMapper;
 import cn.iocoder.yudao.module.project.enums.ProjectApprovalStatusEnum;
+import cn.iocoder.yudao.module.project.enums.ProjectMainStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectProcessStatusEnum;
 import cn.iocoder.yudao.module.project.enums.ProjectWorkReportStatusEnum;
 import cn.iocoder.yudao.module.project.service.approval.ProjectApprovalCenterService;
@@ -126,7 +127,7 @@ public class ProjectDashboardServiceImpl implements ProjectDashboardService {
         List<ProjectProcessTaskDO> processTasks = ProjectDashboardCommon.emptyIfNull(
                 projectProcessTaskMapper.selectListForDashboardSummary());
 
-        BigDecimal totalContractAmount = projectAssembler.sumProjectAmount(projects, ProjectBaseDO::getContractAmount);
+        BigDecimal totalContractAmount = projectAssembler.sumProjectAmount(projects, ProjectBaseDO::getEffectiveContractAmount);
         BigDecimal totalCostAmount = projectAssembler.sumProjectAmount(projects, ProjectBaseDO::getTotalCostAmount);
         BigDecimal totalProfitAmount = ProjectProfitCalculator.amount(totalContractAmount, totalCostAmount);
 
@@ -135,7 +136,7 @@ public class ProjectDashboardServiceImpl implements ProjectDashboardService {
                 .setInProgressProjectCount(projectAssembler.countProjectsByStatus(projects,
                         ProjectProcessStatusEnum.IN_PROGRESS.getStatus()))
                 .setFinishedProjectCount(projectAssembler.countProjectsByStatus(projects,
-                        ProjectProcessStatusEnum.FINISHED.getStatus()))
+                        ProjectMainStatusEnum.COMPLETED.getStatus()))
                 .setOverdueProjectCount(projectAssembler.countOverdueProjects(projects, today))
                 .setProcessTaskCount((long) processTasks.size())
                 .setInProgressProcessTaskCount(projectAssembler.countProcessTasksByStatus(processTasks,
@@ -224,6 +225,13 @@ public class ProjectDashboardServiceImpl implements ProjectDashboardService {
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, rollbackFor = Exception.class)
     public ProjectDashboardMaterialRespVO getMaterial(LocalDate start, LocalDate endExclusive) {
+        return getMaterial(start, endExclusive, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, rollbackFor = Exception.class)
+    public ProjectDashboardMaterialRespVO getMaterial(LocalDate start, LocalDate endExclusive,
+            java.util.function.BiPredicate<ProjectBaseDO, ProjectMaterialDO> filter) {
         List<ProjectMaterialRequisitionDO> requisitions = ProjectDashboardCommon.emptyIfNull(
                 projectMaterialRequisitionMapper.selectListForDashboardMaterial(
                         ProjectApprovalStatusEnum.CONFIRMED.getStatus()));
@@ -247,6 +255,10 @@ public class ProjectDashboardServiceImpl implements ProjectDashboardService {
                 materialAssembler.collectProjectIds(items, requisitionMap),
                 projectBaseMapper::selectListForDashboardMaterialProjects);
         Map<Long, ProjectMaterialDO> materialMap = selectMaterialMap(materialAssembler.collectMaterialIds(items));
+        items = materialAssembler.filterItems(items, requisitionMap, projectMap, materialMap, filter);
+        if (filter != null) {
+            requisitions = materialAssembler.filterRequisitions(requisitions, items);
+        }
         return materialAssembler.buildMaterial(requisitions, items, requisitionMap, projectMap, materialMap);
     }
 

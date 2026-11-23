@@ -1,5 +1,6 @@
 <script lang="ts" setup>
-import { formatDecimalDisplay, formatQuantityDisplay } from '@/utils/numberDisplay'
+import { formatQuantityDisplay } from '@/utils/numberDisplay'
+import { formatGroupedTaxMoneyTotal, formatTaxMoneyPercent } from '../shared/taxMoney'
 import type {
   CostStructureResult,
   DashboardSummary,
@@ -19,7 +20,6 @@ import CompanyCostOverview from '../companyCost/CompanyCostOverview.vue'
 const companyOverview = ref<InstanceType<typeof CompanyCostOverview>>()
 import { createCostOptions, createStatusOptions } from './chartOptions'
 import {
-  formatMoney,
   formatPercent,
   getStatusLabel,
   getWarningLabel,
@@ -74,29 +74,28 @@ const metrics = computed(() => [
   },
   {
     label: '项目金额合计',
-    value: `¥${formatMoney(summary.value?.totalContractAmount)}`,
+    value: `¥${formatGroupedTaxMoneyTotal(summary.value?.totalContractAmount)}`,
     note: '当前可见项目合计',
     icon: 'ep:document',
     tone: 'gold' as const
   },
   {
     label: '整体毛利率',
-    value: summary.value?.averageProfitRate == null || summary.value.averageProfitRate === ''
-      ? '—' : formatPercent(summary.value.averageProfitRate, true),
+    value: formatTaxMoneyPercent(summary.value?.averageProfitRate),
     note: '项目利润合计除以项目金额合计',
     icon: 'ep:trend-charts',
     tone: 'green' as const
   },
   {
     label: '项目成本',
-    value: `¥${formatMoney(summary.value?.totalCostAmount)}`,
+    value: `¥${formatGroupedTaxMoneyTotal(summary.value?.totalCostAmount)}`,
     note: '当前可见项目合计 · 不含公司成本',
     icon: 'ep:coin',
     tone: 'red' as const
   },
   {
     label: '项目利润',
-    value: `¥${formatMoney(summary.value?.totalProfitAmount)}`,
+    value: `¥${formatGroupedTaxMoneyTotal(summary.value?.totalProfitAmount)}`,
     note: '项目金额减项目总成本',
     icon: 'ep:money',
     tone: 'blue' as const
@@ -251,7 +250,7 @@ onMounted(loadDashboard)
       >
         <template #extra>
           <div class="panel-summary">
-            <strong>¥{{ formatMoney(cost?.totalCostAmount) }}</strong>
+            <strong>¥{{ formatGroupedTaxMoneyTotal(cost?.totalCostAmount) }}</strong>
             <span>{{ toNumber(cost?.ledgerCount) }} 笔成本记录</span>
           </div>
         </template>

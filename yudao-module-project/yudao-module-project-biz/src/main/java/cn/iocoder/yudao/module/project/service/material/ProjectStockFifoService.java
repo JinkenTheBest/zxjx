@@ -59,7 +59,9 @@ public class ProjectStockFifoService {
                     ledgers.stream().filter(row -> line.getBizItemId().equals(row.getBizItemId())).collect(Collectors.toList())));
         }
         BigDecimal total = totalAmount(lines);
-        return ProjectStockFifoResultDTO.builder().lines(lines).totalAmount(total).bookingAmount(total == null ? null : total.setScale(2, RoundingMode.HALF_UP)).build();
+        boolean legacy = consumptions.stream().allMatch(row -> row.getTaxRate() == null);
+        return ProjectStockFifoResultDTO.builder().lines(lines).totalAmount(total)
+                .bookingAmount(total == null ? null : total.setScale(legacy ? 2 : 8, RoundingMode.HALF_UP)).build();
     }
 
     /** 在consume/requireConsumed完整核验后读取真实流水日期，不使用当前调用时间。 */
@@ -146,7 +148,7 @@ public class ProjectStockFifoService {
             log.info("批次FIFO出库完成：业务类型={}，单据={}，行数={}，完整金额={}",
                     request.getBizType(), request.getBizId(), lines.size(), total);
             return ProjectStockFifoResultDTO.builder().lines(lines).totalAmount(total)
-                    .bookingAmount(total == null ? null : total.setScale(2, RoundingMode.HALF_UP)).build();
+                    .bookingAmount(total == null ? null : total.setScale(8, RoundingMode.HALF_UP)).build();
         } catch (ServiceException ex) {
             log.warn("批次FIFO出库失败：{}", ex.getMessage());
             if (ex.getMessage() != null && ex.getMessage().startsWith("批次FIFO出库失败：")) throw ex;
@@ -185,11 +187,17 @@ public class ProjectStockFifoService {
             require((unknown || batch.getEffectiveUnitPrice() != null && batch.getEffectiveUnitPrice().signum() >= 0)
                     && batch.getPriceVersion() != null && batch.getPriceVersion() >= 0, "批次未定价或价格版本异常，材料领料必须先有价");
             BigDecimal qty = needed.min(batch.getRemainingQty());
-            BigDecimal amount = unknown ? null : qty.multiply(batch.getEffectiveUnitPrice());
+            BigDecimal gross = batch.getEffectiveGrossUnitPrice() == null ? batch.getEffectiveUnitPrice() : batch.getEffectiveGrossUnitPrice();
+            BigDecimal net = batch.getEffectiveNetUnitPrice();
+            BigDecimal rate = unknown ? null : batch.getEffectiveTaxRate() == null ? BigDecimal.ZERO : batch.getEffectiveTaxRate();
+            require(unknown || decimalEquals(batch.getEffectiveUnitPrice(), net == null ? gross : net), "批次有效单价与版本价税不一致");
+            BigDecimal amount = gross == null ? null : qty.multiply(gross);
+            BigDecimal netAmount = net == null ? null : qty.multiply(net);
             String key = key(request, line.getBizItemId(), index++);
             stockBalanceService.decreaseStock(ProjectStockAdjustReqDTO.builder().materialId(line.getMaterialId())
                     .projectId(request.getProjectId()).warehouseCode(warehouse.getCode()).warehouseName(warehouse.getName())
-                    .unit(material.getUnit()).qty(qty).unitPrice(batch.getEffectiveUnitPrice()).amount(amount)
+                    .unit(material.getUnit()).qty(qty).unitPrice(gross).amount(amount)
+                    .taxRate(rate).netUnitPrice(net).netAmount(netAmount)
                     .bizType(request.getBizType()).bizNo(request.getBizNo()).bizId(request.getBizId()).bizItemId(line.getBizItemId())
                     .operatorUserId(request.getOperatorUserId()).idempotencyKey(key).build());
             ProjectStockLedgerDO ledger = findWrittenLedger(firstApproval ? fifoMapper.readWrittenLedger(tenant, key) : ledgers(tenant, request, line), key);
@@ -199,13 +207,16 @@ public class ProjectStockFifoService {
                 ledgers.add(ledger);
             }
             require(decimalEquals(qty.negate(), ledger.getChangeQty()) && nullableDecimalEquals(amount, ledger.getAmount())
-                    && nullableDecimalEquals(batch.getEffectiveUnitPrice(), ledger.getUnitPrice()), "库存流水记录精度不足，已取消操作");
+                    && nullableDecimalEquals(gross, ledger.getUnitPrice()) && nullableDecimalEquals(rate, ledger.getTaxRate())
+                    && nullableDecimalEquals(net, ledger.getNetUnitPrice()) && nullableDecimalEquals(netAmount, ledger.getNetAmount()),
+                    "库存流水记录精度不足，已取消操作");
             require(fifoMapper.decreaseBatch(tenant, batch.getId(), qty, request.getOperatorUserId().toString()) == 1,
                     "批次扣减记录异常，已取消操作");
             ProjectStockBatchConsumptionDO consumption = ProjectStockBatchConsumptionDO.builder()
                     .batchId(batch.getId()).stockLedgerId(ledger.getId()).bizType(request.getBizType())
                     .bizId(request.getBizId()).bizItemId(line.getBizItemId()).qty(qty)
-                    .unitPrice(batch.getEffectiveUnitPrice()).amount(amount).priceVersion(batch.getPriceVersion()).build();
+                    .unitPrice(gross).amount(amount).taxRate(rate).netUnitPrice(net).netAmount(netAmount)
+                    .priceVersion(batch.getPriceVersion()).build();
             consumption.setTenantId(tenant);
             consumption.setCreator(request.getOperatorUserId().toString());
             consumption.setCreateTime(LocalDateTime.now());

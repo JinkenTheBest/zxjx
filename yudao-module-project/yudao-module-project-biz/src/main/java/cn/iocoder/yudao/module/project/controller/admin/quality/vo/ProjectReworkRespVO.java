@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.project.controller.admin.quality.vo;
 
+import cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -78,8 +80,17 @@ public class ProjectReworkRespVO implements cn.iocoder.yudao.module.project.cont
     private String pendingReinspectionApplicationStatus;
 
     @Schema(description = "返修成本金额", example = "88.50")
-    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+    @JsonSerialize(using = PurchasePriceSerializer.class)
     private BigDecimal costAmount;
+
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal originalCostAmount;
+
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal taxRate;
+
+    @JsonSerialize(using = PurchasePriceSerializer.class)
+    private BigDecimal netCostAmount;
 
     @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate feeDate;

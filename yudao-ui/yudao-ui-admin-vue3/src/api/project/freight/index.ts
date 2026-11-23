@@ -5,12 +5,16 @@ export interface FreightAllocation {
   projectCode?: string
   projectName?: string
   allocatedAmount: string
+  taxRate?: string | null
+  netAllocatedAmount?: string | null
+  effectiveAllocatedAmount?: string | null
 }
 export interface FreightVO {
   id: string | number
   occurDate: string
   direction: string
   totalAmount: string
+  effectiveTotalAmount?: string | null
   attachmentUrls: string[]
   allocations: FreightAllocation[]
   operatorUserId: string | number
@@ -23,7 +27,7 @@ export interface FreightCreate {
   direction: string
   totalAmount: string
   attachmentUrls: string[]
-  allocations: FreightAllocation[]
+  allocations: Pick<FreightAllocation, 'projectId' | 'allocatedAmount' | 'taxRate'>[]
 }
 export const FreightApi = {
   create: (data: FreightCreate): Promise<string | number> => request.post({ url: '/project/freight/create', data }),

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.service.outsourcing.policy;
 
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingOrderDO;
@@ -52,6 +53,9 @@ public class ProjectOutsourcingReconciliationPolicy {
         request.setLosses(emptyLosses(request.getLosses()));
         request.setAdjustmentAmount(normalizeAdjustment(request.getAdjustmentAmount()));
         request.setFinalPayableAmount(normalizeFinalPayable(request.getFinalPayableAmount(), request.getAdjustmentAmount()));
+        if (request.getFinalTaxRate() != null) {
+            request.setFinalTaxRate(ProjectTaxMoney.rate(request.getFinalTaxRate(), "外协对账最终应付"));
+        }
         request.setAdjustmentReason(normalizeAdjustmentReason(request.getAdjustmentAmount(),
                 request.getAdjustmentReason()));
     }
@@ -67,6 +71,9 @@ public class ProjectOutsourcingReconciliationPolicy {
         request.setLosses(emptyLosses(request.getLosses()));
         request.setAdjustmentAmount(normalizeAdjustment(request.getAdjustmentAmount()));
         request.setFinalPayableAmount(normalizeFinalPayable(request.getFinalPayableAmount(), request.getAdjustmentAmount()));
+        if (request.getFinalTaxRate() != null) {
+            request.setFinalTaxRate(ProjectTaxMoney.rate(request.getFinalTaxRate(), "外协对账最终应付"));
+        }
         request.setAdjustmentReason(normalizeAdjustmentReason(request.getAdjustmentAmount(),
                 request.getAdjustmentReason()));
     }
@@ -109,6 +116,15 @@ public class ProjectOutsourcingReconciliationPolicy {
         if (!DRAFTABLE_ORDER_STATUSES.contains(order.getStatus())) {
             throw exception(OUTSOURCING_ORDER_STATUS_INVALID);
         }
+    }
+
+    public BigDecimal resolveFinalTaxRate(ProjectOutsourcingReconciliationDO draft, BigDecimal requestedRate) {
+        BigDecimal storedRate = draft == null ? null : draft.getFinalTaxRate();
+        BigDecimal rate = ProjectTaxMoney.resolveRate(storedRate, requestedRate, "外协对账最终应付");
+        if (draft != null && draft.getFinalPayableAmount() == null && rate.signum() > 0) {
+            throw invalidFinalPayable("旧对账草稿请沿用原调整金额");
+        }
+        return rate;
     }
 
     public void requireFinalPayableAmount(BigDecimal value) {

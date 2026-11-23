@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.project.service.outsourcing;
 
+import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingReconciliationDO;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.project.dal.dataobject.outsourcing.ProjectOutsourcingCommandDedupDO;
 import cn.iocoder.yudao.module.project.dal.mysql.outsourcing.ProjectOutsourcingCommandDedupMapper;
@@ -42,6 +43,7 @@ public class ProjectOutsourcingReconciliationDedupCoordinator {
         if (request.getFinalPayableAmount() != null) {
             value.put("finalPayableAmount", request.getFinalPayableAmount());
         }
+        putFinalTaxRate(value, request.getFinalTaxRate());
         return begin(request.getRequestId(), "CREATE_RECONCILIATION", null,
                 requestHasher.hash(value), "DRAFT");
     }
@@ -54,6 +56,7 @@ public class ProjectOutsourcingReconciliationDedupCoordinator {
         if (request.getFinalPayableAmount() != null) {
             value.put("finalPayableAmount", request.getFinalPayableAmount());
         }
+        putFinalTaxRate(value, request.getFinalTaxRate());
         return begin(request.getRequestId(), "UPDATE_RECONCILIATION", request.getId(),
                 requestHasher.hash(value), "DRAFT");
     }
@@ -77,6 +80,27 @@ public class ProjectOutsourcingReconciliationDedupCoordinator {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("reconciliationId", reconciliationId);
         result.put("status", status);
+        complete(command, reconciliationId, result);
+    }
+
+    public void completeSettlement(ProjectOutsourcingCommandDedupDO command,
+            ProjectOutsourcingReconciliationDO document, String status) {
+        if (document.getFinalPayableAmount() == null) {
+            complete(command, document.getId(), status);
+            return;
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("reconciliationId", document.getId());
+        result.put("status", status);
+        result.put("finalPayableAmount", document.getFinalPayableAmount().toPlainString());
+        result.put("finalTaxRate", document.getFinalTaxRate() == null ? "0" : document.getFinalTaxRate().toPlainString());
+        result.put("finalNetPayableAmount",
+                document.getFinalNetPayableAmount() == null ? null : document.getFinalNetPayableAmount().toPlainString());
+        result.put("effectivePayableAmount", document.getEffectivePayableAmount().toPlainString());
+        complete(command, document.getId(), result);
+    }
+
+    private void complete(ProjectOutsourcingCommandDedupDO command, Long reconciliationId, Map<String, Object> result) {
         if (commandDedupMapper.updatePendingToSucceeded(
                 command.getId(), reconciliationId, reconciliationId, result) != 1) {
             throw exception(OUTSOURCING_PERSISTENCE_FAILED);
@@ -131,6 +155,12 @@ public class ProjectOutsourcingReconciliationDedupCoordinator {
             return new BigDecimal(value.toString()).compareTo(BigDecimal.valueOf(expected)) == 0;
         } catch (NumberFormatException exception) {
             return false;
+        }
+    }
+
+    private void putFinalTaxRate(Map<String, Object> value, BigDecimal rate) {
+        if (rate != null) {
+            value.put("finalTaxRate", rate.stripTrailingZeros().toPlainString());
         }
     }
 

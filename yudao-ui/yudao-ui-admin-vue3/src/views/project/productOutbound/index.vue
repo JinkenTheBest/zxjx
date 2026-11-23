@@ -60,7 +60,25 @@
             <div><dt>创建时间</dt><dd>{{ displayDateTime(detail.createTime) }}</dd></div>
             <div><dt>出库仓库</dt><dd>{{ detail.items[0]?.warehouseName || '仓库名称不可用' }}</dd></div>
           </dl>
-          <section class="outbound-detail__section"><header class="outbound-items-heading"><div><span class="outbound-document-label">产品与数量</span><h3>出库明细</h3></div><span class="outbound-document-count">{{ detail.items.length }} 项</span></header><el-table :data="detail.items" stripe size="default"><el-table-column label="序号" type="index" width="70" /><el-table-column label="产品" min-width="160" prop="productName" /><el-table-column label="出库仓库" min-width="140"><template #default="{ row }">{{ row.warehouseName || '仓库名称不可用' }}</template></el-table-column><el-table-column label="规格" min-width="130" prop="specModel" /><el-table-column align="center" label="物料名称" min-width="130" prop="materialName"><template #default="{ row }">{{ row.materialName || (row.materialId ? '名称不可用' : '—') }}</template></el-table-column><el-table-column align="right" label="数量" width="110" prop="qty" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" /><el-table-column align="center" label="单位" width="80" prop="unit" /><el-table-column align="right" label="单价" width="110"><template #default="{ row }">{{ formatDecimalDisplay(row.unitPrice, '-') }}</template></el-table-column><el-table-column align="right" label="金额" width="115"><template #default="{ row }">{{ formatDecimalDisplay(row.amount, '-') }}</template></el-table-column><el-table-column label="备注" min-width="150" prop="remark" /></el-table></section>
+          <section class="outbound-detail__section">
+            <header class="outbound-items-heading"><div><span class="outbound-document-label">产品与数量</span><h3>出库明细</h3></div><span class="outbound-document-count">{{ detail.items.length }} 项</span></header>
+            <el-table :data="detail.items" stripe size="default">
+              <el-table-column label="序号" type="index" width="70" />
+              <el-table-column label="产品" min-width="160" prop="productName" />
+              <el-table-column label="出库仓库" min-width="140"><template #default="{ row }">{{ row.warehouseName || '仓库名称不可用' }}</template></el-table-column>
+              <el-table-column label="规格" min-width="130" prop="specModel" />
+              <el-table-column align="center" label="物料名称" min-width="130" prop="materialName"><template #default="{ row }">{{ row.materialName || (row.materialId ? '名称不可用' : '—') }}</template></el-table-column>
+              <el-table-column align="right" label="数量" width="110" prop="qty" :formatter="(_row, _column, value) => formatDecimalDisplay(value)" />
+              <el-table-column align="center" label="单位" width="80" prop="unit" />
+              <el-table-column align="right" label="出库单价（元）" min-width="180">
+                <template #default="{ row }"><TaxDetailAmounts :gross="row.unitPrice" :net="row.netUnitPrice" :tax-rate="row.taxRate" show-tax-rate /></template>
+              </el-table-column>
+              <el-table-column align="right" label="出库金额（元）" min-width="180">
+                <template #default="{ row }"><TaxDetailAmounts :gross="row.amount" :net="row.netAmount" /></template>
+              </el-table-column>
+              <el-table-column label="备注" min-width="150" prop="remark" />
+            </el-table>
+          </section>
           <section class="outbound-document-confirm"><span class="outbound-confirm-dot" :class="{ 'is-confirmed': detail.confirmTime || detail.confirmUserId }"></span><div><strong>{{ detail.confirmTime || detail.confirmUserId ? '已确认出库' : detail.status === 'draft' ? '等待出库确认' : '确认记录不完整' }}</strong><p>{{ detail.confirmUserName?.trim() || (detail.confirmUserId ? '名称不可用' : '确认后记录操作人和时间') }}<template v-if="detail.confirmTime"> · {{ displayDateTime(detail.confirmTime) }}</template></p></div></section>
           <section v-if="getCustomFieldEntries(detail.customData).length" class="outbound-detail__section"><header><Icon icon="ep:collection-tag" /><h3>自定义字段</h3></header><dl class="outbound-custom-grid"><div v-for="([name, value], index) in getCustomFieldEntries(detail.customData)" :key="`${name}-${index}`"><dt>{{ name }}</dt><dd>{{ formatCustomFieldValue(value) }}</dd></div></dl></section>
           <section class="outbound-detail__section"><header><Icon icon="ep:chat-line-square" /><h3>备注</h3></header><p class="outbound-detail__copy">{{ detail.remark || '暂无备注' }}</p></section>
@@ -127,6 +145,7 @@ import ProjectAttachmentPanel from '@/views/project/shared/ProjectAttachmentPane
 import ProjectOperationLogPanel from '@/views/project/shared/ProjectOperationLogPanel.vue'
 import ProductOutboundForm from './ProductOutboundForm.vue'
 import StockDocumentPrintButton from '@/views/project/shared/StockDocumentPrintButton.vue'
+import TaxDetailAmounts from '@/views/project/shared/TaxDetailAmounts.vue'
 
 defineOptions({ name: 'ProjectProductOutbound' })
 const props = defineProps<{ warehouseId?: string; embedded?: boolean }>()

@@ -10,7 +10,8 @@ import BusinessPager from '@/components/BusinessPager.vue'
 import BusinessPicker, { type PickerOption } from '@/components/BusinessPicker.vue'
 import BusinessState from '@/components/BusinessState.vue'
 import PageHeader from '@/components/PageHeader.vue'
-import { eventValue, formatDate, formatNumber } from '@/domain/businessDisplay'
+import { eventValue, formatDate } from '@/domain/businessDisplay'
+import { effectiveAmount, formatTaxTotal } from '@/domain/taxAmount'
 import { navigateTo } from '@/platform/navigation'
 import { requireSession } from '@/platform/pageAccess'
 import { decidePermission } from '@/platform/permissions'
@@ -63,8 +64,8 @@ onShow(() => void load())
     <BusinessState v-else-if="!rows.length" type="empty" title="暂无运费记录" description="当前筛选条件下没有已提交运费。" />
     <view v-else class="freight-list"><view class="record-list" v-if="rows.length"><view v-for="item in rows" :key="item.id" class="business-card zx-card">
       <view class="business-card__head"><view class="business-card__copy"><text class="business-card__title">运费单 {{ item.id }}</text><text class="business-card__sub">{{ formatDate(item.occurDate) }} · {{ item.operatorName || item.operatorUserId }}</text></view><text class="business-status">{{ directionLabel(item.direction) }}</text></view>
-      <view class="business-grid"><view><text>运费总额</text><text>{{ formatNumber(item.totalAmount) }} 元</text></view><view><text>关联项目</text><text>{{ item.allocations.length }} 个</text></view></view>
-      <view class="allocation-summary"><text v-for="allocation in item.allocations" :key="allocation.projectId">{{ allocation.projectName || allocation.projectCode }}：{{ allocation.allocatedAmount }}元</text></view>
+      <view class="business-grid"><view><text>运费总额</text><text>{{ formatTaxTotal(effectiveAmount(item.totalAmount, item.effectiveTotalAmount)) }} 元</text></view><view><text>关联项目</text><text>{{ item.allocations.length }} 个</text></view></view>
+      <view class="allocation-summary"><text v-for="allocation in item.allocations" :key="allocation.projectId">{{ allocation.projectName || allocation.projectCode }}：{{ effectiveAmount(allocation.allocatedAmount, allocation.netAllocatedAmount) }}元</text></view>
       <view class="business-actions"><button @click="openDetail(item.id)">查看详情</button></view>
     </view></view><BusinessPager v-model:page="pageNo" :page-size="PAGE_SIZE" :total="total" /><text class="list-end">共 {{ total }} 笔运费</text></view>
     <view class="empty-gap" />
@@ -74,4 +75,5 @@ onShow(() => void load())
 
 <style scoped lang="scss">
 .freight-page{padding-bottom:60rpx}.freight-intro{display:flex;align-items:flex-end;justify-content:space-between;gap:20rpx;margin-top:18rpx;padding:28rpx;background:linear-gradient(135deg,#fff8e8,#edf9f5)}.freight-intro>view{display:flex;min-width:0;flex:1;flex-direction:column;gap:7rpx}.freight-intro view text:first-child{color:var(--zx-color-warning);font-size:18rpx;font-weight:850;letter-spacing:2rpx}.freight-intro .data-value{font-size:29rpx}.freight-intro view text:last-child{color:var(--zx-color-muted);font-size:21rpx;line-height:1.5}.freight-intro button{flex:none;height:70rpx;margin:0;padding:0 20rpx;border:0;line-height:70rpx}.filter-card{margin:18rpx 0;padding:24rpx}.filter-title{font-size:28rpx;font-weight:900}.date-grid{display:grid;grid-template-columns:1fr 1fr;gap:12rpx}.picker-like{display:flex;height:82rpx;align-items:center;padding:0 18rpx;border:1rpx solid var(--zx-color-border);border-radius:16rpx;background:#fff;font-size:23rpx}.filter-actions{display:grid;grid-template-columns:1fr 1.5fr;gap:14rpx;margin-top:18rpx}.filter-actions button{height:72rpx;margin:0;line-height:72rpx}.secondary-action{border:1rpx solid var(--zx-color-border);background:#fff;color:var(--zx-color-primary-dark)}.primary-action{border:0;background:var(--zx-color-primary);color:#fff}.freight-list{display:flex;flex-direction:column}.allocation-summary{display:flex;flex-direction:column;gap:7rpx;margin-top:14rpx;padding:16rpx;border-radius:14rpx;background:#f8fafc;color:var(--zx-color-muted);font-size:20rpx}.list-end{padding:10rpx 0;color:var(--zx-color-muted);font-size:21rpx;text-align:center}
+.allocation-summary text{overflow-wrap:anywhere}
 </style>

@@ -156,9 +156,9 @@
             <el-table-column align="center" label="实际完成时间" prop="finishTime" width="178">
               <template #default="{ row }">{{ displayTime(row.finishTime) }}</template>
             </el-table-column>
-            <el-table-column align="right" label="初始总工费" width="132"><template #default="{ row }">{{ row.initialLaborAmount ?? '—' }}</template></el-table-column>
-            <el-table-column align="right" label="累计追加工费" width="132"><template #default="{ row }">{{ row.additionalLaborAmount ?? '—' }}</template></el-table-column>
-            <el-table-column align="right" label="工序总工费" width="132"><template #default="{ row }">{{ row.totalLaborAmount ?? '—' }}</template></el-table-column>
+            <el-table-column align="right" label="初始总工费" width="132" show-overflow-tooltip><template #default="{ row }">{{ row.netInitialLaborAmount ?? row.initialLaborAmount ?? '—' }}</template></el-table-column>
+            <el-table-column align="right" label="累计追加工费" width="132" show-overflow-tooltip><template #default="{ row }">{{ formatTaxMoney(row.additionalLaborAmount, 2, true) }}</template></el-table-column>
+            <el-table-column align="right" label="工序总工费" width="132" show-overflow-tooltip><template #default="{ row }">{{ formatTaxMoney(row.totalLaborAmount, 2, true) }}</template></el-table-column>
             <el-table-column align="right" label="目标产出数量" width="132"><template #default="{ row }">{{ row.targetQty ?? '—' }}</template></el-table-column>
             <el-table-column align="center" label="计划开始日期" prop="planStartDate" width="132">
               <template #default="{ row }">{{ displayDate(row.planStartDate) }}</template>
@@ -337,7 +337,12 @@
               <div><dt>项目名称</dt><dd :title="detail.projectName || ''">{{ detail.projectName?.trim() || (detail.projectId ? '名称不可用' : '—') }}</dd></div>
               <div><dt>工序编号</dt><dd :title="detail.processCode">{{ detail.processCode }}</dd></div>
               <div><dt>工序名称</dt><dd :title="detail.processName">{{ detail.processName }}</dd></div>
-              <div><dt>初始总工费</dt><dd>{{ detail.initialLaborAmount ?? '—' }}</dd></div><div><dt>累计追加工费</dt><dd>{{ detail.additionalLaborAmount ?? '—' }}</dd></div><div><dt>工序总工费</dt><dd>{{ detail.totalLaborAmount ?? '—' }}</dd></div>
+              <div><dt>含税原工费</dt><dd :title="formatTaxMoney(detail.initialLaborAmount)">{{ formatTaxMoney(detail.initialLaborAmount) }}</dd></div>
+              <div><dt>税率</dt><dd>{{ detail.taxRate == null ? '—' : `${taxRateText(detail.taxRate)}%` }}</dd></div>
+              <div><dt>税后工费</dt><dd :title="formatTaxMoney(detail.netInitialLaborAmount)">{{ formatTaxMoney(detail.netInitialLaborAmount) }}</dd></div>
+              <div><dt>有效初始工费</dt><dd :title="formatTaxMoney(detail.netInitialLaborAmount ?? detail.initialLaborAmount)">{{ formatTaxMoney(detail.netInitialLaborAmount ?? detail.initialLaborAmount) }}</dd></div>
+              <div><dt>累计追加工费</dt><dd :title="formatTaxMoney(detail.additionalLaborAmount, 2, true)">{{ formatTaxMoney(detail.additionalLaborAmount, 2, true) }}</dd></div>
+              <div><dt>工序总工费</dt><dd :title="formatTaxMoney(detail.totalLaborAmount, 2, true)">{{ formatTaxMoney(detail.totalLaborAmount, 2, true) }}</dd></div>
               <div><dt>目标产出数量</dt><dd>{{ detail.targetQty ?? '—' }}</dd></div>
               <div><dt>工序模板</dt><dd>{{ detail.templateName?.trim() || (detail.templateId ? '名称不可用' : '—') }}</dd></div>
               <div><dt>责任部门</dt><dd>{{ detail.ownerDeptName?.trim() || (detail.ownerDeptId ? '名称不可用' : '未分配') }}</dd></div>
@@ -393,7 +398,7 @@
       </template>
     </Dialog>
 
-    <Dialog v-model="assignmentDialogVisible" :title="assignmentTitle" width="560px">
+    <Dialog v-model="assignmentDialogVisible" :title="assignmentTitle" width="min(660px, calc(100vw - 32px))">
     <el-form :model="assignmentForm" label-width="100px">
       <el-form-item v-if="assignmentMode !== 'withdraw'" label="部门" required>
         <el-select
@@ -423,9 +428,16 @@
         </el-select>
       </el-form-item>
       <template v-if="assignmentMode !== 'withdraw'">
-        <el-form-item label="追加工费">
-          <el-input v-model="assignmentForm.additionalLaborAmount" data-field="additionalLaborAmount" maxlength="19" inputmode="decimal" placeholder="选填，不填表示本次不追加工费"><template #append>元</template></el-input>
-        </el-form-item>
+        <TaxMoneyFields
+          v-model:tax-rate="assignmentForm.taxRate"
+          :amount="assignmentForm.additionalLaborAmount"
+          :disabled="actionLoading || !assignmentForm.additionalLaborAmount.trim()"
+          net-label="税后追加工费（元）"
+        >
+          <el-form-item label="本次追加工费（含税，元）" label-position="top">
+            <el-input v-model="assignmentForm.additionalLaborAmount" data-field="additionalLaborAmount" maxlength="19" inputmode="decimal" placeholder="选填" :disabled="actionLoading" />
+          </el-form-item>
+        </TaxMoneyFields>
         <el-form-item v-if="assignmentForm.additionalLaborAmount.trim()" label="工费日期" required>
           <el-date-picker v-model="assignmentForm.feeDate" data-field="feeDate" type="date" value-format="YYYY-MM-DD" :disabled-date="date => formatDisplayDate(date) < laborToday()" placeholder="请选择当天或未来日期" />
         </el-form-item>
@@ -441,13 +453,7 @@
           type="textarea"
         />
       </el-form-item>
-      <el-alert
-        v-if="actionErrorMessage"
-        :closable="false"
-        :title="actionErrorMessage"
-        show-icon
-        type="error"
-      />
+      <p v-if="actionErrorMessage" class="process-task-assignment-error" role="alert">{{ actionErrorMessage }}</p>
     </el-form>
     <template #footer>
       <el-button data-test="assignment-cancel" :disabled="actionLoading" @click="() => closeAssignment()">取消</el-button>
@@ -476,6 +482,8 @@ import * as UserApi from '@/api/system/user'
 import { checkPermi } from '@/utils/permission'
 import { getBusinessErrorMessage } from '@/config/axios/businessError.mjs'
 import { formatDisplayDate, formatDisplayDateTime } from '@/utils/dateDisplay'
+import TaxMoneyFields from '@/views/project/shared/TaxMoneyFields.vue'
+import { formatTaxMoney, taxRateError, taxRateText } from '@/views/project/shared/taxMoney'
 
 defineOptions({ name: 'ProjectProcessTask' })
 
@@ -722,6 +730,7 @@ const assignmentForm = reactive({
   ownerUserId: undefined as string | undefined,
   reason: '',
   additionalLaborAmount: '',
+  taxRate: '0',
   feeDate: ''
 })
 const laborSubmission = createLaborSubmission(() => crypto.randomUUID())
@@ -767,6 +776,7 @@ const openAssignment = async (row: ProjectProcessTaskVO, mode: AssignmentMode) =
     ? String(row.ownerUserId) : undefined
   assignmentForm.reason = ''
   assignmentForm.additionalLaborAmount = ''
+  assignmentForm.taxRate = '0'
   assignmentForm.feeDate = laborToday()
   laborSubmission.reset()
   assignmentDialogVisible.value = true
@@ -804,6 +814,7 @@ const submitAssignment = async () => {
 
   if (assignmentMode.value !== 'withdraw') {
     const issue = validateLabor(assignmentForm.additionalLaborAmount, assignmentForm.feeDate, laborToday())
+      || (assignmentForm.additionalLaborAmount.trim() ? taxRateError(assignmentForm.taxRate) : '')
     if (issue) { actionErrorMessage.value = `工序派工：${issue}`; return }
   }
   assignmentLoading.value = true
@@ -824,7 +835,16 @@ const submitAssignment = async () => {
         ownerDeptId,
         ownerUserId,
         reason: reason || undefined,
-        ...laborSubmission.prepare({ id: target.id, action: assignmentMode.value, ownerDeptId, ownerUserId, reason: reason || undefined, additionalLaborAmount: assignmentForm.additionalLaborAmount, feeDate: assignmentForm.feeDate })
+        ...laborSubmission.prepare({
+          id: target.id,
+          action: assignmentMode.value,
+          ownerDeptId,
+          ownerUserId,
+          reason: reason || undefined,
+          additionalLaborAmount: assignmentForm.additionalLaborAmount,
+          taxRate: taxRateText(assignmentForm.taxRate),
+          feeDate: assignmentForm.feeDate
+        })
       }
       if (assignmentMode.value === 'supplement') {
         await ProjectProcessTaskApi.supplementProcessTask(params)
@@ -886,6 +906,7 @@ onMounted(() => {
 .process-task-card-heading h2, .process-task-data-card__header h2 { margin: 4px 0 0; color: var(--ui-navy-900); font-size: 17px; }
 .process-task-card-heading p, .process-task-data-card__header p { margin: 0; color: var(--ui-text-secondary); font-size: 12px; }
 .process-task-filter-form :deep(.el-form-item) { margin-right: 20px; margin-bottom: 15px; }
+.process-task-assignment-error { color: var(--el-color-danger); overflow-wrap: anywhere; }
 .process-task-filter-form__actions { margin-left: auto; }
 .process-task-data-card__header { min-height: 82px; padding: 18px 22px; border-bottom: 1px solid var(--ui-border); }
 .process-task-result-count { display: flex; min-width: 118px; align-items: baseline; justify-content: flex-end; gap: 5px; padding-left: 18px; border-left: 1px solid var(--ui-border); }

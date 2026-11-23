@@ -30,6 +30,7 @@ import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROCESS_T
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROCESS_TEMPLATE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.project.enums.ErrorCodeConstants.PROCESS_TEMPLATE_WEIGHT_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -139,6 +140,8 @@ class ProjectProcessTemplateServiceImplTest extends BaseMockitoUnitTest {
     void testUpdateProcessTemplate_success() {
         ProjectProcessTemplateSaveReqVO updateReqVO = createTemplateReqVO("GX-UPDATE");
         updateReqVO.setId(100L);
+        updateReqVO.getItems().get(0).setInitialLaborAmount(new BigDecimal("113"));
+        updateReqVO.getItems().get(0).setTaxRate(new BigDecimal("13"));
         when(projectProcessTemplateMapper.selectByIdForUpdate(eq(100L))).thenReturn(ProjectProcessTemplateDO.builder()
                 .id(100L).templateCode("GX-OLD").build());
         when(projectProcessTemplateMapper.updateById(any(ProjectProcessTemplateDO.class))).thenReturn(1);
@@ -150,7 +153,13 @@ class ProjectProcessTemplateServiceImplTest extends BaseMockitoUnitTest {
         inOrder.verify(projectProcessTemplateMapper).updateById(any(ProjectProcessTemplateDO.class));
         inOrder.verify(projectProcessTemplateItemMapper).deleteByTemplateId(eq(100L));
         verify(projectProcessTemplateMapper).updateById(any(ProjectProcessTemplateDO.class));
-        verify(projectProcessTemplateItemMapper).insertBatch(any());
+        ArgumentCaptor<List<ProjectProcessTemplateItemDO>> rows = itemListCaptor();
+        inOrder.verify(projectProcessTemplateItemMapper).insertBatch(rows.capture());
+        assertBigDecimal("113", rows.getValue().get(0).getInitialLaborAmount());
+        assertBigDecimal("13", rows.getValue().get(0).getTaxRate());
+        assertBigDecimal("100", rows.getValue().get(0).getNetInitialLaborAmount());
+        assertBigDecimal("0", rows.getValue().get(1).getTaxRate());
+        assertNull(rows.getValue().get(1).getNetInitialLaborAmount());
     }
 
     @ParameterizedTest

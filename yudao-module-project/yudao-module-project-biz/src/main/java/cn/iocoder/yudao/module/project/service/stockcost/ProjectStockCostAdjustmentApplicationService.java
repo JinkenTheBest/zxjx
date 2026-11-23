@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
 import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.project.dal.dataobject.stockcost.ProjectStockCostAdjustmentDO;
 import cn.iocoder.yudao.module.project.dal.mysql.stockcost.ProjectStockCostAdjustmentProcessMapper;
+import cn.iocoder.yudao.module.project.domain.finance.ProjectTaxMoney;
 import cn.iocoder.yudao.module.project.service.approval.ProjectApplicationProcessConfigService;
 import org.flowable.engine.RuntimeService;
 import org.flowable.engine.RepositoryService;
@@ -35,7 +36,8 @@ public class ProjectStockCostAdjustmentApplicationService {
         ProjectStockCostAdjustmentDO existing=mapper.findRequest(tenant(),command.getRequestKey());
         if(existing!=null){require(same(existing,command) && Objects.equals(existing.getApplicantUserId(),actor),"同一请求键对应的来源、价格、原因或操作人不一致");return existing.getId();}
         source.setRequestKey(command.getRequestKey());source.setAdjustmentNo("SCA-"+UUID.randomUUID().toString());
-        source.setTargetUnitPrice(command.getTargetUnitPrice());source.setReason(command.getReason().trim());source.setStatus("draft");source.setCheckRound(0);
+        savePrice(source,command,ProjectTaxMoney.rate(command.getTaxRate(),"库存成本调整"));
+        source.setReason(command.getReason().trim());source.setStatus("draft");source.setCheckRound(0);
         source.setApplicantUserId(actor);source.setTenantId(tenant());source.setCreator(actor.toString());source.setUpdater(actor.toString());
         require(mapper.insert(source)==1,"草稿保存失败");
         gate.audit(source,actor,"stock_cost_create","创建成本调整草稿",Collections.emptyMap(),snapshot(source),source.getReason());return source.getId();
@@ -49,7 +51,9 @@ public class ProjectStockCostAdjustmentApplicationService {
         require(Objects.equals(old.getRequestKey(),command.getRequestKey()),"草稿请求键不能变更");
         ProjectStockCostAdjustmentDO changed=sourceService.readSource(command);Map<String,Object> before=snapshot(old);
         changed.setId(old.getId());changed.setAdjustmentNo(old.getAdjustmentNo());changed.setRequestKey(old.getRequestKey());changed.setStatus("draft");changed.setCheckRound(0);
-        changed.setApplicantUserId(old.getApplicantUserId());changed.setTenantId(tenant());changed.setTargetUnitPrice(command.getTargetUnitPrice());changed.setReason(command.getReason().trim());changed.setUpdater(actor.toString());
+        changed.setApplicantUserId(old.getApplicantUserId());changed.setTenantId(tenant());
+        savePrice(changed,command,ProjectTaxMoney.resolveRate(old.getTaxRate(),command.getTaxRate(),"库存成本调整"));
+        changed.setReason(command.getReason().trim());changed.setUpdater(actor.toString());
         require(mapper.updateDraftSource(tenant(),changed)==1,"草稿修改失败");
         ProjectStockCostAdjustmentDO saved=mapper.lock(tenant(),old.getId());
         gate.audit(saved,actor,"stock_cost_update","修改成本调整草稿",before,snapshot(saved),saved.getReason());
@@ -91,5 +95,11 @@ public class ProjectStockCostAdjustmentApplicationService {
     private void validate(SaveDraft c){require(c!=null,"草稿不能为空");require(c.getRequestKey()!=null && c.getRequestKey().matches("[A-Za-z0-9:_-]{1,64}"),"请求幂等键无效，最多64个字符");
         require(c.getTargetUnitPrice()!=null && c.getTargetUnitPrice().signum()>0 && ProjectStockCostAdjustmentCalculator.fits(c.getTargetUnitPrice(),24,8),"正式单价必须大于0且最多8位小数");
         require(c.getReason()!=null && !c.getReason().trim().isEmpty() && c.getReason().length()<=500,"调整原因必须为1至500个字符");}
-    private boolean same(ProjectStockCostAdjustmentDO a,SaveDraft c){return Objects.equals(a.getSourceDocumentId(),c.getSourceDocumentId()) && Objects.equals(a.getSourceItemId(),c.getSourceItemId()) && Objects.equals(a.getWarehouseId(),c.getWarehouseId()) && a.getTargetUnitPrice().compareTo(c.getTargetUnitPrice())==0 && a.getReason().equals(c.getReason().trim());}
+    private boolean same(ProjectStockCostAdjustmentDO a,SaveDraft c){return Objects.equals(a.getSourceDocumentId(),c.getSourceDocumentId()) && Objects.equals(a.getSourceItemId(),c.getSourceItemId()) && Objects.equals(a.getWarehouseId(),c.getWarehouseId()) && a.getTargetUnitPrice().compareTo(c.getTargetUnitPrice())==0 && a.getReason().equals(c.getReason().trim())
+            && ProjectTaxMoney.rate(a.getTaxRate(),"库存成本调整").compareTo(ProjectTaxMoney.rate(c.getTaxRate(),"库存成本调整"))==0;}
+    private void savePrice(ProjectStockCostAdjustmentDO row,SaveDraft command,java.math.BigDecimal taxRate){
+        row.setTargetUnitPrice(command.getTargetUnitPrice());
+        row.setTaxRate(taxRate);
+        row.setNetTargetUnitPrice(ProjectTaxMoney.net(command.getTargetUnitPrice(),taxRate));
+    }
 }

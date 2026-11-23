@@ -30,5 +30,9 @@ public class ProjectMaterialOptionRespVO {
     @Schema(description = "物料参考单价")
     @JsonSerialize(using = ToStringSerializer.class)
     private BigDecimal referencePrice;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer.class)
+    private BigDecimal taxRate;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = cn.iocoder.yudao.module.project.controller.admin.purchase.vo.PurchasePriceSerializer.class)
+    private BigDecimal netReferencePrice;
 
 }
